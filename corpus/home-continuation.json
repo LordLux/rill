@@ -63,6 +63,7 @@
       "viewCountText": "5M views",
       "publishedText": "4 years ago",
       "badges": [],
+      "premiereAtMs": null,
       "canWatchLater": true,
       "canAddToQueue": true
     },
@@ -79,6 +80,7 @@
       "viewCountText": "1.4M views",
       "publishedText": "3 years ago",
       "badges": [],
+      "premiereAtMs": null,
       "canWatchLater": true,
       "canAddToQueue": true
     },
@@ -95,6 +97,7 @@
       "viewCountText": "15K views",
       "publishedText": "11 months ago",
       "badges": [],
+      "premiereAtMs": null,
       "canWatchLater": true,
       "canAddToQueue": true
     },
@@ -111,6 +114,7 @@
       "viewCountText": "70K views",
       "publishedText": "1 day ago",
       "badges": [],
+      "premiereAtMs": null,
       "canWatchLater": true,
       "canAddToQueue": true
     },
@@ -127,6 +131,7 @@
       "viewCountText": "204M views",
       "publishedText": "16 years ago",
       "badges": [],
+      "premiereAtMs": null,
       "canWatchLater": true,
       "canAddToQueue": true
     },
@@ -143,6 +148,7 @@
       "viewCountText": "673K views",
       "publishedText": "1 year ago",
       "badges": [],
+      "premiereAtMs": null,
       "canWatchLater": true,
       "canAddToQueue": true
     },
@@ -167,6 +173,7 @@
       "viewCountText": "701K views",
       "publishedText": "3 days ago",
       "badges": [],
+      "premiereAtMs": null,
       "canWatchLater": true,
       "canAddToQueue": true
     },
@@ -191,6 +198,7 @@
       "viewCountText": "8.4M views",
       "publishedText": "10 years ago",
       "badges": [],
+      "premiereAtMs": null,
       "canWatchLater": true,
       "canAddToQueue": true
     },
@@ -207,6 +215,7 @@
       "viewCountText": "45K views",
       "publishedText": "2 weeks ago",
       "badges": [],
+      "premiereAtMs": null,
       "canWatchLater": true,
       "canAddToQueue": true
     },
@@ -223,6 +232,7 @@
       "viewCountText": "137K views",
       "publishedText": "4 hours ago",
       "badges": [],
+      "premiereAtMs": null,
       "canWatchLater": true,
       "canAddToQueue": true
     },
@@ -239,6 +249,7 @@
       "viewCountText": "1.6M views",
       "publishedText": "2 years ago",
       "badges": [],
+      "premiereAtMs": null,
       "canWatchLater": true,
       "canAddToQueue": true
     },
@@ -255,6 +266,7 @@
       "viewCountText": "1.1M views",
       "publishedText": "7 years ago",
       "badges": [],
+      "premiereAtMs": null,
       "canWatchLater": true,
       "canAddToQueue": true
     },
@@ -271,6 +283,7 @@
       "viewCountText": "8.8K views",
       "publishedText": "2 days ago",
       "badges": [],
+      "premiereAtMs": null,
       "canWatchLater": true,
       "canAddToQueue": true
     },
@@ -287,6 +300,7 @@
       "viewCountText": "36M views",
       "publishedText": "8 years ago",
       "badges": [],
+      "premiereAtMs": null,
       "canWatchLater": true,
       "canAddToQueue": true
     },
@@ -303,6 +317,7 @@
       "viewCountText": "2.6M views",
       "publishedText": "17 years ago",
       "badges": [],
+      "premiereAtMs": null,
       "canWatchLater": true,
       "canAddToQueue": true
     },
@@ -319,6 +334,7 @@
       "viewCountText": "654K views",
       "publishedText": "6 months ago",
       "badges": [],
+      "premiereAtMs": null,
       "canWatchLater": true,
       "canAddToQueue": true
     },
@@ -335,6 +351,7 @@
       "viewCountText": "10K views",
       "publishedText": "10 months ago",
       "badges": [],
+      "premiereAtMs": null,
       "canWatchLater": true,
       "canAddToQueue": true
     },
@@ -351,6 +368,7 @@
       "viewCountText": "127K views",
       "publishedText": "1 day ago",
       "badges": [],
+      "premiereAtMs": null,
       "canWatchLater": true,
       "canAddToQueue": true
     },
@@ -367,6 +385,7 @@
       "viewCountText": "347K views",
       "publishedText": "17 hours ago",
       "badges": [],
+      "premiereAtMs": null,
       "canWatchLater": true,
       "canAddToQueue": true
     },
@@ -383,6 +402,7 @@
       "viewCountText": "28M views",
       "publishedText": "6 years ago",
       "badges": [],
+      "premiereAtMs": null,
       "canWatchLater": true,
       "canAddToQueue": true
     },
@@ -399,6 +419,7 @@
       "viewCountText": "448K views",
       "publishedText": "1 day ago",
       "badges": [],
+      "premiereAtMs": null,
       "canWatchLater": true,
       "canAddToQueue": true
     }
