@@ -146,6 +146,7 @@ interface PostItem {
   authorAvatarUrl: string | null;
   text: string | null;
   imageUrl: string | null;
+  imageFullUrl: string | null;      // the same picture uncropped, to 2048 px; sized by the sidecar
   publishedText: string | null;
   likeCountText: string | null;
   postUrl: string | null;           // from the post's own link, never built from `id`

@@ -83,6 +83,27 @@ export function mapShortsLockup(node: Json): VideoItem | null {
   };
 }
 
+/**
+ * The size asked of Google's image host for a post's picture, whole.
+ *
+ * Measured 2026-12-01 on one post from the home feed's posts shelf: the renderer's widest
+ * thumbnail was `=s288-c-fcrop64=…`, a 288x288 square cropped to the subject, while the
+ * same path with `=s2048-rw-nd-v1` answered the whole picture, 896x1200 and uncropped, as a
+ * 50 KB WebP (a bare `=s0` or `=s2048` answered the same picture as a 1 MB PNG). `s` caps the
+ * longer side, so a picture smaller than 2048 comes back at its own size. Sized here rather
+ * than in the client because the client constructs no URLs (`protocol.md` §3.7), as
+ * `parser/music.ts` does for covers. One post measured, so anything that is not this host
+ * and shape is not rewritten: the field is null and the client shows `imageUrl`.
+ */
+const FULL_IMAGE_SIZE = 's2048-rw-nd-v1';
+const GOOGLE_IMAGE = /^(https:\/\/(?:yt3\.ggpht\.com|[a-z0-9-]+\.googleusercontent\.com)\/[^=?#\s]+)(?:=[^?#\s]*)?$/;
+
+export function fullImageUrl(url: string | null): string | null {
+  if (url === null) return null;
+  const match = GOOGLE_IMAGE.exec(url);
+  return match ? `${match[1]}=${FULL_IMAGE_SIZE}` : null;
+}
+
 /** `postRenderer` → a {@link PostItem}, or null when it carries no post id. */
 export function mapPost(node: Json): PostItem | null {
   if (!isObject(node)) return null;
@@ -92,6 +113,7 @@ export function mapPost(node: Json): PostItem | null {
   // The link on the timestamp is the post's own permalink; a relative path is the
   // only shape seen, so anything else is not carried rather than guessed at.
   const path = str(get(node, 'publishedTimeText', 'runs', '0', 'navigationEndpoint', 'commandMetadata', 'webCommandMetadata', 'url'));
+  const imageUrl = bestImageUrl(get(node, 'backstageAttachment', 'backstageImageRenderer', 'image'));
   return {
     kind: 'post',
     id,
@@ -99,7 +121,8 @@ export function mapPost(node: Json): PostItem | null {
     authorChannelId: channelIdFrom(author) ?? str(get(node, 'authorEndpoint', 'browseEndpoint', 'browseId')),
     authorAvatarUrl: bestImageUrl(node['authorThumbnail']),
     text: text(node['contentText']),
-    imageUrl: bestImageUrl(get(node, 'backstageAttachment', 'backstageImageRenderer', 'image')),
+    imageUrl,
+    imageFullUrl: fullImageUrl(imageUrl),
     publishedText: text(node['publishedTimeText']),
     likeCountText: text(node['voteCount']),
     postUrl: path !== null && path.startsWith('/') ? `https://www.youtube.com${path}` : null,

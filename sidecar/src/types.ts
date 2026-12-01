@@ -180,6 +180,11 @@ export interface PostItem {
   /** The post's text, as one string; null for an image-only post. */
   text: string | null;
   imageUrl: string | null;
+  /**
+   * The same picture whole and at its own size (to 2048 px), for the expanded post: `imageUrl`
+   * is the feed's 288 px square crop. Null when `imageUrl` is not on Google's image host.
+   */
+  imageFullUrl: string | null;
   publishedText: string | null;
   /** The like count as YouTube formatted it ("4.2K"), never parsed. */
   likeCountText: string | null;

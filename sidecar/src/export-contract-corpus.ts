@@ -150,6 +150,7 @@ function sanitisePost(post: PostItem, index: number): PostItem {
     authorAvatarUrl: post.authorAvatarUrl === null ? null : `https://fake.url/avatar${n}.jpg`,
     text: post.text === null ? null : `Sanitised Post Text ${n}`,
     imageUrl: post.imageUrl === null ? null : `https://fake.url/post${n}.jpg`,
+    imageFullUrl: post.imageFullUrl === null ? null : `https://fake.url/post${n}-full.jpg`,
     likeCountText: post.likeCountText === null ? null : `Sanitised Likes ${n}`,
     postUrl: post.postUrl === null ? null : `https://fake.url/post/${n}`,
   };
