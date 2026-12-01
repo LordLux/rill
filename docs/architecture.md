@@ -2638,9 +2638,11 @@ was known, when the guess was that the error came out of `Process.start`'s own a
 - **The start runs in `runZonedGuarded`** (`_startGuarded`). What `Process.start` schedules, the pipes' sinks included,
   is bound to the zone it was called in, so their async errors arrive at the zone's handler. **Before the start has
   completed** an error fails that attempt and `_spawn` retries (≤5 attempts); a process that arrives after its attempt
-  was abandoned is killed, not leaked. **After it has completed** the process stands and the error is logged
-  (`rill: sidecar pipe error after start`) and dropped: a dead sidecar is already handled by the exit handlers on stdout
-  (`_handleExit(process)`), and re-spawning on a pipe error would double-start a healthy one.
+  was abandoned is killed, not leaked. **After it has completed** the process stands and the error is dropped: a dead
+  sidecar is already handled by the exit handlers on stdout (`_handleExit(process)`), and re-spawning on a pipe error
+  would double-start a healthy one. It is logged (`rill: sidecar pipe error after start`) only while that process is
+  still `_process`, as `817f258`'s listener did: a killed or replaced sidecar's pipe failing is expected, and every
+  restart would otherwise leave a line.
 - **It receives the `stdin.done` error, so `817f258`'s listener does not (measured 2026-12-01).** Errors do not cross
   error-zone boundaries: `stdin.done` is a future of the guarded zone, the listener is attached outside it, and the
   error goes to the zone's handler instead. With the guard, `rpc_client_test`'s deaf-sidecar test logs the zone's line,
@@ -2648,9 +2650,10 @@ was known, when the guess was that the error came out of `Process.start`'s own a
   covers both, so neither one alone is mutation-checked by it.
 - **Forced failures** (`test/rpc_client_spawn_test.dart`, through `RpcClient.processStarter`, a `@visibleForTesting`
   seam over `Process.start`): an error raised from a timer before the start completes (retried, the late process
-  killed); the same error after it completes (logged); and a `stdin` write that fails asynchronously, from an `IOSink`
-  built inside the starter as the real pipe's sink is. With the zone removed the first two fail with the error
-  unhandled; the third then passes, because `817f258`'s listener catches it (measured 2026-12-01). The pre-start case,
+  killed); the same error after it completes (logged, and logged only for the live process when a replaced one fails
+  too); and a `stdin` write that fails asynchronously, from an `IOSink`
+  built inside the starter as the real pipe's sink is. With the zone removed the others fail with the error
+  unhandled; the `stdin` one then passes, because `817f258`'s listener catches it (measured 2026-12-01). The pre-start case,
   the one only the guard covers, has never been seen for real.
 - **Production cost:** one zone per spawn. A future created inside the guarded zone (`exitCode`, `stdin.done`) does not
   deliver its errors to a listener outside it, as above; `killForTestAndWait` only awaits `exitCode`'s value.
