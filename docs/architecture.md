@@ -2625,6 +2625,36 @@ end actions, and the menu pages are in `settings_menu.dart`.
   - The countdown is announced once, not every second.
   - Not yet checked: Narrator itself on these pages (`todo.md` 114).
 
+### 2.20 `RpcClient._spawn` starts the sidecar in a guarded zone (decided 2026-12-01, was `todo.md` 113)
+
+CI failed `quality_in_place_test.dart` three times (runs 43976683267, 44007227084, 44988309374; 2026-11-16 to 11-22)
+with `SocketException: Write failed (OS Error: The pipe is being closed, errno = 232)`, unhandled, on whichever test was
+running. **The cause was found and fixed first by `817f258` (2026-11-22):** a line written to a sidecar that is dying
+fails on the pipe, and the SDK reports it only on `process.stdin.done`, which nothing listened to.
+`rpc_client_test.dart` ("a write the sidecar cannot take") reproduces it with `fake_sidecar_deaf.ts`. No CI run since has
+shown the error (23 green runs to 2026-12-01). This section is the second layer, written on 2026-11-17 before the cause
+was known, when the guess was that the error came out of `Process.start`'s own async machinery.
+
+- **The start runs in `runZonedGuarded`** (`_startGuarded`). What `Process.start` schedules, the pipes' sinks included,
+  is bound to the zone it was called in, so their async errors arrive at the zone's handler. **Before the start has
+  completed** an error fails that attempt and `_spawn` retries (≤5 attempts); a process that arrives after its attempt
+  was abandoned is killed, not leaked. **After it has completed** the process stands and the error is logged
+  (`rill: sidecar pipe error after start`) and dropped: a dead sidecar is already handled by the exit handlers on stdout
+  (`_handleExit(process)`), and re-spawning on a pipe error would double-start a healthy one.
+- **It receives the `stdin.done` error, so `817f258`'s listener does not (measured 2026-12-01).** Errors do not cross
+  error-zone boundaries: `stdin.done` is a future of the guarded zone, the listener is attached outside it, and the
+  error goes to the zone's handler instead. With the guard, `rpc_client_test`'s deaf-sidecar test logs the zone's line,
+  and still passes with the listener deleted. The listener stays as the fallback if the guard is ever removed; the test
+  covers both, so neither one alone is mutation-checked by it.
+- **Forced failures** (`test/rpc_client_spawn_test.dart`, through `RpcClient.processStarter`, a `@visibleForTesting`
+  seam over `Process.start`): an error raised from a timer before the start completes (retried, the late process
+  killed); the same error after it completes (logged); and a `stdin` write that fails asynchronously, from an `IOSink`
+  built inside the starter as the real pipe's sink is. With the zone removed the first two fail with the error
+  unhandled; the third then passes, because `817f258`'s listener catches it (measured 2026-12-01). The pre-start case,
+  the one only the guard covers, has never been seen for real.
+- **Production cost:** one zone per spawn. A future created inside the guarded zone (`exitCode`, `stdin.done`) does not
+  deliver its errors to a listener outside it, as above; `killForTestAndWait` only awaits `exitCode`'s value.
+
 ## 3. Phasing
 
 **Phase 1 — plain URLs.** Browse as `WEB`, resolve as `VISIONOS` with yt-dlp
