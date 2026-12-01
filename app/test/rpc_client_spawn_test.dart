@@ -11,8 +11,8 @@ import 'package:rill/data/rpc/client.dart';
 /// `Process.start`, so the retry around it cannot see it. These tests *force* it: a starter
 /// that raises the same error from a timer, which is an async error with nothing awaiting it.
 /// The real one, a write to a dying sidecar, is reproduced by `rpc_client_test.dart` ("a write
-/// the sidecar cannot take"). Without the guard the first two tests here fail with that error
-/// unhandled; the third is then caught by `_startInternal`'s `stdin.done` listener instead.
+/// the sidecar cannot take"). Without the guard every test here but the `stdin` one fails with
+/// that error unhandled; that one is then caught by `_startInternal`'s `stdin.done` listener.
 void main() {
   final original = RpcClient.processStarter;
   final launched = <Process>[];
@@ -92,6 +92,41 @@ void main() {
     expect(calls, 1, reason: 'a process that started is kept');
   });
 
+  // MUTATION: drop the `identical(started, _process)` test in `_startGuarded` and the replaced
+  // sidecar's line is logged too, so `pipeLines` has two entries.
+  test('a late pipe error is logged for the live sidecar only, not for one it replaced', () async {
+    final log = _CapturedStderr();
+    final fail = <int, Completer<void>>{};
+    await IOOverrides.runZoned(() async {
+      var calls = 0;
+      RpcClient.processStarter = (exe, args, {workingDirectory, environment}) async {
+        final n = ++calls;
+        final p = await realStart(exe, args, workingDirectory: workingDirectory, environment: environment);
+        // Registered here, inside the guarded zone, so the throw is an async error of that zone,
+        // raised only when the test says so.
+        final trigger = fail[n] = Completer<void>();
+        unawaited(trigger.future.then((_) => throw SocketException(
+              'Write failed',
+              osError: OSError('The pipe is being closed (sidecar $n)', 232),
+            )));
+        return p;
+      };
+
+      expect(await RpcClient.instance.call('test.echo', {'msg': 'a'}), 'a');
+      await RpcClient.instance.killForTestAndWait();
+      RpcClient.instance.mockCommand = ['run', 'app/test/fake_sidecar.ts', '1'];
+      expect(await RpcClient.instance.call('test.echo', {'msg': 'b'}), 'b');
+
+      fail[1]!.complete(); // the replaced sidecar
+      fail[2]!.complete(); // the live one
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }, stderr: () => log);
+
+    final pipeLines = log.lines.where((l) => l.contains('sidecar pipe error after start')).toList();
+    expect(pipeLines, hasLength(1), reason: pipeLines.join('\n'));
+    expect(pipeLines.single, contains('sidecar 2'));
+  });
+
   test('a stdin write that fails asynchronously, as the real pipe does, is not raised on whatever is running', () async {
     var calls = 0;
     RpcClient.processStarter = (exe, args, {workingDirectory, environment}) async {
@@ -140,4 +175,15 @@ class _WriteFailsProcess implements Process {
   int get pid => _real.pid;
   @override
   bool kill([ProcessSignal signal = ProcessSignal.sigterm]) => _real.kill(signal);
+}
+
+/// Collects what `RpcClient` writes to stderr; it only ever calls `writeln`.
+class _CapturedStderr implements Stdout {
+  final lines = <String>[];
+
+  @override
+  void writeln([Object? object = '']) => lines.add('$object');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

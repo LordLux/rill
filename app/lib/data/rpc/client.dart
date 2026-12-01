@@ -303,6 +303,7 @@ class RpcClient {
   Future<Process> _startGuarded(String executable, List<String> command, String root) {
     final result = Completer<Process>();
     var abandoned = false;
+    Process? started;
     runZonedGuarded(() async {
       try {
         final process = await processStarter(executable, command, workingDirectory: root, environment: {
@@ -312,6 +313,7 @@ class RpcClient {
         if (abandoned) {
           process.kill();
         } else {
+          started = process;
           result.complete(process);
         }
       } on Object catch (e, s) {
@@ -319,7 +321,9 @@ class RpcClient {
       }
     }, (e, s) {
       if (result.isCompleted) {
-        stderr.writeln('rill: sidecar pipe error after start: $e');
+        // Said only for the live process. A killed or replaced sidecar's pipe failing is
+        // expected, and a failed or abandoned attempt never became one (`started` is null).
+        if (identical(started, _process)) stderr.writeln('rill: sidecar pipe error after start: $e');
       } else {
         abandoned = true;
         result.completeError(e, s);
