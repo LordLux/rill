@@ -40,6 +40,10 @@ abstract class PostItem with _$PostItem {
     String? authorAvatarUrl,
     String? text,
     String? imageUrl,
+
+    /// The same picture whole and at its own size, for the expanded post; [imageUrl] is the
+    /// feed's small square crop. Sized by the sidecar: the client builds no URLs.
+    String? imageFullUrl,
     String? publishedText,
     String? likeCountText,
 

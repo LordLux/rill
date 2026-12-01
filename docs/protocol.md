@@ -205,6 +205,7 @@ interface PostItem {
   authorAvatarUrl: string | null;
   text: string | null;
   imageUrl: string | null;
+  imageFullUrl: string | null;
   publishedText: string | null;
   likeCountText: string | null;
   postUrl: string | null;
