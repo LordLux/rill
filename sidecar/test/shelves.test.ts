@@ -9,6 +9,7 @@
 
 import { describe, expect, test } from 'bun:test';
 import { parseFeed } from '../src/parser/feed.ts';
+import { fullImageUrl } from '../src/parser/shelves.ts';
 
 function lockup(id: string, opts: { members?: boolean } = {}) {
   return {
@@ -165,10 +166,25 @@ describe('shelves', () => {
       authorAvatarUrl: 'https://i.example.test/a.jpg',
       text: 'Synthetic post text',
       imageUrl: 'https://i.example.test/p.jpg',
+      imageFullUrl: null,
       publishedText: '2 days ago',
       likeCountText: '4.2K',
       postUrl: 'https://www.youtube.com/post/Ugx1',
     });
+  });
+
+  test("a post's picture on Google's image host is also offered whole, and nothing else is rewritten", () => {
+    // The shape measured 2026-12-01: a 288 px square crop, with a second `=` inside the crop.
+    const path = 'https://yt3.ggpht.com/78k5zHe59P-CJUI8ipmjPjRtbhJGn80AqMnS9R0o2xH30Ko25EAw7I0L6dflSIrQRpeFZpy278khJA';
+    expect(fullImageUrl(`${path}=s288-c-fcrop64=1,0000206dffffdf92-rw-nd-v1`)).toBe(`${path}=s2048-rw-nd-v1`);
+    expect(fullImageUrl(path)).toBe(`${path}=s2048-rw-nd-v1`);
+    expect(fullImageUrl('https://lh3.googleusercontent.com/abc=w400-h300')).toBe(
+      'https://lh3.googleusercontent.com/abc=s2048-rw-nd-v1',
+    );
+    expect(fullImageUrl('https://i.example.test/p.jpg')).toBeNull();
+    expect(fullImageUrl('https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg')).toBeNull();
+    expect(fullImageUrl('https://yt3.ggpht.com/abc?x=1')).toBeNull();
+    expect(fullImageUrl(null)).toBeNull();
   });
 
   test('a mixed shelf is other, and keeps everything it had', () => {

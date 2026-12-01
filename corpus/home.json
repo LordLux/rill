@@ -663,6 +663,7 @@
           "authorAvatarUrl": "https://fake.url/avatar24.jpg",
           "text": "Sanitised Post Text 24",
           "imageUrl": "https://fake.url/post24.jpg",
+          "imageFullUrl": "https://fake.url/post24-full.jpg",
           "publishedText": "2 days ago",
           "likeCountText": "Sanitised Likes 24",
           "postUrl": "https://fake.url/post/24"
@@ -675,6 +676,7 @@
           "authorAvatarUrl": "https://fake.url/avatar25.jpg",
           "text": "Sanitised Post Text 25",
           "imageUrl": "https://fake.url/post25.jpg",
+          "imageFullUrl": "https://fake.url/post25-full.jpg",
           "publishedText": "2 days ago",
           "likeCountText": "Sanitised Likes 25",
           "postUrl": "https://fake.url/post/25"
@@ -687,6 +689,7 @@
           "authorAvatarUrl": "https://fake.url/avatar26.jpg",
           "text": "Sanitised Post Text 26",
           "imageUrl": "https://fake.url/post26.jpg",
+          "imageFullUrl": "https://fake.url/post26-full.jpg",
           "publishedText": "18 hours ago",
           "likeCountText": "Sanitised Likes 26",
           "postUrl": "https://fake.url/post/26"
@@ -699,6 +702,7 @@
           "authorAvatarUrl": "https://fake.url/avatar27.jpg",
           "text": "Sanitised Post Text 27",
           "imageUrl": "https://fake.url/post27.jpg",
+          "imageFullUrl": "https://fake.url/post27-full.jpg",
           "publishedText": "1 day ago",
           "likeCountText": "Sanitised Likes 27",
           "postUrl": "https://fake.url/post/27"
@@ -711,6 +715,7 @@
           "authorAvatarUrl": "https://fake.url/avatar28.jpg",
           "text": "Sanitised Post Text 28",
           "imageUrl": "https://fake.url/post28.jpg",
+          "imageFullUrl": "https://fake.url/post28-full.jpg",
           "publishedText": "1 day ago",
           "likeCountText": "Sanitised Likes 28",
           "postUrl": "https://fake.url/post/28"
@@ -723,6 +728,7 @@
           "authorAvatarUrl": "https://fake.url/avatar29.jpg",
           "text": "Sanitised Post Text 29",
           "imageUrl": "https://fake.url/post29.jpg",
+          "imageFullUrl": "https://fake.url/post29-full.jpg",
           "publishedText": "1 day ago",
           "likeCountText": "Sanitised Likes 29",
           "postUrl": "https://fake.url/post/29"
@@ -735,6 +741,7 @@
           "authorAvatarUrl": "https://fake.url/avatar30.jpg",
           "text": "Sanitised Post Text 30",
           "imageUrl": "https://fake.url/post30.jpg",
+          "imageFullUrl": "https://fake.url/post30-full.jpg",
           "publishedText": "7 days ago",
           "likeCountText": "Sanitised Likes 30",
           "postUrl": "https://fake.url/post/30"
@@ -747,6 +754,7 @@
           "authorAvatarUrl": "https://fake.url/avatar31.jpg",
           "text": "Sanitised Post Text 31",
           "imageUrl": "https://fake.url/post31.jpg",
+          "imageFullUrl": "https://fake.url/post31-full.jpg",
           "publishedText": "2 days ago",
           "likeCountText": "Sanitised Likes 31",
           "postUrl": "https://fake.url/post/31"
@@ -759,6 +767,7 @@
           "authorAvatarUrl": "https://fake.url/avatar32.jpg",
           "text": "Sanitised Post Text 32",
           "imageUrl": "https://fake.url/post32.jpg",
+          "imageFullUrl": "https://fake.url/post32-full.jpg",
           "publishedText": "16 hours ago",
           "likeCountText": "Sanitised Likes 32",
           "postUrl": "https://fake.url/post/32"
@@ -771,6 +780,7 @@
           "authorAvatarUrl": "https://fake.url/avatar33.jpg",
           "text": "Sanitised Post Text 33",
           "imageUrl": "https://fake.url/post33.jpg",
+          "imageFullUrl": "https://fake.url/post33-full.jpg",
           "publishedText": "13 hours ago (edited)",
           "likeCountText": "Sanitised Likes 33",
           "postUrl": "https://fake.url/post/33"
@@ -783,6 +793,7 @@
           "authorAvatarUrl": "https://fake.url/avatar34.jpg",
           "text": "Sanitised Post Text 34",
           "imageUrl": "https://fake.url/post34.jpg",
+          "imageFullUrl": "https://fake.url/post34-full.jpg",
           "publishedText": "2 months ago",
           "likeCountText": "Sanitised Likes 34",
           "postUrl": "https://fake.url/post/34"
@@ -795,6 +806,7 @@
           "authorAvatarUrl": "https://fake.url/avatar35.jpg",
           "text": "Sanitised Post Text 35",
           "imageUrl": "https://fake.url/post35.jpg",
+          "imageFullUrl": "https://fake.url/post35-full.jpg",
           "publishedText": "6 days ago (edited)",
           "likeCountText": "Sanitised Likes 35",
           "postUrl": "https://fake.url/post/35"

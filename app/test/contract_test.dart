@@ -128,6 +128,7 @@ const postItemKeys = <String>{
   'authorAvatarUrl',
   'text',
   'imageUrl',
+  'imageFullUrl',
   'publishedText',
   'likeCountText',
   'postUrl',

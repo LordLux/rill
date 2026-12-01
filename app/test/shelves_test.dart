@@ -7,6 +7,7 @@
 library;
 
 import 'package:flutter/material.dart' hide Chip;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +21,7 @@ import 'package:rill/ui/focus_ring.dart';
 import 'package:rill/ui/members_only_preference.dart';
 import 'package:rill/ui/shelf_visibility.dart';
 import 'package:rill/ui/widgets/feed_view.dart';
+import 'package:rill/ui/widgets/post_card.dart';
 import 'package:rill/ui/settings/sections/feeds_section.dart';
 import 'package:rill/ui/widgets/shelf_row.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -309,6 +311,137 @@ void main() {
       expect(find.text('hello there'), findsOneWidget);
       expect(find.text('2 days ago'), findsOneWidget);
       expect(find.bySemanticsLabel(RegExp('Post by Poster post-a, 2 days ago, hello there')), findsOneWidget);
+    });
+
+    const longText = 'A post long enough to be cut in the row. It runs on past seven lines of the card, '
+        'so the row shows only the start of it and the expanded copy is the one place to read the rest. '
+        'It keeps going for a while longer, and then a little more, and then some more after that, until '
+        'there is no doubt at all that seven lines cannot hold it, and then it finally stops right here.';
+
+    Future<void> pumpPost(WidgetTester tester, PostItem post) => _pump(
+          tester,
+          items: _grid(),
+          shelves: [_shelf(ShelfCategory.posts, 'Posts row', 1, [ShelfPost(post)])],
+          switches: _all,
+          withFocusRing: true,
+        );
+
+    Future<TestGesture> hover(WidgetTester tester, Finder target) async {
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(tester.getCenter(target));
+      await tester.pump();
+      return mouse;
+    }
+
+    testWidgets('a cut post expands over the page after resting on it, and closes when the pointer leaves',
+        (tester) async {
+      await pumpPost(tester, _post('post-a', text: longText));
+      final mouse = await hover(tester, find.text('Poster post-a'));
+
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Poster post-a'), findsOneWidget, reason: 'expanded before the delay');
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Poster post-a'), findsNWidgets(2), reason: 'the copy did not appear');
+      // The whole text: the copy's paragraph has no line limit.
+      final copyText = tester.widgetList<Text>(find.text(longText)).firstWhere((t) => t.maxLines == null);
+      expect(copyText.data, longText);
+
+      // Anywhere off the copy closes it.
+      await mouse.moveTo(const Offset(1390, 2390));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Poster post-a'), findsOneWidget, reason: 'the copy outlived the pointer');
+    });
+
+    testWidgets('a short post with nothing cut and no picture does not expand', (tester) async {
+      await pumpPost(tester, _post('post-a', text: 'short'));
+      await hover(tester, find.text('Poster post-a'));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Poster post-a'), findsOneWidget);
+    });
+
+    testWidgets('the copy adds nothing to the semantics tree: the card already says it all', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpPost(tester, _post('post-a', text: longText));
+      String tree() => tester.binding.renderViews.first.owner!.semanticsOwner!.rootSemanticsNode!.toStringDeep();
+      final before = tree();
+      final namingBefore = find.semantics.byPredicate((node) => node.label.contains('Poster post-a')).evaluate().length;
+
+      await hover(tester, find.text('Poster post-a'));
+      await tester.pump(const Duration(milliseconds: 600));
+      // Past the fade-in: at opacity 0 nothing has semantics anyway, which proves nothing.
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Poster post-a'), findsNWidgets(2));
+
+      // MUTATION: drop the copy's `ExcludeSemantics` and both of these fail.
+      expect(find.semantics.byPredicate((node) => node.label.contains('Poster post-a')).evaluate().length, namingBefore);
+      expect(tree(), before);
+      semantics.dispose();
+    });
+
+    testWidgets('Tab onto a cut post expands it, and Escape closes it', (tester) async {
+      // Only a post with a link is a Tab stop: the card's one action is opening it.
+      await pumpPost(tester, _post('post-a', text: longText).copyWith(postUrl: 'https://www.youtube.com/post/x'));
+      for (var press = 0; press < 60; press++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        if (FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<PostCard>() != null) break;
+      }
+      expect(FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<PostCard>(), isNotNull,
+          reason: 'Tab never reached the post');
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
+      expect(find.text('Poster post-a'), findsNWidgets(2), reason: 'keyboard focus did not expand it');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Poster post-a'), findsOneWidget, reason: 'Escape did not close it');
+    });
+
+    testWidgets('scrolling the page closes the copy', (tester) async {
+      await _pump(
+        tester,
+        items: _grid(40),
+        shelves: [_shelf(ShelfCategory.posts, 'Posts row', 1, [ShelfPost(_post('post-a', text: longText))])],
+        switches: _all,
+        height: 900,
+      );
+      await hover(tester, find.text('Poster post-a'));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
+      expect(find.text('Poster post-a'), findsNWidgets(2));
+
+      final page = Scrollable.of(tester.element(find.byType(ShelfRow))).position;
+      page.jumpTo(page.pixels + 40);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Poster post-a'), findsOneWidget, reason: 'the copy stayed after the page moved');
+    });
+  });
+
+  group('a row\'s height', () {
+    FeedItem mix(String id) => FeedItem.mix(kind: 'mix', id: 'RD$id', title: 'Mix - $id', thumbnailUrl: '');
+
+    testWidgets('follows its tiles: a row of mixes is shorter than a row of videos', (tester) async {
+      // Measured 2026-12-01: a fixed height sized for a video tile left a band of empty space
+      // under every mix, and the hover card filled it.
+      await _pump(
+        tester,
+        items: _grid(),
+        shelves: [
+          _shelf(ShelfCategory.other, 'Video row', 4, [for (var i = 0; i < 3; i++) ShelfTile(_video('v$i'))]),
+          _shelf(ShelfCategory.other, 'Mix row', 8, [for (var i = 0; i < 3; i++) ShelfTile(mix('m$i'))]),
+        ],
+        switches: _all,
+      );
+      final rows = tester.widgetList<ShelfRow>(find.byType(ShelfRow)).toList();
+      double heightOf(String title) =>
+          tester.getSize(find.byWidget(rows.firstWhere((r) => r.shelf.title == title))).height;
+      expect(heightOf('Mix row'), lessThan(heightOf('Video row')));
     });
   });
 

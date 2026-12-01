@@ -51,7 +51,7 @@ function shelvesFor(tag: string) {
   }
   return [
     { category: 'members', title: 'Members row', index: 1, items: [shelfVideo('member_a', { isMembersOnly: true })] },
-    { category: 'posts', title: 'Posts row', index: 2, items: [{ kind: 'post', id: 'post_a', authorName: 'Poster', authorChannelId: null, authorAvatarUrl: null, text: 'post a text', imageUrl: null, publishedText: '2 days ago', likeCountText: '4K', postUrl: null }] },
+    { category: 'posts', title: 'Posts row', index: 2, items: [{ kind: 'post', id: 'post_a', authorName: 'Poster', authorChannelId: null, authorAvatarUrl: null, text: 'post a text', imageUrl: null, imageFullUrl: null, publishedText: '2 days ago', likeCountText: '4K', postUrl: null }] },
   ];
 }
 

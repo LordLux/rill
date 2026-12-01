@@ -170,6 +170,7 @@ const SANITISED_SHAPE: Record<string, RegExp> = {
   // `authorAvatarUrl` below are Comment's and keep their one shape.
   text: /^Sanitised Post Text \d+$/,
   imageUrl: /^https:\/\/fake\.url\/post\d+\.jpg$/,
+  imageFullUrl: /^https:\/\/fake\.url\/post\d+-full\.jpg$/,
   postUrl: /^https:\/\/fake\.url\/post\/\d+$/,
   likeCountText: /^Sanitised Likes \d+$/,
 
