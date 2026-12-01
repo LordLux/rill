@@ -8,6 +8,7 @@ $ErrorActionPreference = 'Stop'
 
 $Subcommands = @('build', 'run', 'open', 'flutter', 'zip', 'check', 'todo')
 $ReleaseDir = 'app\build\windows\x64\runner\Release'
+$DebugDir = 'app\build\windows\x64\runner\Debug'
 $ArchiveFile = 'app\build\windows\x64\runner\NativeYouTube.zip'
 
 function Show-Help {
@@ -28,6 +29,7 @@ function Show-Help {
     Write-Host 'Options:'
     Write-Host '  --target <dart file>  Build or run another entrypoint (build, run, flutter, zip).'
     Write-Host '                        e.g.  rill run --target lib/probe_task19.dart'
+    Write-Host '  --debug               (run) Run interactively with Flutter hot reload instead of building/releasing.'
     Write-Host '  --detach              (run, open) Launch detached and return immediately.'
     Write-Host '  -h, --help            Show this help message.'
     Write-Host ''
@@ -64,13 +66,22 @@ function Invoke-Step([string]$Label, [scriptblock]$Command) {
     if ($LASTEXITCODE -ne 0) { throw "$Label failed (exit $LASTEXITCODE)." }
 }
 
+function Get-AppDir([bool]$DebugMode) {
+    if ($DebugMode) { return $DebugDir }
+    return $ReleaseDir
+}
+
+function Get-AppExe([bool]$DebugMode) {
+    [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "$(Get-AppDir $DebugMode)\rill.exe"))
+}
+
 function Get-ReleaseExe {
-    [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "$ReleaseDir\rill.exe"))
+    return Get-AppExe $false
 }
 
 # Returns the app's exit code, or 0 when detached.
-function Start-ReleaseApp([bool]$Detached) {
-    $exe = Get-ReleaseExe
+function Start-ReleaseApp([bool]$Detached, [bool]$DebugMode = $false) {
+    $exe = Get-AppExe $DebugMode
     if ($Detached) {
         Write-Host 'Launching application (detached)...'
         Start-Process -FilePath $exe | Out-Null
@@ -106,6 +117,7 @@ $Action = $null
 $Target = $null
 $Help = $false
 $Detach = $false
+$Debug = $false
 
 for ($i = 0; $i -lt $args.Count; $i++) {
     $arg = "$($args[$i])"
@@ -114,6 +126,8 @@ for ($i = 0; $i -lt $args.Count; $i++) {
         $Action = $arg
     } elseif ($arg -eq '--detach') {
         $Detach = $true
+    } elseif ($arg -eq '--debug') {
+        $Debug = $true
     } elseif ($arg -eq '--target') {
         if ($i + 1 -ge $args.Count -or "$($args[$i + 1])".StartsWith('-')) {
             Stop-Usage '--target needs a Dart file, e.g. --target lib/probe_task19.dart'
@@ -132,6 +146,8 @@ if ($Help -or -not $Action) {
     exit 0
 }
 if ($Detach -and $Action -notin @('run', 'open')) { Stop-Usage '--detach only applies to run and open' }
+if ($Debug -and $Action -ne 'run') { Stop-Usage '--debug only applies to run' }
+if ($Debug -and $Detach) { Stop-Usage '--detach cannot be used with --debug: Flutter needs the terminal for hot reload and quit commands' }
 if ($Target -and $Action -eq 'check') { Stop-Usage '--target does not apply to check' }
 if ($Target -and $Action -eq 'open') { Stop-Usage '--target does not apply to open: it opens whatever was last built' }
 
@@ -217,15 +233,41 @@ try {
             Write-Warning ($message -f $dist.LastWriteTime, $bundled.LastWriteTime)
         }
         $exitCode = Start-ReleaseApp $Detach
+    } elseif ($Action -eq 'run' -and $Debug) {
+        $debugExe = Get-AppExe $true
+        $running = @(Get-Process -Name 'rill' -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -and $_.Path -ieq $debugExe })
+        if ($running.Count -gt 0) {
+            throw "the debug app is running (PID $($running.Id -join ', ')) and locks its folder. Close it and try again."
+        }
+
+        Write-Host 'Building sidecar for interactive debug run...'
+        Set-Location 'sidecar'
+        Invoke-Step 'bun run build' { bun run build }
+        Set-Location $PSScriptRoot
+
+        Write-Host 'Bundling sidecar into the Debug app folder...'
+        $debugDir = Get-AppDir $true
+        New-Item -ItemType Directory -Force -Path "$debugDir\sidecar\dist" | Out-Null
+        Copy-Item -Force 'sidecar\dist\sidecar.exe' "$debugDir\sidecar\dist\sidecar.exe"
+        Write-Host "  ok: $debugDir\sidecar\dist\sidecar.exe"
+
+        Write-Host 'Running Flutter app in debug mode...'
+        Set-Location 'app'
+        $flutterArgs = @('run', '-d', 'windows')
+        if ($Target) { $flutterArgs += @('-t', $Target) }
+        Invoke-Step 'flutter run' { fvm flutter @flutterArgs }
     } else {
         # A running release app locks its own folder. MSBuild then spends ~15 s
         # retrying a DLL copy before failing with a wall of warnings, and the
         # sidecar copy below would fail the same way — say it plainly instead.
-        $releaseExe = Get-ReleaseExe
+        $appDir = Get-AppDir $Debug
+        $appExe = Get-AppExe $Debug
         $running = @(Get-Process -Name 'rill' -ErrorAction SilentlyContinue |
-            Where-Object { $_.Path -and $_.Path -ieq $releaseExe })
+            Where-Object { $_.Path -and $_.Path -ieq $appExe })
         if ($running.Count -gt 0) {
-            throw "the release app is running (PID $($running.Id -join ', ')) and locks its folder. Close it and try again."
+            $mode = if ($Debug) { 'debug' } else { 'release' }
+            throw "the $mode app is running (PID $($running.Id -join ', ')) and locks its folder. Close it and try again."
         }
 
         Write-Host 'Building sidecar...'
@@ -235,21 +277,26 @@ try {
 
         Write-Host 'Building Flutter app...'
         Set-Location 'app'
-        $flutterArgs = @('build', 'windows', '--release')
+        $flutterArgs = @('build', 'windows')
+        if ($Debug) {
+            $flutterArgs += '--debug'
+        } else {
+            $flutterArgs += '--release'
+        }
         if ($Target) { $flutterArgs += @('-t', $Target) }
         Invoke-Step 'flutter build' { fvm flutter @flutterArgs }
         Set-Location $PSScriptRoot
 
-        # Bundle the sidecar INTO the release folder.
+        # Bundle the sidecar INTO the app folder.
         # Without this the folder is not self-contained: the app finds the sidecar by
         # looking beside its own executable first and then walking up from the working
         # directory, and on any machine without a checkout neither exists. The symptom
         # is "Failed to start sidecar process", which reads like the sidecar crashed
         # rather than like it was never shipped.
-        Write-Host 'Bundling sidecar into the release folder...'
-        New-Item -ItemType Directory -Force -Path "$ReleaseDir\sidecar\dist" | Out-Null
-        Copy-Item -Force 'sidecar\dist\sidecar.exe' "$ReleaseDir\sidecar\dist\sidecar.exe"
-        Write-Host "  ok: $ReleaseDir\sidecar\dist\sidecar.exe"
+        Write-Host 'Bundling sidecar into the app folder...'
+        New-Item -ItemType Directory -Force -Path "$appDir\sidecar\dist" | Out-Null
+        Copy-Item -Force 'sidecar\dist\sidecar.exe' "$appDir\sidecar\dist\sidecar.exe"
+        Write-Host "  ok: $appDir\sidecar\dist\sidecar.exe"
 
         # App-local copies of the VC++ runtime, the same three DLLs and the same
         # source .github/workflows/release.yml stages before packaging (its
@@ -260,11 +307,13 @@ try {
         # every dev machine that has Visual Studio but no genuinely clean one.
         # Measured 2026-09-28: a `rill build` output installed into a fresh
         # Windows Sandbox hit exactly this before this step existed.
-        Write-Host 'Bundling the VC++ runtime into the release folder...'
-        $system32 = Join-Path $env:SystemRoot 'System32'
-        foreach ($dll in @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')) {
-            Copy-Item -Force (Join-Path $system32 $dll) "$ReleaseDir\$dll"
-            Write-Host "  ok: $ReleaseDir\$dll"
+        if (-not $Debug) {
+            Write-Host 'Bundling the VC++ runtime into the release folder...'
+            $system32 = Join-Path $env:SystemRoot 'System32'
+            foreach ($dll in @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')) {
+                Copy-Item -Force (Join-Path $system32 $dll) "$appDir\$dll"
+                Write-Host "  ok: $appDir\$dll"
+            }
         }
 
         if ($Action -eq 'zip') {
@@ -274,7 +323,7 @@ try {
             Write-Host 'Opening file explorer...'
             Invoke-Item $ReleaseDir
         } elseif ($Action -eq 'run') {
-            $exitCode = Start-ReleaseApp $Detach
+            $exitCode = Start-ReleaseApp $Detach $Debug
         }
     }
 } catch {
