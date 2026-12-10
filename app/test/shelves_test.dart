@@ -356,6 +356,33 @@ void main() {
       expect(find.text('Poster post-a'), findsOneWidget, reason: 'the copy outlived the pointer');
     });
 
+    // The copy used to be sized to the picture's own pixels, so it opened at the card's width and
+    // grew to nearly the window's when the whole picture arrived (architecture.md §2.8).
+    testWidgets('a post with a picture expands at the card\'s width, the picture filling it', (tester) async {
+      await pumpPost(
+        tester,
+        _post('post-a', text: 'short').copyWith(
+          imageUrl: 'https://yt3.ggpht.com/crop=s288-c',
+          imageFullUrl: 'https://yt3.ggpht.com/full=s2048-rw-nd-v1',
+        ),
+      );
+      final cardWidth = tester.getSize(find.byType(PostCard)).width;
+      await hover(tester, find.text('Poster post-a'));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Poster post-a'), findsNWidgets(2), reason: 'a picture is always worth expanding');
+
+      final copy = find.ancestor(
+        of: find.text('Poster post-a').last,
+        matching: find.byWidgetPredicate(
+          (w) => w is Container && w.decoration is BoxDecoration && (w.decoration! as BoxDecoration).boxShadow != null,
+        ),
+      );
+      expect(tester.getSize(copy).width, cardWidth);
+      final full = tester.widget<Image>(find.descendant(of: copy, matching: find.byType(Image)).first);
+      expect(full.width, cardWidth - 24, reason: 'the picture takes the width whether or not its size is known yet');
+    });
+
     testWidgets('a short post with nothing cut and no picture does not expand', (tester) async {
       await pumpPost(tester, _post('post-a', text: 'short'));
       await hover(tester, find.text('Poster post-a'));
