@@ -1424,7 +1424,11 @@ it before the first frame. The bump's zone (above) is one step at this scale, so
   Suspected, not shown: a tick under 4 px is classed as a trackpad by silky, which cancels the
   running smooth scroll and sends the delta through the touch path, sign reversed.
 - **Only the wheel.** A trackpad or touch moves with the finger and ignores it.
-- **A stepper, not a `Slider`** (F51), whose − and + each name the value they leave.
+- **A slider and a text box, and the slider is not a Material `Slider`** (F51: its value
+  bubble is an overlay, and Settings scrolls). It is `BarSlider` (`ui/widgets/bar_slider.dart`),
+  the volume bar's own drawing and input made general; `VolumeBar` is now a 0–100 one. The
+  slider lands on multiples of 5 px under the pointer and moves 25 px an arrow; the box takes
+  any whole number and clamps it when submitted or left, and is not overwritten while typed in.
 
 ### 2.9 Captions render through LibassLayer (Flutter + libass FFI)
 

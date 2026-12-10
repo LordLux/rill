@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widget_previews.dart';
 
 import '../../theme/accent.dart';
 import '../../theme/app_theme.dart';
+import '../widgets/bar_slider.dart';
 
 /// The pieces every settings section is built from, so the sections look alike and a
 /// screen reader hears each control once, with its state.
@@ -10,7 +12,8 @@ import '../../theme/app_theme.dart';
 /// **No overlays here, on purpose.** The page scrolls and its sections swap, and a Material
 /// `Slider`, `Tooltip`, `MenuAnchor` or `DropdownButton` hosts a semantics node grafted under
 /// its anchor that is orphaned when the anchor goes (CLAUDE.md, "Accessibility"). Choices
-/// are chips, numbers are steppers, and nothing has a tooltip.
+/// are chips, numbers are steppers or a [SettingsSliderField] (the app's own [BarSlider], no
+/// overlay), and nothing has a tooltip.
 
 /// A group of rows on a card, with its title and description **above the card, outside it**:
 /// inside, a bold line over a grey one read as one more setting without a switch.
@@ -394,6 +397,127 @@ class SettingsStepper extends StatelessWidget {
   }
 }
 
+/// A whole number as a slider with a text box beside it, for a range too wide to step through.
+///
+/// The slider moves by [step] from the keyboard and lands on multiples of [snap] under the
+/// pointer; the box takes any number, clamped into the range when it is submitted or left.
+/// While the box is being typed in, the slider does not overwrite it.
+class SettingsSliderField extends StatefulWidget {
+  const SettingsSliderField({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.onChanged,
+    this.step = 1,
+    this.snap = 1,
+    this.unit = '',
+    this.sliderKey,
+    this.fieldKey,
+  });
+
+  /// What a screen reader calls both controls ("wheel step").
+  final String label;
+  final int value;
+  final int min;
+  final int max;
+  final int step;
+  final int snap;
+
+  /// Shown after the number in the box and spoken after it ("px").
+  final String unit;
+  final ValueChanged<int> onChanged;
+
+  /// For tests: the slider and the text box.
+  final Key? sliderKey;
+  final Key? fieldKey;
+
+  @override
+  State<SettingsSliderField> createState() => _SettingsSliderFieldState();
+}
+
+class _SettingsSliderFieldState extends State<SettingsSliderField> {
+  late final TextEditingController _text = TextEditingController(text: '${widget.value}');
+  late final FocusNode _focus = FocusNode()..addListener(_onFocus);
+
+  @override
+  void didUpdateWidget(SettingsSliderField old) {
+    super.didUpdateWidget(old);
+    if (widget.value != old.value && !_focus.hasFocus) _text.text = '${widget.value}';
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _onFocus() {
+    if (!_focus.hasFocus) _commit();
+  }
+
+  /// The box's number, clamped; an empty or unreadable box goes back to the value.
+  void _commit() {
+    final typed = int.tryParse(_text.text.trim());
+    final next = typed == null ? widget.value : typed.clamp(widget.min, widget.max);
+    _text.text = '$next';
+    if (next != widget.value) widget.onChanged(next);
+  }
+
+  String _spoken(double v) => widget.unit.isEmpty ? '${v.round()}' : '${v.round()} ${widget.unit}';
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        Expanded(
+          child: BarSlider(
+            key: widget.sliderKey,
+            value: widget.value.toDouble(),
+            min: widget.min.toDouble(),
+            max: widget.max.toDouble(),
+            step: widget.step.toDouble(),
+            snap: widget.snap.toDouble(),
+            label: widget.label,
+            valueText: _spoken,
+            onChanged: (v) {
+              final next = v.round();
+              if (next != widget.value) widget.onChanged(next);
+            },
+          ),
+        ),
+        const SizedBox(width: 12),
+        SizedBox(
+          width: 84,
+          child: Semantics(
+            label: '${widget.label}${widget.unit.isEmpty ? '' : ', in ${widget.unit}'}',
+            child: TextField(
+              key: widget.fieldKey,
+              controller: _text,
+              focusNode: _focus,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
+              textAlign: TextAlign.end,
+              style: TextStyle(fontSize: 13, color: scheme.onSurface),
+              onSubmitted: (_) => _commit(),
+              decoration: InputDecoration(
+                isDense: true,
+                suffixText: widget.unit.isEmpty ? null : ' ${widget.unit}',
+                suffixStyle: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// A row that opens something (a dialog, a page): label, detail, and a chevron.
 class SettingsLinkRow extends StatelessWidget {
   const SettingsLinkRow({super.key, required this.icon, required this.label, this.detail, required this.onTap});
@@ -474,6 +598,10 @@ Widget _previewCard({required bool enabled}) => SettingsCard(
             alignment: Alignment.centerLeft,
             child: SettingsStepper(label: 'size', valueText: '120%', onDecrease: enabled ? () {} : null, onIncrease: enabled ? () {} : null),
           ),
+        ),
+        SettingsLabelledRow(
+          label: 'Amount',
+          child: SettingsSliderField(label: 'amount', value: 150, min: 50, max: 300, step: 25, snap: 5, unit: 'px', onChanged: (_) {}),
         ),
         SettingsLinkRow(icon: Icons.restart_alt, label: 'A link row', detail: 'Opens something.', onTap: enabled ? () {} : null),
       ],
