@@ -311,6 +311,7 @@ The actual CSS is set to `none` when **any** widget requests blocking **or** the
 | `overScrollingLockingDelay`       | `Duration`                        | `700ms`                           | Overscroll lock delay                                          |
 | `enableStretchEffect`             | `bool`                            | `true`                            | Overscroll stretch effect                                      |
 | `edgeForwardingMode`              | `EdgeForwardingMode`              | `EdgeForwardingMode.sameAxisOnly` | Edge delta forwarding to ancestor                              |
+| `edgeBump`                        | `bool`                            | `false`                           | Springy bump at the ends instead of forwarding to ancestor     |
 | `mouseWheelVerticalDeltaBehavior` | `MouseWheelVerticalDeltaBehavior` | `forwardToVerticalAncestorOrSelf` | Shift-free vertical mouse wheel behavior for horizontal scroll |
 | `decayLogFactor`                  | `double`                          | `12`                              | Smooth-scroll convergence speed                                |
 | `blockWebOverscrollBehaviorX`     | `bool`                            | `true`                            | Block browser swipe on web                                     |
@@ -318,6 +319,22 @@ The actual CSS is set to `none` when **any** widget requests blocking **or** the
 | `onScroll`                        | `Function(double)?`               | `null`                            | Scroll event callback                                          |
 | `onEdgeOverScroll`                | `Function(double)?`               | `null`                            | Edge overscroll callback                                       |
 | `debugMode`                       | `bool`                            | `false`                           | Debug logging                                                  |
+
+### Edge bump
+
+With `edgeBump: true`, a scroll along the scrollable's own axis that reaches
+either end is **not** handed to an ancestor (mouse wheel, trackpad and touch
+alike). The content instead springs up to ~14 logical px past the end and back.
+It is meant for inner rows whose axis differs from the page's, e.g. a horizontal
+carousel inside a vertical page.
+
+- A plain vertical wheel over a horizontal row is unaffected: it still scrolls the page.
+- The bump is paint-only (a `Transform` inside a `ClipRect`); the `ScrollPosition`
+  never leaves its extent, so scroll notifications are unchanged.
+- Nothing is played when `MediaQuery.disableAnimationsOf(context)` is `true`, but
+  the delta is still consumed.
+- Scrollables without `edgeBump` get no extra widgets and behave as before.
+- Toggling `edgeBump` on a mounted widget is not supported.
 
 ---
 

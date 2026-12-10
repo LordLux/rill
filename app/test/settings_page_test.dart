@@ -8,6 +8,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -39,8 +40,10 @@ import 'package:rill/ui/shelf_visibility.dart';
 import 'package:rill/ui/update_controller.dart';
 import 'package:rill/ui/widgets/feed_view.dart';
 import 'package:rill/ui/widgets/shelf_row.dart';
+import 'package:rill/ui/scroll_step.dart';
 import 'package:rill/ui/ytdlp_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:silky_scroll/silky_scroll.dart' show SilkyScrollGlobalManager;
 
 import 'fake_engine.dart';
 import 'settings_harness.dart';
@@ -299,7 +302,10 @@ void main() {
       await openAccountMenu(tester);
       await tapMenuSettings(tester);
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(EditableText));
+      // The top bar's, which comes first; Settings has a box of its own (the wheel step).
+      final searchBox = find.byType(EditableText).first;
+      expect(find.descendant(of: find.byType(SettingsDialog), matching: searchBox), findsNothing);
+      await tester.tap(searchBox);
       await tester.pump();
       expect(FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<EditableText>(), isNotNull);
 
@@ -344,6 +350,51 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getBool('restore_session'), isTrue);
       expect(prefs.getInt('accent_seed_argb'), blue.toARGB32());
+    });
+
+    testWidgets('General: the wheel step is a slider and a box, from 50 to 300 px, and moves every scrollable',
+        (tester) async {
+      addTearDown(() => SilkyScrollGlobalManager.instance.wheelStepScale = 1);
+      final container = await pumpSettings(tester);
+      expect(container.read(scrollStepProvider), 150);
+      expect(SilkyScrollGlobalManager.instance.wheelStepScale, 1.5, reason: 'the default applies from the start');
+
+      // The box: any whole number, clamped when it is submitted.
+      await tester.enterText(find.byKey(scrollStepFieldKey), '220');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(container.read(scrollStepProvider), 220);
+      expect(SilkyScrollGlobalManager.instance.wheelStepScale, 2.2);
+      expect((await SharedPreferences.getInstance()).getInt('scroll_step_px'), 220);
+
+      await tester.enterText(find.byKey(scrollStepFieldKey), '900');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(container.read(scrollStepProvider), 300, reason: 'clamped to the top of the range');
+      expect(tester.widget<TextField>(find.byKey(scrollStepFieldKey)).controller!.text, '300');
+
+      // The slider: a click at its left end is the bottom of the range, and the box follows.
+      final slider = find.byKey(scrollStepSliderKey);
+      final rect = tester.getRect(slider);
+      await tester.tapAt(Offset(rect.left + 2, rect.center.dy));
+      await tester.pumpAndSettle();
+      expect(container.read(scrollStepProvider), 50);
+      expect(tester.widget<TextField>(find.byKey(scrollStepFieldKey)).controller!.text, '50');
+
+      // And from the keyboard, 25 px an arrow.
+      final handle = tester.ensureSemantics();
+      expect(tester.getSemantics(slider), isSemantics(label: 'Wheel step', value: '50 px', isSlider: true));
+      tester.semantics.performAction(find.semantics.byLabel('Wheel step'), SemanticsAction.increase);
+      await tester.pumpAndSettle();
+      expect(container.read(scrollStepProvider), 75);
+      handle.dispose();
+    });
+
+    testWidgets('a stored wheel step outside the range is pulled back into it', (tester) async {
+      addTearDown(() => SilkyScrollGlobalManager.instance.wheelStepScale = 1);
+      SharedPreferences.setMockInitialValues({'scroll_step_px': 900});
+      expect(await readScrollStep(), 300);
+      expect(SilkyScrollGlobalManager.instance.wheelStepScale, 3);
     });
 
     testWidgets('Feeds: the home rows, promoted and members-only', (tester) async {
@@ -518,13 +569,16 @@ void main() {
       await tester.pump();
       expect(focusedName(), 'General');
 
-      final walk = await tabWalk(tester, 11);
+      final walk = await tabWalk(tester, 13);
       expect(walk, [
         'Feeds',
         'Captions',
         'About',
         settingsCloseKey.value,
         restoreSessionSwitchKey.value,
+        // The wheel step's slider, then its box.
+        scrollStepSliderKey.value,
+        scrollStepFieldKey.value,
         for (final preset in kAccentPresets) 'Accent colour: ${preset.name}',
       ]);
     });

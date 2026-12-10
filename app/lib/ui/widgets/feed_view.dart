@@ -166,6 +166,7 @@ class _FeedViewState extends ConsumerState<FeedView> {
               child: SilkyListView.builder(
                 padding: const EdgeInsets.only(top: 1),
                 scrollDirection: Axis.horizontal,
+                edgeBump: true,
                 itemCount: state.chips.length,
                 itemBuilder: (context, index) {
                   final chip = state.chips[index];
@@ -676,6 +677,7 @@ class _FeedViewState extends ConsumerState<FeedView> {
                 height: itemHeight,
                 child: SilkyListView.builder(
                   scrollDirection: Axis.horizontal,
+                  edgeBump: true,
                   itemCount: members.length,
                   itemBuilder: (context, index) {
                     final item = members[index];
@@ -759,6 +761,7 @@ class _FeedViewState extends ConsumerState<FeedView> {
                 height: itemHeight,
                 child: SilkyListView.builder(
                   scrollDirection: Axis.horizontal,
+                  edgeBump: true,
                   itemCount: shorts.length,
                   itemBuilder: (context, index) {
                     final item = shorts[index];

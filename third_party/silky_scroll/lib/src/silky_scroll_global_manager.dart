@@ -14,6 +14,11 @@ final class SilkyScrollGlobalManager {
   static final SilkyScrollGlobalManager instance =
       SilkyScrollGlobalManager._internal();
 
+  /// Multiplies every scrollable's mouse-wheel step, on top of its own
+  /// `scrollSpeed`. 1 is silky's own step. An app-wide preference: Rill sets
+  /// it from Settings.
+  double wheelStepScale = 1;
+
   UniqueKey? reserveKey;
   final List<UniqueKey> keyStack = [];
   late final SilkyScrollWebManager silkyScrollWebManager;

@@ -39,6 +39,9 @@ abstract interface class SilkyScrollAnimatorDelegate {
 
   bool get isDisposed;
 
+  /// Whether the owning scrollable opted in to the edge bump.
+  bool get edgeBump;
+
   /// Toggle the ballistic-suppression flag on the scroll position.
   ///
   /// While `true`, [SilkyScrollPosition.goBallistic] is a no-op,
@@ -49,6 +52,13 @@ abstract interface class SilkyScrollAnimatorDelegate {
   /// scroll position, allowing [BouncingScrollPhysics] to animate
   /// the overscrolled offset back to the nearest edge.
   void triggerNativeBounce();
+
+  /// Called when a smooth scroll slams into an end of the scroll extent.
+  ///
+  /// [velocity] is the impact speed in px/s, signed in the scroll direction
+  /// (positive at the max end, negative at the start). Only called when
+  /// [edgeBump] is `true`.
+  void onEdgeImpact(double velocity);
 }
 
 /// Handles smooth-scroll animation using a single [Ticker].
@@ -180,12 +190,14 @@ final class SilkyScrollAnimator {
         controller.jumpTo(controller.position.maxScrollExtent);
         _delegate.isOnSilkyScrolling = false;
         _stopTicker();
+        if (_delegate.edgeBump) _delegate.onEdgeImpact(step / dt);
         return;
       }
       if (nextPosition <= controller.position.minScrollExtent && diff < 0) {
         controller.jumpTo(controller.position.minScrollExtent);
         _delegate.isOnSilkyScrolling = false;
         _stopTicker();
+        if (_delegate.edgeBump) _delegate.onEdgeImpact(step / dt);
         return;
       }
     }

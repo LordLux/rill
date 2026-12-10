@@ -98,6 +98,7 @@ class ShelfRow extends ConsumerWidget {
                 // one `Row` costs nothing a lazy list was saving.
                 return SilkySingleChildScrollView(
                   scrollDirection: Axis.horizontal,
+                  edgeBump: true,
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [

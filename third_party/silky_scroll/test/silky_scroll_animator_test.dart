@@ -14,7 +14,18 @@ class _FakeAnimatorDelegate implements SilkyScrollAnimatorDelegate {
   _FakeAnimatorDelegate({
     required this.clientController,
     bool bouncingPhysics = false,
+    this.edgeBump = false,
   }) : isPlatformBouncingScrollPhysics = bouncingPhysics;
+
+  @override
+  final bool edgeBump;
+
+  final List<double> edgeImpactVelocities = [];
+
+  @override
+  void onEdgeImpact(double velocity) {
+    edgeImpactVelocities.add(velocity);
+  }
 
   @override
   final ScrollController clientController;
@@ -210,6 +221,94 @@ void main() {
 
       animator.cancel();
       expect(delegate.isOnSilkyScrolling, isFalse);
+      animator.dispose();
+    });
+
+    testWidgets('edgeBump: hitting the max extent reports a positive impact', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ListView.builder(
+            controller: controller,
+            itemCount: 50,
+            itemBuilder: (_, i) => SizedBox(height: 100, child: Text('$i')),
+          ),
+        ),
+      );
+      final bumpDelegate = _FakeAnimatorDelegate(
+        clientController: controller,
+        edgeBump: true,
+      );
+      animator = SilkyScrollAnimator(
+        bumpDelegate,
+        _TestVSync(),
+        maxBounceOvershoot: 150,
+      );
+      final double maxExtent = controller.position.maxScrollExtent;
+      controller.jumpTo(maxExtent - 20);
+      animator.animateToScroll(500, 1.0);
+      await tester.pumpAndSettle();
+
+      expect(controller.offset, maxExtent);
+      expect(bumpDelegate.edgeImpactVelocities, hasLength(1));
+      expect(bumpDelegate.edgeImpactVelocities.single, greaterThan(0));
+      animator.dispose();
+    });
+
+    testWidgets('edgeBump: hitting the start reports a negative impact', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ListView.builder(
+            controller: controller,
+            itemCount: 50,
+            itemBuilder: (_, i) => SizedBox(height: 100, child: Text('$i')),
+          ),
+        ),
+      );
+      final bumpDelegate = _FakeAnimatorDelegate(
+        clientController: controller,
+        edgeBump: true,
+      );
+      animator = SilkyScrollAnimator(
+        bumpDelegate,
+        _TestVSync(),
+        maxBounceOvershoot: 150,
+      );
+      controller.jumpTo(20);
+      animator.animateToScroll(-500, 1.0);
+      await tester.pumpAndSettle();
+
+      expect(controller.offset, 0);
+      expect(bumpDelegate.edgeImpactVelocities, hasLength(1));
+      expect(bumpDelegate.edgeImpactVelocities.single, lessThan(0));
+      animator.dispose();
+    });
+
+    testWidgets('without edgeBump an edge hit reports no impact', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ListView.builder(
+            controller: controller,
+            itemCount: 50,
+            itemBuilder: (_, i) => SizedBox(height: 100, child: Text('$i')),
+          ),
+        ),
+      );
+      animator = SilkyScrollAnimator(
+        delegate,
+        _TestVSync(),
+        maxBounceOvershoot: 150,
+      );
+      controller.jumpTo(controller.position.maxScrollExtent - 20);
+      animator.animateToScroll(500, 1.0);
+      await tester.pumpAndSettle();
+
+      expect(delegate.edgeImpactVelocities, isEmpty);
       animator.dispose();
     });
   });

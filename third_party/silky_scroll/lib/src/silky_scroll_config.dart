@@ -70,6 +70,7 @@ final class SilkyScrollConfig {
     this.overScrollingLockingDelay = const Duration(milliseconds: 700),
     this.enableStretchEffect = true,
     this.edgeForwardingMode = EdgeForwardingMode.sameAxisOnly,
+    this.edgeBump = false,
     this.mouseWheelVerticalDeltaBehavior =
         _kDefaultMouseWheelVerticalDeltaBehavior,
     this.decayLogFactor = kDefaultDecayLogFactor,
@@ -107,6 +108,11 @@ final class SilkyScrollConfig {
   /// entirely.
   final EdgeForwardingMode edgeForwardingMode;
 
+  /// At either end, a scroll along this axis is not handed to an ancestor; the
+  /// content springs a few pixels past the end and back. For inner rows whose
+  /// axis differs from the page's.
+  final bool edgeBump;
+
   /// How a horizontal scrollable handles regular vertical mouse-wheel deltas
   /// when Shift is not pressed.
   final MouseWheelVerticalDeltaBehavior mouseWheelVerticalDeltaBehavior;
@@ -140,6 +146,7 @@ final class SilkyScrollConfig {
     Duration? overScrollingLockingDelay,
     bool? enableStretchEffect,
     EdgeForwardingMode? edgeForwardingMode,
+    bool? edgeBump,
     MouseWheelVerticalDeltaBehavior? mouseWheelVerticalDeltaBehavior,
     double? decayLogFactor,
     bool? blockWebOverscrollBehaviorX,
@@ -156,6 +163,7 @@ final class SilkyScrollConfig {
           overScrollingLockingDelay ?? this.overScrollingLockingDelay,
       enableStretchEffect: enableStretchEffect ?? this.enableStretchEffect,
       edgeForwardingMode: edgeForwardingMode ?? this.edgeForwardingMode,
+      edgeBump: edgeBump ?? this.edgeBump,
       mouseWheelVerticalDeltaBehavior:
           mouseWheelVerticalDeltaBehavior ??
           this.mouseWheelVerticalDeltaBehavior,
@@ -180,6 +188,7 @@ final class SilkyScrollConfig {
           overScrollingLockingDelay == other.overScrollingLockingDelay &&
           enableStretchEffect == other.enableStretchEffect &&
           edgeForwardingMode == other.edgeForwardingMode &&
+          edgeBump == other.edgeBump &&
           mouseWheelVerticalDeltaBehavior ==
               other.mouseWheelVerticalDeltaBehavior &&
           decayLogFactor == other.decayLogFactor &&
@@ -197,6 +206,7 @@ final class SilkyScrollConfig {
     overScrollingLockingDelay,
     enableStretchEffect,
     edgeForwardingMode,
+    edgeBump,
     mouseWheelVerticalDeltaBehavior,
     decayLogFactor,
     blockWebOverscrollBehaviorX,
@@ -213,6 +223,7 @@ final class SilkyScrollConfig {
       'edgeLockingDelay: $edgeLockingDelay, '
       'enableStretchEffect: $enableStretchEffect, '
       'edgeForwardingMode: $edgeForwardingMode, '
+      'edgeBump: $edgeBump, '
       'mouseWheelVerticalDeltaBehavior: $mouseWheelVerticalDeltaBehavior, '
       'decayLogFactor: $decayLogFactor, '
       'blockWebOverscrollBehaviorX: $blockWebOverscrollBehaviorX, '
