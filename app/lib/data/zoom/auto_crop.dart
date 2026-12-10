@@ -2,7 +2,8 @@
 /// Pure: measurements and the time they were taken go in, a [Crop] comes out.
 ///
 /// The rules, and why each is there:
-/// - **A mostly black frame says nothing** ([minLit]): its "bars" are the dark picture.
+/// - **A mostly black frame cannot zoom in** ([minLit]): its "bars" are the dark picture. It can
+///   zoom out: darkness only makes a bar look larger, so a smaller one is a lit pixel in the crop.
 /// - **Centred only**: opposite sides lose the same, the smaller of the two. A dark half of a
 ///   scene is not a bar.
 /// - **Zooming in is slow**: [agreeingScans] scans that agree, over at least [hold], so a white
@@ -59,16 +60,17 @@ class AutoCrop {
   /// Takes one scan made at [at], a clock that need only run while scanning does. True when [crop]
   /// changed.
   bool add(BarMeasurement scan, Duration at) {
-    if (scan.blank || scan.lit < minLit) return false;
+    if (scan.blank) return false;
+    final dark = scan.lit < minLit;
     final before = crop;
     final bars = scan.bars;
     final picture = scan.picture;
-    _take(_horizontal, bars.left, picture.left, bars.right, picture.right, at);
-    _take(_vertical, bars.top, picture.top, bars.bottom, picture.bottom, at);
+    _take(_horizontal, bars.left, picture.left, bars.right, picture.right, at, dark);
+    _take(_vertical, bars.top, picture.top, bars.bottom, picture.bottom, at, dark);
     return crop != before;
   }
 
-  void _take(_Axis axis, double near, double nearPicture, double far, double farPicture, Duration at) {
+  void _take(_Axis axis, double near, double nearPicture, double far, double farPicture, Duration at, bool dark) {
     axis.remember(0, near, nearPicture, at, contentHold);
     axis.remember(1, far, farPicture, at, contentHold);
     final smaller = math.min(near, far);
@@ -79,6 +81,8 @@ class AutoCrop {
       axis.clearPending();
       return;
     }
+    // A dark frame neither starts, counts toward nor breaks an agreement to zoom in.
+    if (dark) return;
     // The scan ran to its end without meeting the picture: not a bar that was found.
     if (math.max(near, far) >= kMaxBarFraction - 0.001) {
       axis.clearPending();

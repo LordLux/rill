@@ -214,6 +214,17 @@ void main() {
       expect(fresh.crop, Crop.none);
     });
 
+    test('a dark frame still zooms out: a subtitle in a night scene is shown', () {
+      final auto = AutoCrop();
+      feed(auto, bars(top: 0.122, bottom: 0.122), 4);
+      expect(auto.crop.vertical, closeTo(0.122, 1e-9));
+      final text = bars(top: 0.122, bottom: 0.03, lit: 0.1, picture: const BarInsets(left: 0, top: 0.4, right: 0, bottom: 0.4));
+      auto.add(text, const Duration(seconds: 20));
+      expect(auto.crop.vertical, closeTo(0.03, 1e-9));
+      feed(auto, bars(top: 0.122, bottom: 0.122), 5, from: 30, every: 5);
+      expect(auto.crop.vertical, closeTo(0.03, 1e-9), reason: 'and held like any other');
+    });
+
     test('the crop is centred: one dark side is not a bar', () {
       final auto = AutoCrop(hold: Duration.zero);
       // Values measured on real frames.

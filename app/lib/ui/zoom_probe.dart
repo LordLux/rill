@@ -573,11 +573,11 @@ class _ProbePlayback extends PlaybackController {
 }
 
 void _runFeature(void Function(Widget) run, void Function(int) exit) {
-  final engine = SwappingEngine(MediaKitEngine.new, enabled: false);
+  final engine = SwappingEngine(MediaKitEngine.new, trace: (line) => stderr.writeln('zoom: $line'));
   final container = ProviderContainer(overrides: [
     playbackEngineProvider.overrideWithValue(engine),
     playbackProvider.overrideWith(_ProbePlayback.new),
-    zoomSettingsProvider.overrideWith(() => ZoomSettingsController(initial: ZoomSettings(autoDetect: true))),
+    zoomSettingsProvider.overrideWith(() => ZoomSettingsController(initial: ZoomSettings(autoDetect: true, scanSeconds: 0.5))),
   ]);
   container.listen(zoomProvider, (_, next) => stderr.writeln('zoom: state $next'));
   run(UncontrolledProviderScope(
@@ -642,8 +642,43 @@ void _runFeature(void Function(Widget) run, void Function(int) exit) {
         await wait(1);
         await shot('$name-cover120');
       }
+      if (name == 'letterbox') {
+        // The second player, under a crop: the picture must not move and the crop must hold.
+        zoom.setMode(ZoomMode.auto);
+        await wait(10);
+        await shot('swap-before');
+        final other = source.variants.firstWhere((v) => v.height < variant.height && v.audioUrl == variant.audioUrl);
+        final before = engine.active;
+        final answer = await engine.switchVideo(other);
+        stderr.writeln('zoom: swap $answer ${other.height}p swapped=${!identical(before, engine.active)} ${container.read(zoomProvider)}');
+        await shot('swap-after');
+      }
       await engine.stop();
     }
+
+    // 2160p60 HDR through the real controller and transform, scanning twice a second.
+    final response = await RpcClient.instance.call('playback.open', {'videoId': 'LXb3EKWsInQ'});
+    final source = PlaybackSource.fromJson(Map<String, Object?>.from(response! as Map));
+    final variant = source.variants.firstWhere((v) => v.itag == 337);
+    playback.show('hdr4k');
+    await engine.open(variant);
+    await engine.play();
+    for (final (label, mode, steps) in const [
+      ('original, no scan', ZoomMode.original, 0),
+      ('cover 120%, no scan', ZoomMode.cover, 2),
+      ('auto 120%, scanning', ZoomMode.auto, 2),
+      ('original, no scan (again)', ZoomMode.original, 0),
+    ]) {
+      zoom.setMode(mode);
+      zoom.zoomBy(steps);
+      await engine.seek(const Duration(seconds: 60));
+      await wait(6);
+      final drops = engine.active.droppedFrames;
+      await wait(30);
+      stderr.writeln('zoom: hdr4k ${engine.width}x${engine.height} | $label | dropped in 30 s: ${engine.active.droppedFrames - drops}');
+    }
+    stderr.writeln('zoom: shot hdr4k');
+    await wait(3);
   }
 
   unawaited(scenario().then((_) => exit(0)).catchError((Object e, StackTrace s) {

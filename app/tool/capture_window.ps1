@@ -1,6 +1,6 @@
 # Saves the window titled -Title as a PNG, even when other windows cover it. For the probes
 # (RILL_ZOOM_PROBE=feature): -Log watches a probe's log and takes one picture per "zoom: shot <name>".
-param([string]$Title = 'Rill zoom probe', [string]$Log, [Parameter(Mandatory)][string]$Out, [int]$Seconds = 300)
+param([string]$Title = 'Rill zoom probe', [string]$Log, [Parameter(Mandatory)][string]$Out, [int]$Seconds = 600)
 
 Add-Type -AssemblyName System.Drawing
 Add-Type @'
@@ -44,6 +44,6 @@ while ((Get-Date) -lt $end) {
     }
     if ($line -match 'zoom probe: failed') { return }
   }
-  if ($taken['hdr-auto']) { return }
+  if ($taken['hdr4k']) { return }
   Start-Sleep -Milliseconds 300
 }
