@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Added
+
+- Added opt-in `edgeBump` (`SilkyScroll`, `SilkyScrollConfig` and every preset). At either end of an opted-in scrollable, a scroll along its own axis (mouse wheel, trackpad, touch) is no longer handed to an ancestor; the content springs a few pixels past the end and back instead. The bump is paint-only and the `ScrollPosition` is never overscrolled. Off by default; non-opted-in scrollables are unchanged.
+- Added `SilkyScrollAnimatorDelegate.edgeBump` and `onEdgeImpact(double velocity)`, called when a smooth scroll hits an end of the extent on an opted-in scrollable.
+
 ## 2.6.4
 
 ### Changed
