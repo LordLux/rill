@@ -1408,6 +1408,24 @@ fast), and by a trackpad or touch push past it.
 - **Not measured:** Shift+wheel in the running app (injected Shift never reached Flutter, so
   only the widget tests cover that path), a real precision touchpad, and Narrator during a bump.
 
+#### The wheel step is a setting — built 2026-12-10
+
+Settings › General › Scrolling sets how far one mouse-wheel notch moves every smooth scrollable,
+pages and rows alike: 50 to 300 px in steps of 25, **150 by default** (silky's own step was
+100). `ui/scroll_step.dart` writes it to `SilkyScrollGlobalManager.wheelStepScale`, which silky
+multiplies into each scrollable's own `scrollSpeed` (1 everywhere here); `main` reads and applies
+it before the first frame. The bump's zone (above) is one step at this scale, so it grows with it.
+
+- **One notch is 100 px — measured.** A wheel tick on Windows arrives as a `PointerScrollEvent`
+  of exactly ±100 logical px; ticks that land in one frame arrive as 200 or 300. So the setting
+  is in pixels per notch, and the scale is the setting over 100.
+- **Why it exists.** The rare mid-scroll jump back, still unexplained, showed up as a fast
+  series of small steps; a doubled step was tried in the hand and felt better, and rarer.
+  Suspected, not shown: a tick under 4 px is classed as a trackpad by silky, which cancels the
+  running smooth scroll and sends the delta through the touch path, sign reversed.
+- **Only the wheel.** A trackpad or touch moves with the finger and ignores it.
+- **A stepper, not a `Slider`** (F51), whose − and + each name the value they leave.
+
 ### 2.9 Captions render through LibassLayer (Flutter + libass FFI)
 
 **Decided 2026-08-18, revised by phase 5 (2026-08-21).** The sidecar converts
