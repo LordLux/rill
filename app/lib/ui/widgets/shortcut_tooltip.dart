@@ -51,6 +51,7 @@ class ShortcutTooltip extends StatelessWidget {
     super.key,
     required this.label,
     this.action,
+    this.keyText,
     this.silent = false,
     this.announce = true,
     this.side = TooltipSide.above,
@@ -60,6 +61,10 @@ class ShortcutTooltip extends StatelessWidget {
 
   final String label;
   final PlayerAction? action;
+
+  /// The key to show for a binding that is not a [PlayerAction] (the user's own zoom keys), as
+  /// "Z" or "Shift+Z".
+  final String? keyText;
 
   /// Whether a [silent] tooltip also names its anchor for assistive technology. Off for a
   /// control that already says the same thing itself (the volume bar: "Volume 100%").
@@ -102,7 +107,7 @@ class ShortcutTooltip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final keyLabel = action == null ? null : playerActionKeyLabel[action];
+    final keyLabel = keyText ?? (action == null ? null : playerActionKeyLabel[action]);
     if (keyLabel == null)
       return _tip(
         wait: Duration.zero,
@@ -110,7 +115,9 @@ class ShortcutTooltip extends StatelessWidget {
         message: TextSpan(text: label, style: tooltipBubbleTextStyle),
       );
 
-    final keys = keyLabel.split('+');
+    // A key that is itself "+" stays whole.
+    final parts = keyLabel.split('+');
+    final keys = parts.any((part) => part.isEmpty) ? [keyLabel] : parts;
     if (keys.length < 2) {
       return _tip(
         wait: const Duration(milliseconds: 300),

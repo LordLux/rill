@@ -15,6 +15,7 @@ import 'package:rill/data/zoom/auto_crop.dart';
 import 'package:rill/data/zoom/bar_detect.dart';
 import 'package:rill/data/zoom/zoom_geometry.dart';
 import 'package:rill/domain/feed_item.dart';
+import 'package:rill/ui/widgets/shortcut_tooltip.dart';
 import 'package:rill/ui/audio_mode_controller.dart';
 import 'package:rill/ui/playback_controller.dart';
 import 'package:rill/ui/player/libass_layer.dart';
@@ -557,10 +558,16 @@ void main() {
     testWidgets('outside fullscreen the crop keys do nothing, the zoom keys work', (tester) async {
       await pump(tester);
       container.read(playerViewProvider.notifier).setFullscreen(false);
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyX);
+      for (final key in [LogicalKeyboardKey.keyA, LogicalKeyboardKey.keyX, LogicalKeyboardKey.keyS, LogicalKeyboardKey.keyW]) {
+        await tester.sendKeyEvent(key);
+        expect(zoom().mode, ZoomMode.original, reason: '${key.keyLabel} is not kept for later either');
+      }
       await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
       expect(zoom().mode, ZoomMode.original);
       expect(zoom().steps, 1);
+      container.read(playerViewProvider.notifier).setFullscreen(true);
+      await tester.pump();
+      expect(zoom().mode, ZoomMode.original, reason: 'nothing was waiting for the mode to change');
       await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
       expect(zoom().steps, 0);
     });
@@ -684,6 +691,9 @@ void main() {
       expect(iconOf(playerZoomOutKey), Icons.remove);
       expect(labelOf(playerZoomOutKey), 'Zoom out 10 percent, unavailable');
       expect(labelOf(playerZoomInKey), 'Zoom in 10 percent');
+      ShortcutTooltip tipOf(Key key) => tester.widget<ShortcutTooltip>(find.ancestor(of: find.byKey(key), matching: find.byType(ShortcutTooltip)));
+      expect((tipOf(playerZoomInKey).label, tipOf(playerZoomInKey).keyText), ('Zoom in', 'Z'));
+      expect((tipOf(playerZoomOutKey).label, tipOf(playerZoomOutKey).keyText), ('Zoom out', 'Shift+Z'));
       for (var i = 0; i < kMaxZoomSteps + 2; i++) {
         await tester.tap(find.byKey(playerZoomInKey));
         await tester.pump();

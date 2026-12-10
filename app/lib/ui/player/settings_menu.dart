@@ -25,6 +25,7 @@ import '../focus_ring.dart';
 import '../playback_controller.dart';
 import '../sleep_timer.dart';
 import '../video_info.dart';
+import '../widgets/shortcut_tooltip.dart';
 import '../zoom/zoom_controller.dart';
 import '../zoom/zoom_settings.dart';
 
@@ -2401,7 +2402,7 @@ class _ZoomPage extends ConsumerWidget {
     /// focus: a disabled control would drop the keyboard's place on the last press (Task 32).
     Widget step(Key key, IconData icon, String label, int by, bool atEnd) {
       final scheme = Theme.of(context).colorScheme;
-      return IconButton(
+      final button = IconButton(
         key: key,
         visualDensity: VisualDensity.compact,
         icon: Icon(icon, size: 16, semanticLabel: atEnd ? '$label, unavailable' : label),
@@ -2412,6 +2413,14 @@ class _ZoomPage extends ConsumerWidget {
         onPressed: () {
           if (!atEnd) controller.zoomBy(by);
         },
+      );
+      final bound = settings.keys[by > 0 ? ZoomAction.zoomIn : ZoomAction.zoomOut];
+      return ShortcutTooltip(
+        label: by > 0 ? 'Zoom in' : 'Zoom out',
+        keyText: settings.keysEnabled ? bound?.label : null,
+        silent: true,
+        announce: false,
+        child: button,
       );
     }
 
@@ -2433,17 +2442,20 @@ class _ZoomPage extends ConsumerWidget {
         ])
           mode(action.name, zoomActionLabel[action]!, value, settings.keys[action]),
         for (final ratio in settings.ratios) mode(ratio.id, ratio.name, ratio.mode, ratio.key),
-        // The percentage and its two steps; the row itself takes it back to 100%.
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 2, 8, 2),
-          child: Row(
-            children: [
-              const Icon(Icons.zoom_in, size: 18),
-              const SizedBox(width: 14),
-              Expanded(child: Text('Zoomed in: ${zoom.percent}%', style: const TextStyle(fontSize: 13))),
-              step(playerZoomOutKey, Icons.remove, 'Zoom out 10 percent', -1, zoom.steps <= 0),
-              step(playerZoomInKey, Icons.add, 'Zoom in 10 percent', 1, zoom.steps >= kMaxZoomSteps),
-            ],
+        // The percentage and its two steps; the row itself takes it back to 100%. The bounds keep a
+        // tooltip inside the panel, which clips.
+        TooltipBounds(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 2, 8, 2),
+            child: Row(
+              children: [
+                const Icon(Icons.zoom_in, size: 18),
+                const SizedBox(width: 14),
+                Expanded(child: Text('Zoomed in: ${zoom.percent}%', style: const TextStyle(fontSize: 13))),
+                step(playerZoomOutKey, Icons.remove, 'Zoom out 10 percent', -1, zoom.steps <= 0),
+                step(playerZoomInKey, Icons.add, 'Zoom in 10 percent', 1, zoom.steps >= kMaxZoomSteps),
+              ],
+            ),
           ),
         ),
         // Always enabled: a disabled control cannot hold focus (Task 32).
