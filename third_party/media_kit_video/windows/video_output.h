@@ -76,6 +76,11 @@ class VideoOutput {
 
   void SetSize(std::optional<int64_t> width, std::optional<int64_t> height);
 
+  // rill patch (Task 41): see |ANGLESurfaceManager::Sample|. Blocks the caller
+  // until the render thread has done it. False with S/W rendering.
+  bool Sample(uint8_t* out, size_t capacity, int32_t max_height,
+              int32_t* out_width, int32_t* out_height);
+
  private:
   void NotifyRender();
 

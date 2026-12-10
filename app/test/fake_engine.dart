@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:rill/data/playback/engine.dart';
+import 'package:rill/data/zoom/zoom_geometry.dart';
+import 'package:rill/data/zoom/zoomed_video.dart';
 import 'package:rill/domain/playback_source.dart';
 
 /// A [PlaybackEngine] with no libmpv behind it.
@@ -89,8 +91,17 @@ class FakeEngine implements PlaybackEngine {
 
   @override
   Widget videoWidget({BoxFit fit = BoxFit.contain}) {
-    return const SizedBox.shrink();
+    return ZoomedVideo(zoom: zoom, child: const SizedBox.expand(key: pictureKey));
   }
+
+  /// What the zoom transforms: a test measures it on screen.
+  static const Key pictureKey = ValueKey('fake-video-picture');
+
+  @override
+  final ValueNotifier<ZoomView> zoom = ValueNotifier(ZoomView.none);
+
+  @override
+  int? frameHandle = 1;
 
   @override
   Widget videoSurface({BoxFit fit = BoxFit.contain}) =>

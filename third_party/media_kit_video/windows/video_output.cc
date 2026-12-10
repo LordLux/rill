@@ -238,6 +238,21 @@ void VideoOutput::SetSize(std::optional<int64_t> width,
   });
 }
 
+// rill patch (Task 41).
+bool VideoOutput::Sample(uint8_t* out, size_t capacity, int32_t max_height,
+                         int32_t* out_width, int32_t* out_height) {
+  if (destroyed_) {
+    return false;
+  }
+  return thread_pool_ref_
+      ->Post([&]() {
+        return surface_manager_ != nullptr && texture_id_ &&
+               surface_manager_->Sample(out, capacity, max_height, out_width,
+                                        out_height);
+      })
+      .get();
+}
+
 void VideoOutput::CheckAndResize() {
   // Check if a new texture with different dimensions is needed.
   auto required_width = GetVideoWidth(), required_height = GetVideoHeight();

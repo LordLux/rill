@@ -18,18 +18,26 @@ import 'package:silky_scroll/silky_scroll.dart';
 
 import '../../domain/playback_source.dart';
 import '../../domain/caption_style.dart';
+import '../../data/zoom/zoom_geometry.dart';
 import '../audio_mode_controller.dart';
 import '../captions_controller.dart';
 import '../focus_ring.dart';
 import '../playback_controller.dart';
 import '../sleep_timer.dart';
 import '../video_info.dart';
+import '../zoom/zoom_controller.dart';
+import '../zoom/zoom_settings.dart';
 
 const Key playerSettingsButtonKey = ValueKey('player-settings-button');
 const Key playerQualityButtonKey = ValueKey('player-quality-button');
 const Key playerSettingsMenuKey = ValueKey('player-settings-menu');
 const Key playerSettingsMoreRowKey = ValueKey('player-settings-more-row');
 const Key playerSettingsBackKey = ValueKey('player-settings-back');
+
+/// The root's row into the zoom page, the page, and its zoom-in row (Task 41).
+const Key playerZoomRowKey = ValueKey('player-zoom-row');
+const Key playerZoomMenuKey = ValueKey('player-zoom-menu');
+const Key playerZoomResetKey = ValueKey('player-zoom-reset');
 
 /// The decoded height, on the quality page's header.
 const Key playerQualityHeaderKey = ValueKey('player-quality-header');
@@ -78,7 +86,7 @@ const Duration settingsMenuFade = Duration(milliseconds: 120);
 ///
 /// [audioTrack] (Task 39) is under the root, one level down, and is reachable only when the video
 /// has more than one audio track.
-enum SettingsPage { root, moreOptions, quality, captions, captionStyle, forceStyle, sleepTimer, sleepTimerCustom, sleepTimerAction, audioTrack }
+enum SettingsPage { root, moreOptions, quality, captions, captionStyle, forceStyle, sleepTimer, sleepTimerCustom, sleepTimerAction, audioTrack, zoom }
 
 @immutable
 class PlayerMenuState {
@@ -144,7 +152,7 @@ class PlayerMenuController extends Notifier<PlayerMenuState> {
   /// level — see [SettingsPage].
   bool back() {
     final up = switch (state.page) {
-      SettingsPage.moreOptions || SettingsPage.sleepTimer || SettingsPage.audioTrack => SettingsPage.root,
+      SettingsPage.moreOptions || SettingsPage.sleepTimer || SettingsPage.audioTrack || SettingsPage.zoom => SettingsPage.root,
       SettingsPage.sleepTimerCustom || SettingsPage.sleepTimerAction => SettingsPage.sleepTimer,
       _ => null,
     };
@@ -355,7 +363,11 @@ class _PlayerSettingsMenuState extends ConsumerState<PlayerSettingsMenu> {
   }
 
   static int _depthOf(SettingsPage page) => switch (page) {
-    SettingsPage.moreOptions || SettingsPage.captionStyle || SettingsPage.sleepTimer || SettingsPage.audioTrack => 1,
+    SettingsPage.moreOptions ||
+    SettingsPage.captionStyle ||
+    SettingsPage.sleepTimer ||
+    SettingsPage.audioTrack ||
+    SettingsPage.zoom => 1,
     SettingsPage.sleepTimerCustom || SettingsPage.sleepTimerAction => 2,
     _ => 0,
   };
@@ -389,6 +401,7 @@ class _PlayerSettingsMenuState extends ConsumerState<PlayerSettingsMenu> {
         SettingsPage.sleepTimerCustom => const _SleepCustomPage(),
         SettingsPage.sleepTimerAction => const _SleepActionPage(),
         SettingsPage.audioTrack => const _AudioTrackPage(),
+        SettingsPage.zoom => const _ZoomPage(),
       },
     );
 
@@ -564,6 +577,7 @@ class _RootPage extends ConsumerWidget {
         ),
         const _SleepTimerRow(),
         const _AudioTrackRootRow(),
+        const _ZoomRootRow(),
         for (final row in _rootPlaceholders) _MenuRow(icon: row.icon, label: row.label, onTap: () {}),
       ],
     );
@@ -2308,6 +2322,148 @@ class _AudioTrackPage extends ConsumerWidget {
               onTap: () => unawaited(controller.chooseAudioTrack(track.id)),
             ),
       ],
+    );
+  }
+}
+
+/// The name of the mode playing: a custom ratio's own, or the mode's.
+String _zoomModeName(ZoomMode mode, ZoomSettings settings) {
+  for (final ratio in settings.ratios) {
+    if (ratio.mode == mode) return ratio.name;
+  }
+  return switch (mode) {
+    ZoomMode.original => zoomActionLabel[ZoomAction.original]!,
+    ZoomMode.auto => zoomActionLabel[ZoomAction.auto]!,
+    ZoomMode.cover => zoomActionLabel[ZoomAction.cover]!,
+    ZoomMode.wide32 => zoomActionLabel[ZoomAction.wide32]!,
+    ZoomMode.wide21 => zoomActionLabel[ZoomAction.wide21]!,
+    _ => 'Custom',
+  };
+}
+
+/// The way into the zoom page, there only while the feature is on (Task 41).
+class _ZoomRootRow extends ConsumerWidget {
+  const _ZoomRootRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final settings = ref.watch(zoomSettingsProvider);
+    if (!settings.enabled) return const SizedBox.shrink();
+    final zoom = ref.watch(zoomProvider);
+    final value = '${_zoomModeName(zoom.mode, settings)}${zoom.steps == 0 ? '' : ' · ${zoom.percent}%'}';
+    return _MenuRow(
+      key: playerZoomRowKey,
+      icon: Icons.aspect_ratio,
+      label: 'Zoom',
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(value, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+          const SizedBox(width: 4),
+          const Icon(Icons.chevron_right, size: 18),
+        ],
+      ),
+      onTap: () => ref.read(playerMenuProvider.notifier).go(SettingsPage.zoom),
+    );
+  }
+}
+
+/// The modes with the one playing ticked, the custom ratios, and the zoom-in with its way back.
+class _ZoomPage extends ConsumerWidget {
+  const _ZoomPage();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(zoomSettingsProvider);
+    final zoom = ref.watch(zoomProvider);
+    final controller = ref.read(zoomProvider.notifier);
+    final menu = ref.read(playerMenuProvider.notifier);
+
+    Widget mode(String id, String label, ZoomMode value, ZoomKey? key) => _ZoomModeRow(
+          key: ValueKey('player-zoom-$id'),
+          label: label,
+          keyLabel: settings.keysEnabled ? key?.label : null,
+          selected: zoom.mode == value,
+          onTap: () => controller.setMode(value),
+        );
+
+    return _MenuBody(
+      key: playerZoomMenuKey,
+      header: _MenuHeader(title: 'Zoom', onBack: menu.back),
+      children: [
+        for (final (action, value) in const [
+          (ZoomAction.original, ZoomMode.original),
+          (ZoomAction.auto, ZoomMode.auto),
+          (ZoomAction.cover, ZoomMode.cover),
+          (ZoomAction.wide32, ZoomMode.wide32),
+          (ZoomAction.wide21, ZoomMode.wide21),
+        ])
+          mode(action.name, zoomActionLabel[action]!, value, settings.keys[action]),
+        for (final ratio in settings.ratios) mode(ratio.id, ratio.name, ratio.mode, ratio.key),
+        // The percentage and its two steps; the row itself takes it back to 100%.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 2, 8, 2),
+          child: Row(
+            children: [
+              const Icon(Icons.zoom_in, size: 18),
+              const SizedBox(width: 14),
+              Expanded(child: Text('Zoomed in: ${zoom.percent}%', style: const TextStyle(fontSize: 13))),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.remove, size: 16, semanticLabel: 'Zoom out 10 percent'),
+                onPressed: () => controller.zoomBy(-1),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.add, size: 16, semanticLabel: 'Zoom in 10 percent'),
+                onPressed: () => controller.zoomBy(1),
+              ),
+            ],
+          ),
+        ),
+        // Always enabled: a disabled control cannot hold focus (Task 32).
+        _MenuRow(key: playerZoomResetKey, icon: Icons.restart_alt, label: 'Back to 100%', onTap: controller.resetSteps),
+      ],
+    );
+  }
+}
+
+/// One mode: a tick, its name and its key, said once.
+class _ZoomModeRow extends StatelessWidget {
+  const _ZoomModeRow({super.key, required this.label, required this.keyLabel, required this.selected, required this.onTap});
+
+  final String label;
+  final String? keyLabel;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      container: true,
+      selected: selected,
+      button: true,
+      label: keyLabel == null ? label : '$label, key $keyLabel',
+      child: InkWell(
+        onTap: onTap,
+        child: ExcludeSemantics(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            child: Row(
+              children: [
+                SizedBox(width: 18, child: selected ? Icon(Icons.check, size: 18, color: scheme.onSurface) : null),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: scheme.onSurface)),
+                ),
+                if (keyLabel != null) Text(keyLabel!, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

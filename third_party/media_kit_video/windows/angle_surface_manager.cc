@@ -7,6 +7,7 @@
 // LICENSE file.
 #include "angle_surface_manager.h"
 
+#include <cstring>
 #include <iostream>
 
 #pragma comment(lib, "dxgi.lib")
@@ -64,6 +65,124 @@ void ANGLESurfaceManager::Read() {
     d3d_11_device_context_->Flush();
   }
   ::ReleaseMutex(mutex_);
+}
+
+// rill patch (Task 41). Every use of |d3d_11_device_context_| is under
+// |mutex_|: the raster thread copies on the same context in |Read|.
+bool ANGLESurfaceManager::Sample(uint8_t* out, size_t capacity,
+                                 int32_t max_height, int32_t* out_width,
+                                 int32_t* out_height) {
+  if (d3d_11_device_ == nullptr || internal_d3d_11_texture_2D_ == nullptr ||
+      max_height < 1) {
+    return false;
+  }
+  uint32_t level = 0;
+  while ((height_ >> level) > max_height) {
+    level++;
+  }
+  const int32_t width = (width_ >> level) > 0 ? (width_ >> level) : 1;
+  const int32_t height = (height_ >> level) > 0 ? (height_ >> level) : 1;
+  if (static_cast<size_t>(width) * height * 4 > capacity) {
+    return false;
+  }
+
+  ::WaitForSingleObject(mutex_, INFINITE);
+  const bool ready = (sample_staging_ != nullptr && sample_level_ == level) ||
+                     CreateSampleTextures(level);
+  if (ready) {
+    if (level > 0) {
+      d3d_11_device_context_->CopySubresourceRegion(
+          sample_mips_.Get(), 0, 0, 0, 0, internal_d3d_11_texture_2D_.Get(), 0,
+          nullptr);
+      d3d_11_device_context_->GenerateMips(sample_view_.Get());
+      d3d_11_device_context_->CopySubresourceRegion(
+          sample_staging_.Get(), 0, 0, 0, 0, sample_mips_.Get(), level,
+          nullptr);
+    } else {
+      d3d_11_device_context_->CopyResource(sample_staging_.Get(),
+                                           internal_d3d_11_texture_2D_.Get());
+    }
+    d3d_11_device_context_->Flush();
+  }
+  ::ReleaseMutex(mutex_);
+  if (!ready) {
+    return false;
+  }
+
+  // Wait for the GPU without holding the lock |Read| needs.
+  D3D11_MAPPED_SUBRESOURCE mapped = {};
+  bool copied = false;
+  for (int attempt = 0; attempt < 100 && !copied; attempt++) {
+    ::WaitForSingleObject(mutex_, INFINITE);
+    const auto hr = d3d_11_device_context_->Map(
+        sample_staging_.Get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT,
+        &mapped);
+    if (SUCCEEDED(hr)) {
+      for (int32_t y = 0; y < height; y++) {
+        std::memcpy(out + static_cast<size_t>(y) * width * 4,
+                    static_cast<const uint8_t*>(mapped.pData) +
+                        static_cast<size_t>(y) * mapped.RowPitch,
+                    static_cast<size_t>(width) * 4);
+      }
+      d3d_11_device_context_->Unmap(sample_staging_.Get(), 0);
+      copied = true;
+    }
+    ::ReleaseMutex(mutex_);
+    if (!copied) {
+      if (hr != DXGI_ERROR_WAS_STILL_DRAWING) {
+        return false;
+      }
+      ::Sleep(1);
+    }
+  }
+  if (copied) {
+    *out_width = width;
+    *out_height = height;
+  }
+  return copied;
+}
+
+bool ANGLESurfaceManager::CreateSampleTextures(uint32_t level) {
+  ReleaseSampleTextures();
+  auto desc = D3D11_TEXTURE2D_DESC{0};
+  desc.Width = width_;
+  desc.Height = height_;
+  desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+  desc.ArraySize = 1;
+  desc.SampleDesc.Count = 1;
+  if (level > 0) {
+    desc.MipLevels = level + 1;
+    desc.Usage = D3D11_USAGE_DEFAULT;
+    desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    desc.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+    if (FAILED(d3d_11_device_->CreateTexture2D(&desc, nullptr, &sample_mips_)) ||
+        FAILED(d3d_11_device_->CreateShaderResourceView(sample_mips_.Get(),
+                                                        nullptr,
+                                                        &sample_view_))) {
+      ReleaseSampleTextures();
+      return false;
+    }
+  }
+  desc.Width = (width_ >> level) > 0 ? (width_ >> level) : 1;
+  desc.Height = (height_ >> level) > 0 ? (height_ >> level) : 1;
+  desc.MipLevels = 1;
+  desc.Usage = D3D11_USAGE_STAGING;
+  desc.BindFlags = 0;
+  desc.MiscFlags = 0;
+  desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+  if (FAILED(
+          d3d_11_device_->CreateTexture2D(&desc, nullptr, &sample_staging_))) {
+    ReleaseSampleTextures();
+    return false;
+  }
+  sample_level_ = level;
+  return true;
+}
+
+void ANGLESurfaceManager::ReleaseSampleTextures() {
+  sample_view_.Reset();
+  sample_mips_.Reset();
+  sample_staging_.Reset();
 }
 
 void ANGLESurfaceManager::MakeCurrent(bool value) {
@@ -132,6 +251,7 @@ void ANGLESurfaceManager::CleanUp(bool release_context) {
     }
     surface_ = EGL_NO_SURFACE;
   }
+  ReleaseSampleTextures();  // rill patch (Task 41): they follow the size.
   // Release D3D 11 texture(s).
   if (internal_d3d_11_texture_2D_) {
     internal_d3d_11_texture_2D_->Release();

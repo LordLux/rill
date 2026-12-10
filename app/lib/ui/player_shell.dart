@@ -26,6 +26,7 @@ import 'smtc_controller.dart';
 import 'taskbar_controller.dart';
 import 'widgets/shortcut_tooltip.dart' show TooltipSide;
 import 'widgets/topbar.dart';
+import 'zoom/zoom_controller.dart';
 
 const String watchRouteName = 'watch';
 
@@ -447,6 +448,8 @@ class PlayerShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     ref.listen(smtcControllerProvider, (_, _) {});
     ref.listen(taskbarControllerProvider, (_, _) {});
+    // Alive from the first video on, or its zoom would only start once something asked (Task 41).
+    ref.listen(zoomProvider, (_, _) {});
     final playback = ref.watch(playbackProvider);
     final onWatchPage = ref.watch(currentRouteProvider) == watchRouteName;
     final view = ref.watch(playerViewProvider);

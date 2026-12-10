@@ -43,6 +43,14 @@ class VideoOutputManager {
   // Destroys the |VideoOutput| with given handle.
   void Dispose(int64_t handle);
 
+  // rill patch (Task 41): |VideoOutput::Sample| on the output of |handle|. False
+  // when there is none, or one is being created or disposed right now.
+  bool Sample(int64_t handle, uint8_t* out, size_t capacity,
+              int32_t max_height, int32_t* out_width, int32_t* out_height);
+
+  // rill patch (Task 41): the plugin's manager, for |rill_video_sample|.
+  static VideoOutputManager* instance();
+
   ~VideoOutputManager();
 
  private:
