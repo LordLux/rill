@@ -306,10 +306,15 @@ class _SilkyScrollState extends State<SilkyScroll>
   /// delta) around before the edge check sees it. Corrected only for an
   /// [SilkyScroll.edgeBump] scrollable, whose bump needs the right end; the
   /// others keep the behaviour they were tuned with.
-  Offset _scrollEventAsTouchDelta(Offset scrollDelta) =>
-      widget.edgeBump && !silkyScrollState.isWebPlatform
-      ? -scrollDelta
-      : scrollDelta;
+  /// Only near an end ([SilkyScrollState.isInEdgeBumpZone]): mid-row the delta
+  /// goes through untouched, as for any other scrollable.
+  Offset _scrollEventAsTouchDelta(Offset scrollDelta) {
+    if (!widget.edgeBump || silkyScrollState.isWebPlatform) return scrollDelta;
+    final double along = widget.direction == Axis.vertical
+        ? scrollDelta.dy
+        : scrollDelta.dx;
+    return silkyScrollState.isInEdgeBumpZone(along) ? -scrollDelta : scrollDelta;
+  }
 
   void _onPointerSignal(PointerSignalEvent signalEvent) {
     if (signalEvent is! PointerScrollEvent) return;

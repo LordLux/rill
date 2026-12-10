@@ -1371,8 +1371,8 @@ fast), and by a trackpad or touch push past it.
   row *consumes* a scroll along its own axis instead of handing it to the page. That is right
   for a horizontal row — Shift+wheel at a row's end used to scroll the page instead (silky's
   own test of the opposite, `Shift mouse wheel at horizontal edge does not scroll vertical
-  ancestor`, was already failing), and it read as a jump — and wrong for a vertical list inside a vertical page: the queue,
-  comments and dialogs would trap the wheel at their ends. So none of those opt in. A plain
+  ancestor`, was already failing), and it read as a jump — and wrong for a vertical list
+  inside a vertical page: the queue, comments and dialogs would trap the wheel at their ends. So none of those opt in. A plain
   vertical wheel over a horizontal row is not a scroll along the row, and still scrolls the
   page exactly as before.
 - **Paint only.** The `ScrollPosition` never leaves its extent; the row is drawn translated
@@ -1392,6 +1392,16 @@ fast), and by a trackpad or touch push past it.
   round for an `edgeBump` row only; the other scrollables' edge forwarding was tuned on the
   backwards sign, and changing it there is a separate decision. Measured after the fix, one
   tick at the end: 13 px out, a 0.7 px overshoot back, still within about half a second.
+- **The bump's paths run only within one scroll step of an end** (`isInEdgeBumpZone`: one
+  wheel notch, 100 px, at the row's scroll speed, or the delta if larger) — revised
+  2026-12-10. The first build jumped back mid-row in the hand, scrolling towards the end,
+  and the same build without the bump (PR 47 alone) did not. Nothing found explains it: every
+  bump trigger needs the offset exactly at an extent, no injected input reproduced it, and a
+  scripted differential test (Shift+wheel as vertical or horizontal delta, high-resolution
+  deltas, tilt ticks) moved a bump row and a plain row identically frame for frame. So the
+  paths are fenced off rather than fixed: away from the ends an opted-in row runs the code a
+  plain one runs, the direction correction above included, and `edge_bump_test.dart` holds
+  that. **The cause is still unknown** — if the jump comes back near an end, it is this.
 - **Not measured:** Shift+wheel in the running app (injected Shift never reached Flutter, so
   only the widget tests cover that path), a real precision touchpad, and Narrator during a bump.
 

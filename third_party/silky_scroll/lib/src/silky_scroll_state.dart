@@ -12,6 +12,10 @@ import 'scroll_delta_sample.dart';
 import 'scroll_delta_sample_analyzer.dart';
 import 'silky_edge_bump.dart';
 
+/// One mouse-wheel notch on Windows, in px before [SilkyScrollState.scrollSpeed]:
+/// the edge bump's paths only run within this of an end.
+const double _kBumpZoneNotchPx = 100.0;
+
 /// Magic number constants for scroll behavior tuning.
 const int _kScrollDisableCheckDelayMs = 50;
 const double _kMaxBounceOvershoot = 120;
@@ -278,6 +282,22 @@ class SilkyScrollState extends ChangeNotifier
     if (!_canBump || velocity == 0) return;
     _bumpEdge = velocity > 0 ? 1 : -1;
     bumpController!.kickImpact(velocity);
+  }
+
+  /// Whether the edge-bump paths may run: within one scroll step ([delta],
+  /// at least a wheel notch, at [scrollSpeed]) of either end. Away from the
+  /// ends an opted-in scrollable runs exactly the code a plain one does — the
+  /// running app showed a mid-row jump back with the bump that no test could
+  /// reproduce, and nothing mid-row needs these paths.
+  bool isInEdgeBumpZone(double delta) {
+    if (!edgeBump || !clientController.hasClients) return false;
+    final ScrollPosition pos = clientController.position;
+    final double notch = delta.abs() > _kBumpZoneNotchPx
+        ? delta.abs()
+        : _kBumpZoneNotchPx;
+    final double step = notch * scrollSpeed;
+    return pos.pixels - pos.minScrollExtent <= step ||
+        pos.maxScrollExtent - pos.pixels <= step;
   }
 
   bool get _canBump =>
@@ -817,7 +837,7 @@ class SilkyScrollState extends ChangeNotifier
       onEdgeOverScroll?.call(delta);
     }
 
-    if (edgeBump) {
+    if (isInEdgeBumpZone(delta)) {
       _handleBumpPan(delta, edgeResult);
       return;
     }
@@ -876,7 +896,7 @@ class SilkyScrollState extends ChangeNotifier
       onEdgeOverScroll?.call(delta);
     }
 
-    if (edgeBump) {
+    if (isInEdgeBumpZone(delta)) {
       _handleBumpPan(delta, edgeResult);
       return;
     }
