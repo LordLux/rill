@@ -65,8 +65,10 @@ void main() {
 
   // CI failed `quality_in_place_test` three times with this write error, unhandled, on whichever
   // test was running when a sidecar died mid-write (2026-11-17, 11-21, 11-22).
-  // MUTATION: drop the `process.stdin.done.catchError` in `client.dart` and this fails with
-  // `SocketException: Write failed (OS Error: The pipe is being closed, errno = 232)`.
+  // MUTATION: drop *both* the `process.stdin.done.catchError` and `_startGuarded`'s zone in
+  // `client.dart` and this fails with `SocketException: Write failed (OS Error: The pipe is being
+  // closed, errno = 232)`. Either one alone handles it; the zone is the one that does
+  // (`architecture.md` §2.20).
   test('a write the sidecar cannot take is not an unhandled error', () async {
     final client = RpcClient.instance;
     client.killForTest();
