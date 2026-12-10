@@ -321,24 +321,27 @@ void main() {
       expect(engine.zoom.value.aspect, closeTo(16 / 9, 0.01));
     });
 
-    test('the zoom is drawn and picked in fullscreen only, and the crop is ready on entering it', () async {
+    test('a crop is drawn and picked in fullscreen only, zoom anywhere', () async {
       final view = container.read(playerViewProvider.notifier)..setFullscreen(false);
       await open('aaa');
       await settle(1500);
       expect(zoom().crop.vertical, closeTo(0.128, 1e-9), reason: 'scanning goes on');
-      expect(engine.zoom.value, ZoomView.none);
+      expect(engine.zoom.value.mode, ZoomMode.original);
       zoomer()
         ..setMode(ZoomMode.cover)
         ..zoomBy(2);
       expect(zoom().mode, ZoomMode.auto);
-      expect(zoom().steps, 0);
+      expect(engine.zoom.value.steps, 2);
+      expect(engine.zoom.value.mode, ZoomMode.original);
 
       view.setFullscreen(true);
       await settle();
       expect(engine.zoom.value.crop.vertical, closeTo(0.128, 1e-9));
+      expect(engine.zoom.value.steps, 2);
       view.setFullscreen(false);
       await settle();
-      expect(engine.zoom.value, ZoomView.none);
+      expect(engine.zoom.value.mode, ZoomMode.original);
+      expect(engine.zoom.value.steps, 2);
     });
 
     test('a new video starts at the default, a return to one seen before too', () async {
@@ -514,12 +517,14 @@ void main() {
       container.dispose();
     });
 
-    testWidgets('outside fullscreen the keys do nothing', (tester) async {
+    testWidgets('outside fullscreen the crop keys do nothing, the zoom keys work', (tester) async {
       await pump(tester);
       container.read(playerViewProvider.notifier).setFullscreen(false);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyX);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
       expect(zoom().mode, ZoomMode.original);
+      expect(zoom().steps, 1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
       expect(zoom().steps, 0);
     });
 
@@ -611,7 +616,7 @@ void main() {
       expect(parseRatio('0:1'), isNull);
     });
 
-    testWidgets('the menu has the zoom page only in fullscreen with the feature on', (tester) async {
+    testWidgets('the menu lists crops in fullscreen only, and goes with the feature', (tester) async {
       final container = ProviderContainer(overrides: [
         playbackEngineProvider.overrideWithValue(FakeEngine()),
         playbackProvider.overrideWith(FakePlayback.new),
@@ -623,12 +628,14 @@ void main() {
         child: MaterialApp(home: Scaffold(body: PlayerSettingsMenu(onPicked: (_) {}))),
       ));
       await tester.pump();
-      expect(find.byKey(playerZoomRowKey), findsNothing, reason: 'not in fullscreen');
-      container.read(playerViewProvider.notifier).setFullscreen(true);
-      await tester.pump();
+      expect(find.text('Crop and Zoom'), findsOneWidget);
       await tester.tap(find.byKey(playerZoomRowKey));
       await tester.pumpAndSettle();
       expect(find.byKey(playerZoomMenuKey), findsOneWidget);
+      expect(find.byKey(const ValueKey('player-zoom-cover')), findsNothing, reason: 'not in fullscreen');
+      expect(find.byKey(playerZoomResetKey), findsOneWidget);
+      container.read(playerViewProvider.notifier).setFullscreen(true);
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('player-zoom-cover')));
       await tester.pump();
       expect(container.read(zoomProvider).mode, ZoomMode.cover);

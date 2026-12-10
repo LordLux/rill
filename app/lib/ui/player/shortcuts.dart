@@ -350,14 +350,14 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
   }
 
   /// A zoom key (Task 41), under the player's own rules: down only, no Ctrl, Alt or Win, nothing
-  /// while typing (checked above), nothing with no video, and only in fullscreen.
+  /// while typing (checked above), and nothing with no video. A crop key outside fullscreen is
+  /// not taken.
   bool _zoomKey(KeyEvent event) {
     if (event is! KeyDownEvent) return false;
     final keyboard = HardwareKeyboard.instance;
     if (keyboard.isControlPressed || keyboard.isAltPressed || keyboard.isMetaPressed) return false;
     final settings = ref.read(zoomSettingsProvider);
     if (!settings.enabled || !settings.keysEnabled || ref.read(playbackProvider).item == null) return false;
-    if (!ref.read(playerViewProvider).fullscreen) return false;
 
     final pressed = ZoomKey.of(event.logicalKey, shift: keyboard.isShiftPressed);
     final zoom = ref.read(zoomProvider.notifier);
@@ -367,13 +367,13 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
         case ZoomAction.original:
           zoom.setMode(ZoomMode.original);
         case ZoomAction.auto:
-          zoom.setMode(ZoomMode.auto);
+          return _pickCrop(zoom, ZoomMode.auto);
         case ZoomAction.cover:
-          zoom.setMode(ZoomMode.cover);
+          return _pickCrop(zoom, ZoomMode.cover);
         case ZoomAction.wide32:
-          zoom.setMode(ZoomMode.wide32);
+          return _pickCrop(zoom, ZoomMode.wide32);
         case ZoomAction.wide21:
-          zoom.setMode(ZoomMode.wide21);
+          return _pickCrop(zoom, ZoomMode.wide21);
         case ZoomAction.zoomIn:
           zoom.zoomBy(1);
         case ZoomAction.zoomOut:
@@ -383,10 +383,15 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
     }
     for (final ratio in settings.ratios) {
       if (ratio.key != pressed) continue;
-      zoom.setMode(ratio.mode);
-      return true;
+      return _pickCrop(zoom, ratio.mode);
     }
     return false;
+  }
+
+  bool _pickCrop(ZoomController zoom, ZoomMode mode) {
+    if (!zoom.canPick(mode)) return false;
+    zoom.setMode(mode);
+    return true;
   }
 
   bool _dispatch(PlayerShortcut shortcut) {

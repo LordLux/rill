@@ -101,8 +101,8 @@ class ZoomController extends Notifier<ZoomState> {
     ref.listen(playbackProvider.select((playback) => playback.item?.id), (previous, next) => _videoChanged(next));
     ref.listen(zoomSettingsProvider, _settingsChanged);
     ref.listen(audioModeProvider, (previous, next) => _schedule(soon: true));
-    // **The zoom is drawn in fullscreen alone.** The mode and the crop are kept, and scanning goes
-    // on, so entering fullscreen shows them at once.
+    // **Crops are drawn in fullscreen alone; zoom steps everywhere.** The mode and the crop are
+    // kept, and scanning goes on, so entering fullscreen shows them at once.
     ref.listen(playerViewProvider.select((view) => view.fullscreen), (previous, next) => _publish());
 
     _videoId = ref.read(playbackProvider).item?.id;
@@ -117,17 +117,18 @@ class ZoomController extends Notifier<ZoomState> {
 
   // --- What the viewer picks, for this video ---
 
-  /// Whether the viewer can pick a zoom now.
-  bool get _usable => ref.read(zoomSettingsProvider).enabled && ref.read(playerViewProvider).fullscreen;
+  /// Whether [mode] can be picked now: a crop only in fullscreen, [ZoomMode.original] anywhere.
+  bool canPick(ZoomMode mode) =>
+      ref.read(zoomSettingsProvider).enabled && (mode == ZoomMode.original || ref.read(playerViewProvider).fullscreen);
 
   void setMode(ZoomMode mode) {
-    if (!_usable) return;
+    if (!canPick(mode)) return;
     // Picking a mode starts it unzoomed.
     _set(state.copyWith(mode: mode, steps: 0));
   }
 
   void zoomBy(int steps) {
-    if (!_usable) return;
+    if (!ref.read(zoomSettingsProvider).enabled) return;
     _set(state.copyWith(steps: (state.steps + steps).clamp(0, kMaxZoomSteps)));
   }
 
@@ -144,8 +145,10 @@ class ZoomController extends Notifier<ZoomState> {
 
   void _publish() {
     if (!ref.mounted) return;
-    _engine.zoom.value =
-        _usable ? ZoomView(mode: state.mode, crop: state.crop, steps: state.steps, aspect: _aspect) : ZoomView.none;
+    final fullscreen = ref.read(playerViewProvider).fullscreen;
+    _engine.zoom.value = ref.read(zoomSettingsProvider).enabled
+        ? ZoomView(mode: fullscreen ? state.mode : ZoomMode.original, crop: state.crop, steps: state.steps, aspect: _aspect)
+        : ZoomView.none;
   }
 
   double? _decodedAspect() {
