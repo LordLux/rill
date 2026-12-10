@@ -1,12 +1,12 @@
 /// Reading the picture on screen and measuring its bars off the UI isolate — Task 41,
-/// `architecture.md` §2.18.
+/// `architecture.md` §2.21.
 ///
 /// One long-lived isolate asks the video plugin for the frame it last drew, shrunk on the GPU to at
 /// most [kSampleHeight] lines (`rill_video_sample`, our patch to `third_party/media_kit_video`), and
 /// measures it. Only the measurement comes back.
 ///
 /// **Not mpv's `screenshot-raw`.** That converts the whole frame on the CPU while holding mpv's
-/// core: 175 ms on 2160p HDR, dropped frames and a stalled UI isolate (`architecture.md` F65). The
+/// core: 175 ms on 2160p HDR, dropped frames and a stalled UI isolate (`architecture.md` F66). The
 /// plugin's texture is already converted, and tone-mapped, by the GPU.
 library;
 

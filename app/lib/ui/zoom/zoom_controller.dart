@@ -1,4 +1,4 @@
-/// The zoom of the video playing now — Task 41, `architecture.md` §2.18: which mode, how far
+/// The zoom of the video playing now — Task 41, `architecture.md` §2.21: which mode, how far
 /// zoomed in, what auto mode crops, and the scanning that decides it.
 ///
 /// Nothing here is remembered. A different video starts from the settings' default; the same

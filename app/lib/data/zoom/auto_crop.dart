@@ -1,4 +1,4 @@
-/// Deciding what auto mode crops, from one scan after another — Task 41, `architecture.md` §2.18.
+/// Deciding what auto mode crops, from one scan after another — Task 41, `architecture.md` §2.21.
 /// Pure: measurements and the time they were taken go in, a [Crop] comes out.
 ///
 /// The rules, and why each is there:

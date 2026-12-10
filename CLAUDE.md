@@ -354,7 +354,7 @@ that do not exist yet.
   /lib/ui         screens, tiles, player
   /test/README.md the Task 19 measurement probes, and why they are not tests
 /docs             architecture.md, protocol.md, todo.md, tasks/
-/third_party      vendored packages carrying a local fix — media_kit_video (F28)
+/third_party      vendored packages carrying a local fix — media_kit_video (F28, F66)
 /tools/todo       `rill todo` and the rill-todo MCP server (.mcp.json) — a read-only view of docs/todo.md; `bun install` there for the MCP server only
 ```
 

@@ -1,4 +1,4 @@
-/// Where the picture goes under a zoom mode — Task 41, `architecture.md` §2.18. Pure geometry.
+/// Where the picture goes under a zoom mode — Task 41, `architecture.md` §2.21. Pure geometry.
 ///
 /// Every mode is centred, so a zoom is a scale about the middle of the player's box and a clip.
 library;

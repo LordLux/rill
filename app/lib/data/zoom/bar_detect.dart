@@ -1,4 +1,4 @@
-/// Finding solid black bars in one decoded frame — Task 41, `architecture.md` §2.18.
+/// Finding solid black bars in one decoded frame — Task 41, `architecture.md` §2.21.
 ///
 /// Pure Dart over a pixel buffer, so it runs in the grab isolate on mpv's own memory and in tests
 /// on synthetic frames. Four bytes a pixel; the order of the colour bytes does not matter, since a
@@ -67,7 +67,7 @@ class BarMeasurement {
 const double kMaxBarFraction = 0.4;
 
 /// Brightness at or below which a pixel counts as black (0–255). Chosen from the measured noise in
-/// real bars (`architecture.md` F65).
+/// real bars (`architecture.md` F66).
 const int kDefaultBlackThreshold = 24;
 
 /// The brightest value in every row and in every column. For measurements (`RILL_ZOOM_PROBE`).

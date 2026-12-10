@@ -1,5 +1,5 @@
 /// The zoom itself: a scale and a clip around the engine's own video widget — Task 41,
-/// `architecture.md` §2.18.
+/// `architecture.md` §2.21.
 ///
 /// **Inside the engine's surface, below the captions' link.** Captions are drawn by Flutter from
 /// the unzoomed box (`caption_geometry.dart`) and follow `videoLayerLink`, whose target is outside
