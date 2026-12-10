@@ -38,6 +38,8 @@ const Key playerSettingsBackKey = ValueKey('player-settings-back');
 const Key playerZoomRowKey = ValueKey('player-zoom-row');
 const Key playerZoomMenuKey = ValueKey('player-zoom-menu');
 const Key playerZoomResetKey = ValueKey('player-zoom-reset');
+const Key playerZoomOutKey = ValueKey('player-zoom-out');
+const Key playerZoomInKey = ValueKey('player-zoom-in');
 
 /// The decoded height, on the quality page's header.
 const Key playerQualityHeaderKey = ValueKey('player-quality-header');
@@ -2386,33 +2388,51 @@ class _ZoomPage extends ConsumerWidget {
     final crops = ref.watch(zoomCropsProvider);
     final menu = ref.read(playerMenuProvider.notifier);
 
+    // Where no crop is drawn the crops stay listed, greyed; *Original* works anywhere.
     Widget mode(String id, String label, ZoomMode value, ZoomKey? key) => _ZoomModeRow(
           key: ValueKey('player-zoom-$id'),
           label: label,
           keyLabel: settings.keysEnabled ? key?.label : null,
           selected: zoom.mode == value,
-          onTap: () => controller.setMode(value),
+          onTap: crops || value == ZoomMode.original ? () => controller.setMode(value) : null,
         );
+
+    /// One of the two zoom steps. At its end of the range it looks and says unavailable but keeps
+    /// focus: a disabled control would drop the keyboard's place on the last press (Task 32).
+    Widget step(Key key, IconData icon, String label, int by, bool atEnd) {
+      final scheme = Theme.of(context).colorScheme;
+      return IconButton(
+        key: key,
+        visualDensity: VisualDensity.compact,
+        icon: Icon(icon, size: 16, semanticLabel: atEnd ? '$label, unavailable' : label),
+        color: atEnd ? scheme.onSurface.withValues(alpha: 0.38) : null,
+        hoverColor: atEnd ? scheme.onSurface.withValues(alpha: 0) : null,
+        highlightColor: atEnd ? scheme.onSurface.withValues(alpha: 0) : null,
+        mouseCursor: atEnd ? SystemMouseCursors.basic : SystemMouseCursors.click,
+        onPressed: () {
+          if (!atEnd) controller.zoomBy(by);
+        },
+      );
+    }
 
     return _MenuBody(
       key: playerZoomMenuKey,
       header: _MenuHeader(title: 'Crop and Zoom', onBack: menu.back),
       children: [
-        if (crops) ...[
-          for (final (action, value) in const [
-            (ZoomAction.original, ZoomMode.original),
-            (ZoomAction.auto, ZoomMode.auto),
-            (ZoomAction.cover, ZoomMode.cover),
-            (ZoomAction.wide32, ZoomMode.wide32),
-            (ZoomAction.wide21, ZoomMode.wide21),
-          ])
-            mode(action.name, zoomActionLabel[action]!, value, settings.keys[action]),
-          for (final ratio in settings.ratios) mode(ratio.id, ratio.name, ratio.mode, ratio.key),
-        ] else
+        if (!crops)
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
             child: Text('Crop works in fullscreen and theatre mode.', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
           ),
+        for (final (action, value) in const [
+          (ZoomAction.original, ZoomMode.original),
+          (ZoomAction.auto, ZoomMode.auto),
+          (ZoomAction.cover, ZoomMode.cover),
+          (ZoomAction.wide32, ZoomMode.wide32),
+          (ZoomAction.wide21, ZoomMode.wide21),
+        ])
+          mode(action.name, zoomActionLabel[action]!, value, settings.keys[action]),
+        for (final ratio in settings.ratios) mode(ratio.id, ratio.name, ratio.mode, ratio.key),
         // The percentage and its two steps; the row itself takes it back to 100%.
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 2, 8, 2),
@@ -2421,16 +2441,8 @@ class _ZoomPage extends ConsumerWidget {
               const Icon(Icons.zoom_in, size: 18),
               const SizedBox(width: 14),
               Expanded(child: Text('Zoomed in: ${zoom.percent}%', style: const TextStyle(fontSize: 13))),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.remove, size: 16, semanticLabel: 'Zoom out 10 percent'),
-                onPressed: () => controller.zoomBy(-1),
-              ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.add, size: 16, semanticLabel: 'Zoom in 10 percent'),
-                onPressed: () => controller.zoomBy(1),
-              ),
+              step(playerZoomOutKey, Icons.remove, 'Zoom out 10 percent', -1, zoom.steps <= 0),
+              step(playerZoomInKey, Icons.add, 'Zoom in 10 percent', 1, zoom.steps >= kMaxZoomSteps),
             ],
           ),
         ),
@@ -2448,29 +2460,34 @@ class _ZoomModeRow extends StatelessWidget {
   final String label;
   final String? keyLabel;
   final bool selected;
-  final VoidCallback onTap;
+  /// Null where the mode cannot be picked: greyed, and not a stop.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final enabled = onTap != null;
+    final foreground = enabled ? scheme.onSurface : scheme.onSurface.withValues(alpha: 0.38);
     return Semantics(
       container: true,
       selected: selected,
+      enabled: enabled,
       button: true,
       label: keyLabel == null ? label : '$label, key $keyLabel',
       child: InkWell(
         onTap: onTap,
+        mouseCursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
         child: ExcludeSemantics(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
             child: Row(
               children: [
-                SizedBox(width: 18, child: selected ? Icon(Icons.check, size: 18, color: scheme.onSurface) : null),
+                SizedBox(width: 18, child: selected ? Icon(Icons.check, size: 18, color: foreground) : null),
                 const SizedBox(width: 14),
                 Expanded(
-                  child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: scheme.onSurface)),
+                  child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: foreground)),
                 ),
-                if (keyLabel != null) Text(keyLabel!, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                if (keyLabel != null) Text(keyLabel!, style: TextStyle(fontSize: 12, color: enabled ? scheme.onSurfaceVariant : foreground)),
               ],
             ),
           ),

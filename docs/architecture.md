@@ -2831,7 +2831,7 @@ move. Nothing is set in mpv. **Crops (Auto, Cover, the ratios) are drawn in full
 and theatre only; zoom steps everywhere** (owner's call, 2026-12-10): elsewhere the player is the shape of the video, so
 a crop has nothing to grow into. **While zoom is on, the theatre player is therefore as wide as the page** (not in
 audio-only), where it used to take the video's shape. The mode and crop are kept and scanning goes on outside it; the crop keys pass through and the
-menu's *Crop and Zoom* page lists no modes there. The engine carries the view as a `ValueNotifier<ZoomView>`, so `data/` needs no Riverpod.
+menu's *Crop and Zoom* page lists the crops greyed there, under a line saying where they work (`todo.md` 120). The engine carries the view as a `ValueNotifier<ZoomView>`, so `data/` needs no Riverpod.
 
 **Frames come from the video plugin, not from mpv** (F66). `rill_video_sample` (our patch in
 `third_party/media_kit_video/windows`, marked `rill patch (Task 41)`) halves the rendered texture on the GPU until it is

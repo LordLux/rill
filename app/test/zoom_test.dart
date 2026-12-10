@@ -669,8 +669,31 @@ void main() {
       await tester.tap(find.byKey(playerZoomRowKey));
       await tester.pumpAndSettle();
       expect(find.byKey(playerZoomMenuKey), findsOneWidget);
-      expect(find.byKey(const ValueKey('player-zoom-cover')), findsNothing, reason: 'not in fullscreen');
-      expect(find.byKey(playerZoomResetKey), findsOneWidget);
+      expect(find.text('Crop works in fullscreen and theatre mode.'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Crop works in fullscreen and theatre mode.')).dy,
+        lessThan(tester.getTopLeft(find.byKey(const ValueKey('player-zoom-original'))).dy),
+        reason: 'the message comes first',
+      );
+      await tester.tap(find.byKey(const ValueKey('player-zoom-cover')));
+      await tester.pump();
+      expect(container.read(zoomProvider).mode, ZoomMode.original, reason: 'listed, but not pickable here');
+
+      IconData iconOf(Key key) => (tester.widget<IconButton>(find.byKey(key)).icon as Icon).icon!;
+      String labelOf(Key key) => (tester.widget<IconButton>(find.byKey(key)).icon as Icon).semanticLabel!;
+      expect(iconOf(playerZoomOutKey), Icons.remove);
+      expect(labelOf(playerZoomOutKey), 'Zoom out 10 percent, unavailable');
+      expect(labelOf(playerZoomInKey), 'Zoom in 10 percent');
+      for (var i = 0; i < kMaxZoomSteps + 2; i++) {
+        await tester.tap(find.byKey(playerZoomInKey));
+        await tester.pump();
+      }
+      expect(container.read(zoomProvider).percent, 300);
+      expect(labelOf(playerZoomInKey), 'Zoom in 10 percent, unavailable');
+      expect(labelOf(playerZoomOutKey), 'Zoom out 10 percent');
+      await tester.tap(find.byKey(playerZoomResetKey));
+      await tester.pump();
+      expect(labelOf(playerZoomOutKey), 'Zoom out 10 percent, unavailable');
       container.read(playerViewProvider.notifier).setFullscreen(true);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('player-zoom-cover')));
