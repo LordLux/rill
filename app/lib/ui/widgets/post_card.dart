@@ -476,139 +476,74 @@ class _PostBody extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final maxWidth = constraints.maxWidth;
-        return _ImageSize(
-          url: hasImage ? fullImage : null,
-          builder: (context, imageSize) {
-            final double width;
-            // The picture at its own size, shrunk (never stretched, never distorted) to the
-            // room the page leaves once the header, the text and the likes have theirs. The
-            // text's share is its cap, so a short text can leave the picture a little small.
-            Size? shown;
-            if (hasImage && imageSize != null) {
-              final reserved = 24 + 40 + 8 +
-                  (text != null ? PostCardMetrics.textHeightWithImage + 8 : 0) +
-                  (likes != null ? 8 + 20 : 0);
-              final room = Size(maxWidth - 24, constraints.maxHeight - reserved);
-              final scale = [1.0, room.width / imageSize.width, room.height / imageSize.height]
-                  .reduce((a, b) => a < b ? a : b)
-                  .clamp(0.0, 1.0);
-              shown = imageSize * scale;
-            }
-            if (hasImage) {
-              final wanted = shown == null ? minWidth : shown.width + 24;
-              width = wanted.clamp(minWidth, maxWidth < minWidth ? minWidth : maxWidth);
-            } else {
-              width = (minWidth * PostCardMetrics.textOnlyWidthFactor).clamp(minWidth, maxWidth < minWidth ? minWidth : maxWidth);
-            }
-            final body = Text(text ?? '', style: textTheme.bodyMedium, overflow: TextOverflow.fade);
-            return ConstrainedBox(
-              constraints: BoxConstraints(minHeight: minHeight.clamp(0.0, constraints.maxHeight)),
-              child: Container(
-                width: width,
-                padding: const EdgeInsets.all(12),
-                decoration: decoration,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    header,
-                    if (text != null) ...[
-                      const SizedBox(height: 8),
-                      if (hasImage)
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxHeight: PostCardMetrics.textHeightWithImage),
-                          child: ClipRect(child: body),
-                        )
-                      else
-                        Flexible(child: ClipRect(child: body)),
-                    ],
-                    if (hasImage) ...[
-                      const SizedBox(height: 8),
-                      Flexible(
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: Image.network(
-                            fullImage!,
-                            width: shown?.width,
-                            height: shown?.height,
-                            fit: BoxFit.contain,
-                            excludeFromSemantics: true,
-                            // Until the whole picture arrives, the row's crop (already loaded).
-                            frameBuilder: (context, child, frame, _) => frame != null
-                                ? child
-                                : Image.network(
-                                    image,
-                                    width: minWidth - 24,
-                                    fit: BoxFit.contain,
-                                    excludeFromSemantics: true,
-                                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                                  ),
-                            errorBuilder: (_, _, _) => Image.network(
-                              image,
-                              width: minWidth - 24,
-                              fit: BoxFit.contain,
-                              excludeFromSemantics: true,
-                              errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                            ),
-                          ),
+        final cap = maxWidth < minWidth ? minWidth : maxWidth;
+        // **The card's own width, with a picture.** Sizing the copy to the picture's own
+        // pixels made it jump from the card's width to the window's a moment after it opened,
+        // when the whole picture arrived (`architecture.md` §2.8). The picture fills the width
+        // at its own aspect ratio, shrunk to the height there is.
+        final width = hasImage ? minWidth : (minWidth * PostCardMetrics.textOnlyWidthFactor).clamp(minWidth, cap);
+        final imageWidth = width - 24;
+        final body = Text(text ?? '', style: textTheme.bodyMedium, overflow: TextOverflow.fade);
+        return ConstrainedBox(
+          constraints: BoxConstraints(minHeight: minHeight.clamp(0.0, constraints.maxHeight)),
+          child: Container(
+            width: width,
+            padding: const EdgeInsets.all(12),
+            decoration: decoration,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                header,
+                if (text != null) ...[
+                  const SizedBox(height: 8),
+                  if (hasImage)
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: PostCardMetrics.textHeightWithImage),
+                      child: ClipRect(child: body),
+                    )
+                  else
+                    Flexible(child: ClipRect(child: body)),
+                ],
+                if (hasImage) ...[
+                  const SizedBox(height: 8),
+                  Flexible(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Image.network(
+                        fullImage!,
+                        width: imageWidth,
+                        fit: BoxFit.contain,
+                        excludeFromSemantics: true,
+                        // Until the whole picture arrives, the row's crop (already loaded).
+                        frameBuilder: (context, child, frame, _) => frame != null
+                            ? child
+                            : Image.network(
+                                image,
+                                width: imageWidth,
+                                fit: BoxFit.contain,
+                                excludeFromSemantics: true,
+                                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                              ),
+                        errorBuilder: (_, _, _) => Image.network(
+                          image,
+                          width: imageWidth,
+                          fit: BoxFit.contain,
+                          excludeFromSemantics: true,
+                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
                         ),
                       ),
-                    ],
-                    if (likes != null) ...[const SizedBox(height: 8), likes],
-                  ],
-                ),
-              ),
-            );
-          },
+                    ),
+                  ),
+                ],
+                if (likes != null) ...[const SizedBox(height: 8), likes],
+              ],
+            ),
+          ),
         );
       },
     );
   }
-}
-
-/// The picture's own size in logical pixels — one image pixel to one screen pixel — once it
-/// has loaded. The row's card has already loaded the same URL, so this is normally at once.
-class _ImageSize extends StatefulWidget {
-  const _ImageSize({required this.url, required this.builder});
-
-  final String? url;
-  final Widget Function(BuildContext context, Size? size) builder;
-
-  @override
-  State<_ImageSize> createState() => _ImageSizeState();
-}
-
-class _ImageSizeState extends State<_ImageSize> {
-  ImageStream? _stream;
-  ImageStreamListener? _listener;
-  Size? _size;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final url = widget.url;
-    if (url == null || _stream != null) return;
-    final dpr = MediaQuery.devicePixelRatioOf(context);
-    _stream = NetworkImage(url).resolve(createLocalImageConfiguration(context));
-    _listener = ImageStreamListener(
-      (info, _) {
-        if (!mounted) return;
-        setState(() => _size = Size(info.image.width / dpr, info.image.height / dpr));
-        info.dispose();
-      },
-      onError: (_, _) {},
-    );
-    _stream!.addListener(_listener!);
-  }
-
-  @override
-  void dispose() {
-    if (_listener != null) _stream?.removeListener(_listener!);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.builder(context, _size);
 }
 
 // ---------------------------------------------------------------------------------------------
