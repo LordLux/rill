@@ -3,17 +3,16 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:silky_scroll/silky_scroll.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../domain/feed_item.dart';
 import '../../domain/shelf.dart';
-import '../../theme/screen_values.dart';
 import '../focus_surface.dart';
 import '../members_only_preference.dart';
 import '../open_video.dart';
 import '../promoted_preference.dart';
 import 'feed_grid_metrics.dart';
 import 'media_tile.dart';
+import 'post_card.dart';
 
 /// What a shelf is called when YouTube sent no header for it.
 String shelfFallbackTitle(ShelfCategory category) => switch (category) {
@@ -90,21 +89,24 @@ class ShelfRow extends ConsumerWidget {
             ),
             LayoutBuilder(
               builder: (context, constraints) {
-                final geometry = kind.geometry(constraints.maxWidth);
-                return SizedBox(
-                  height: geometry.height,
-                  child: SilkyListView.builder(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: entries.length,
-                    // Wide enough that every tile of a row is built (see the class comment).
-                    cacheExtent: 100000,
-                    itemBuilder: (context, index) => Padding(
-                      padding: EdgeInsets.only(right: 16.0, bottom: 8.0, top: 9.0, left: index == 0 ? 10.5 : 0),
-                      child: SizedBox(
-                        width: geometry.itemWidth,
-                        child: _tile(context, ref, entries[index], kind),
-                      ),
-                    ),
+                final itemWidth = kind.itemWidth(constraints.maxWidth);
+                // **As tall as its tallest tile, not a height worked out in advance**, as a
+                // grid row is (`feed_view.dart`). A fixed height assumed the video tile's
+                // two-line title, channel and views, so a row of mixes (two short lines)
+                // kept that much empty space under every tile and its hover card filled it.
+                // Every tile is built anyway (see the class comment), so a scroll view over
+                // one `Row` costs nothing a lazy list was saving.
+                return SilkySingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (var index = 0; index < entries.length; index++)
+                        Padding(
+                          padding: EdgeInsets.only(right: 16.0, bottom: 8.0, top: 9.0, left: index == 0 ? 10.5 : 0),
+                          child: SizedBox(width: itemWidth, child: _tile(context, ref, entries[index], kind)),
+                        ),
+                    ],
                   ),
                 );
               },
@@ -162,152 +164,12 @@ enum _GeometryKind {
     return allShorts ? shorts : video;
   }
 
-  ({double itemWidth, double height}) geometry(double maxWidth) {
-    switch (this) {
-      case video:
+  /// A tile's width. Its height is its own: the row is as tall as its tallest tile.
+  double itemWidth(double maxWidth) => switch (this) {
         // One column narrower than the grid, so the row reads as a strip that continues
         // past the edge rather than as a short row that happens to be indented.
-        final columns = FeedGridMetrics.columnCount(maxWidth, false) + 0.4;
-        final itemWidth = (maxWidth / columns).clamp(180.0, 340.0);
-        // 16:9 thumbnail plus the same caption block the grid tile uses.
-        return (itemWidth: itemWidth, height: itemWidth / ScreenValues.normalAspectRatio + 104.0 + 32);
-      case shorts:
-        final itemWidth = (maxWidth / 3.5).clamp(140.0, 200.0);
-        // `media_tile.dart`'s shorts `topArea` ratio, plus the title and view count.
-        return (itemWidth: itemWidth, height: itemWidth * (1 / ScreenValues.shortAspectRatioSecondary) + 85.5);
-      case posts:
-        final itemWidth = (maxWidth / 3.2).clamp(240.0, 340.0);
-        return (itemWidth: itemWidth, height: _PostCardMetrics.height);
-    }
-  }
-}
-
-abstract final class _PostCardMetrics {
-  static const double height = 268;
-}
-
-const Set<String> _launchableSchemes = {'http', 'https'};
-
-void _openPost(String url) {
-  final uri = Uri.tryParse(url);
-  if (uri == null || !_launchableSchemes.contains(uri.scheme)) return;
-  unawaited(launchUrl(uri, mode: LaunchMode.externalApplication));
-}
-
-/// A community post: author, text, picture, likes. Opens the post in the system browser
-/// — there is no post page in this app, and nothing renders a browser inside it.
-class PostCard extends StatelessWidget {
-  const PostCard({super.key, required this.post});
-
-  final PostItem post;
-
-  String get _narration {
-    final parts = <String>[
-      'Post by ${post.authorName}',
-      if (post.publishedText != null) post.publishedText!,
-      if (post.text != null) post.text!,
-      if (post.likeCountText != null) '${post.likeCountText} likes',
-    ];
-    return parts.join(', ');
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    final url = post.postUrl;
-    final image = post.imageUrl;
-    final avatar = post.authorAvatarUrl;
-
-    final card = Container(
-      height: _PostCardMetrics.height - 17, // the row's own top and bottom padding
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              CircleAvatar(
-                radius: 16,
-                backgroundImage: avatar == null || avatar.isEmpty ? null : NetworkImage(avatar),
-                onBackgroundImageError: avatar == null || avatar.isEmpty ? null : (_, _) {},
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      post.authorName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-                    ),
-                    if (post.publishedText != null)
-                      Text(
-                        post.publishedText!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (post.text != null)
-            Expanded(
-              child: ClipRect(
-                child: Text(
-                  post.text!,
-                  maxLines: image == null ? 7 : 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: textTheme.bodyMedium,
-                ),
-              ),
-            )
-          else
-            const Spacer(),
-          if (image != null && image.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 96,
-              width: double.infinity,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Image.network(
-                  image,
-                  fit: BoxFit.cover,
-                  excludeFromSemantics: true,
-                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                ),
-              ),
-            ),
-          ],
-          if (post.likeCountText != null) ...[
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Icon(Icons.thumb_up_outlined, size: 14, color: scheme.onSurfaceVariant),
-                const SizedBox(width: 6),
-                Text(post.likeCountText!, style: textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-
-    return KeyboardTap(
-      onTap: url == null ? null : () => _openPost(url),
-      label: _narration,
-      borderRadius: 12,
-      child: ExcludeSemantics(child: card),
-    );
-  }
+        video => (maxWidth / (FeedGridMetrics.columnCount(maxWidth, false) + 0.4)).clamp(180.0, 340.0),
+        shorts => (maxWidth / 3.5).clamp(140.0, 200.0),
+        posts => (maxWidth / 3.2).clamp(240.0, 340.0),
+      };
 }

@@ -1321,6 +1321,46 @@ and unavailable slates, in all three places a slate can appear.
   its own shape whatever `fit` says, and that is what the square was showing
   around.
 
+#### Home shelves are as tall as their tiles — built 2026-12-01
+
+A shelf row (`ui/widgets/shelf_row.dart`) used to be a fixed-height lazy list, the height
+worked out for a video tile's two-line title, channel and views. A row of mixes (two short
+lines) kept that much empty space under every tile, and the hover card, which fills its
+tile, filled the space too: reported as rows "unnecessarily tall" with big padding. The row
+is now a horizontal scroll view over one `Row`, top-aligned, so it is as tall as its tallest
+tile, as a grid row is (`feed_view.dart`). Every tile was already built (`cacheExtent`, for
+Tab), so laziness bought nothing. A post card keeps a fixed height of its own.
+
+#### A post expands over the page — built 2026-12-01
+
+Resting the pointer on a community post for 500 ms, or Tabbing onto it, shows a larger copy
+of the card centred on it (`ui/widgets/post_card.dart`): the whole text, and the picture
+whole, at the card's width and its own aspect ratio, all shrunk to fit the page's scrolling
+area less a 16 px margin. **Not at the picture's own size** (revised 2026-12-10): the first
+version sized the copy to the picture's pixels, so it opened at the card's width and grew to
+nearly the window's a moment later, when the whole picture arrived and its size was known —
+too big, and a jump besides. A copy with no picture is 1.4× the card's width. A card with nothing cut off (no picture, text inside
+its lines) does not expand. The copy closes when the pointer leaves it and the card,
+when keyboard focus leaves, on Escape, when any scrollable above the card moves, and on a
+wheel over the copy (which would otherwise scroll nothing). A click on it opens the post,
+as the card does.
+
+- **An `OverlayEntry`, not an `OverlayPortal`, and no semantics.** The copy has to float
+  over its neighbours and the rows around it, outside the row's clip, so it is an overlay.
+  F51's orphans came from `OverlayPortal` grafting the overlay's node under its anchor; a
+  plain entry belongs to the `Overlay`, and is removed when the card deactivates. The copy
+  is also `ExcludeSemantics` and `ExcludeFocus`: the card already names the whole post,
+  full text included, so the copy adds no node (`shelves_test.dart` compares the whole tree
+  before and after, past the fade-in — at opacity 0 nothing has semantics, which is how its
+  first version passed with the exclusion removed).
+- **The picture is a different URL.** The posts shelf's widest thumbnail is a 288 px square
+  crop (`=s288-c-fcrop64=…`); `PostItem.imageFullUrl` is the same path asked for at
+  `=s2048-rw-nd-v1`, the whole picture (measured: 896x1200, 50 KB WebP, for a post whose
+  crop was 288x288). The sidecar sizes it (`parser/shelves.ts`), as it does covers, because
+  the client builds no URLs. The copy shows the row's crop until it arrives.
+- **Not measured:** Narrator itself over an expanded post, and the semantics probe; a post
+  with more than one picture (the parser reads one); a post image not on Google's host.
+
 ### 2.9 Captions render through LibassLayer (Flutter + libass FFI)
 
 **Decided 2026-08-18, revised by phase 5 (2026-08-21).** The sidecar converts
