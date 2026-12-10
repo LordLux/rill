@@ -688,6 +688,7 @@ class _Shelf extends ConsumerWidget {
                 child: SilkyListView.builder(
                   controller: controller,
                   scrollDirection: Axis.horizontal,
+                  edgeBump: true,
                   padding: const EdgeInsets.only(left: 20, right: 20, top: _shelfInset, bottom: 14.0),
                   itemCount: items.length,
                   itemBuilder: (context, index) {

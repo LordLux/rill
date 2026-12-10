@@ -10,6 +10,7 @@ import 'silky_scroll_animator.dart';
 import 'silky_input_handler.dart';
 import 'scroll_delta_sample.dart';
 import 'scroll_delta_sample_analyzer.dart';
+import 'silky_edge_bump.dart';
 
 /// Magic number constants for scroll behavior tuning.
 const int _kScrollDisableCheckDelayMs = 50;
@@ -49,6 +50,7 @@ class SilkyScrollState extends ChangeNotifier
     required this.animationCurve,
     required this.isVertical,
     required this.edgeForwardingMode,
+    this.edgeBump = false,
     required this.debugMode,
     this.decayLogFactor = kDefaultDecayLogFactor,
     this.onScroll,
@@ -96,6 +98,9 @@ class SilkyScrollState extends ChangeNotifier
       maxBounceOvershoot: _kMaxBounceOvershoot,
     );
     _inputHandler = SilkyInputHandler(this);
+    if (edgeBump) {
+      bumpController = SilkyEdgeBumpController(vsync: vsync);
+    }
   }
 
   bool _disposed = false;
@@ -142,6 +147,18 @@ class SilkyScrollState extends ChangeNotifier
   @override
   final bool isVertical;
   final EdgeForwardingMode edgeForwardingMode;
+  @override
+  final bool edgeBump;
+
+  /// Drives the paint-only edge bump. `null` unless [edgeBump] is `true`.
+  SilkyEdgeBumpController? bumpController;
+
+  /// Set from the widget's `build` when the platform asks for reduced motion.
+  /// Deltas are still consumed at an edge, but no bump is played.
+  bool bumpMotionDisabled = false;
+
+  /// Edge (`1` max end, `-1` start) the last bump pushed against.
+  int _bumpEdge = 0;
   Duration edgeLockingDelay;
   @override
   double scrollSpeed;
@@ -254,6 +271,51 @@ class SilkyScrollState extends ChangeNotifier
   @override
   void triggerNativeBounce() {
     silkyScrollController.currentSilkyScrollPosition?.goBallistic(0.0);
+  }
+
+  @override
+  void onEdgeImpact(double velocity) {
+    if (!_canBump || velocity == 0) return;
+    _bumpEdge = velocity > 0 ? 1 : -1;
+    bumpController!.kickImpact(velocity);
+  }
+
+  bool get _canBump =>
+      edgeBump &&
+      !bumpMotionDisabled &&
+      !_disposed &&
+      _canScroll(clientController);
+
+  /// Plays the bump for a mouse-wheel [delta] at an edge. Never forwards.
+  void _bumpFromWheel(double delta) {
+    if (!_canBump) return;
+    _bumpEdge = delta > 0 ? 1 : -1;
+    bumpController!.kickWheel(delta);
+  }
+
+  /// Handles a trackpad / touch [delta] for an edge-bump scrollable.
+  ///
+  /// An outward delta at the edge is clamped to the extent and kicks the bump
+  /// instead of being forwarded to an ancestor. Everything else is left to the
+  /// scrollable itself.
+  void _handleBumpPan(double delta, int edgeResult) {
+    if (edgeResult == 0 || edgeResult * delta <= 0 || !_isWithinScrollExtent()) {
+      return;
+    }
+    double overflow = delta;
+    final double offset = clientController.offset;
+    final double maxExtent = clientController.position.maxScrollExtent;
+    final double minExtent = clientController.position.minScrollExtent;
+    if (delta > 0 && offset + delta > maxExtent) {
+      overflow = (offset + delta) - maxExtent;
+      if (offset < maxExtent) clientController.jumpTo(maxExtent);
+    } else if (delta < 0 && offset + delta < minExtent) {
+      overflow = (offset + delta) - minExtent;
+      if (offset > minExtent) clientController.jumpTo(minExtent);
+    }
+    if (!_canBump) return;
+    _bumpEdge = edgeResult;
+    bumpController!.kickPan(overflow);
   }
 
   // ── SilkyInputHandlerDelegate ────────────────────────────────────
@@ -385,6 +447,10 @@ class SilkyScrollState extends ChangeNotifier
   // ── Edge locking ─────────────────────────────────────────────────
 
   void _checkNeedLocking() {
+    if (edgeBump) {
+      _transitionTo(ScrollPhysicsPhase.normal);
+      return;
+    }
     final double speed = currentInputSpeed;
     if (_disposed || !clientController.hasClients || speed.abs().round() == 0) {
       _transitionTo(ScrollPhysicsPhase.normal);
@@ -429,6 +495,7 @@ class SilkyScrollState extends ChangeNotifier
   }
 
   void _checkEdgeLockOnTouchUp() {
+    if (edgeBump) return;
     if (_disposed || !clientController.hasClients) return;
     if (!_canScroll(clientController)) return;
     if (_physicsPhase != ScrollPhysicsPhase.normal &&
@@ -662,6 +729,8 @@ class SilkyScrollState extends ChangeNotifier
   /// [EdgeForwardingMode.none] still disables that handoff.
   @override
   MouseWheelForwardingResult forwardAlwaysMouseWheelDeltaAtEdge(double delta) {
+    // Edge bump: never hand the delta over; handleMouseScroll plays the bump.
+    if (edgeBump) return MouseWheelForwardingResult.noVerticalAncestor;
     if (_checkOffsetAtEdge(delta) == 0 ||
         edgeForwardingMode == EdgeForwardingMode.none) {
       return MouseWheelForwardingResult.noVerticalAncestor;
@@ -748,6 +817,11 @@ class SilkyScrollState extends ChangeNotifier
       onEdgeOverScroll?.call(delta);
     }
 
+    if (edgeBump) {
+      _handleBumpPan(delta, edgeResult);
+      return;
+    }
+
     if (_tryGestureUnlock(delta)) return;
     if (_handleLockedEdgeForwarding(delta)) return;
 
@@ -800,6 +874,11 @@ class SilkyScrollState extends ChangeNotifier
     final int edgeResult = _checkOffsetAtEdge(delta);
     if (edgeResult != 0) {
       onEdgeOverScroll?.call(delta);
+    }
+
+    if (edgeBump) {
+      _handleBumpPan(delta, edgeResult);
+      return;
     }
 
     if (_tryGestureUnlock(delta)) return;
@@ -891,6 +970,12 @@ class SilkyScrollState extends ChangeNotifier
         widgetScrollPhysics is BlockedScrollPhysics || isEdge;
 
     if (!isOnSilkyScrolling && needBlocking) {
+      if (edgeBump && isEdge) {
+        // Consumed, never forwarded to the page: play the bump instead.
+        onEdgeOverScroll?.call(delta);
+        _bumpFromWheel(delta);
+        return true;
+      }
       if (edgeForwardingMode != EdgeForwardingMode.none && _hasAncestorScrollable()) {
         forwardAlwaysMouseWheelDeltaAtEdge(delta);
       } else if (isEdge) {
@@ -934,6 +1019,22 @@ class SilkyScrollState extends ChangeNotifier
     if (!isOnSilkyScrolling) {
       futurePosition = clientController.offset;
     }
+    _stopBumpIfMovedInward();
+  }
+
+  /// Cancels a running bump once the position has left the edge it pushed on.
+  void _stopBumpIfMovedInward() {
+    final SilkyEdgeBumpController? bump = bumpController;
+    if (bump == null || _bumpEdge == 0 || !bump.isActive) return;
+    if (!clientController.hasClients) return;
+    final ScrollPosition pos = clientController.position;
+    final bool leftEdge = _bumpEdge > 0
+        ? pos.pixels < pos.maxScrollExtent - 0.5
+        : pos.pixels > pos.minScrollExtent + 0.5;
+    if (leftEdge) {
+      bump.reset();
+      _bumpEdge = 0;
+    }
   }
 
   // ── Lifecycle ────────────────────────────────────────────────────
@@ -956,8 +1057,10 @@ class SilkyScrollState extends ChangeNotifier
     // 4. Detach our key from the global manager.
     silkyScrollGlobalManager.detachKey(instanceKey);
 
-    // 5. Dispose the animator (stops Ticker).
+    // 5. Dispose the animator (stops Ticker) and the edge-bump spring.
     _animator.dispose();
+    bumpController?.dispose();
+    bumpController = null;
 
     // 6. Dispose silkyScrollController (detaches positions from both
     //    controllers via the guarded attach/detach overrides).

@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'silky_scroll_animator.dart';
+import 'silky_edge_bump.dart';
 import 'silky_scroll_config.dart';
 import 'silky_scroll_global_manager.dart';
 import 'silky_scroll_state.dart';
@@ -34,6 +35,7 @@ class SilkyScroll extends StatefulWidget {
     this.overScrollingLockingDelay = const Duration(milliseconds: 700),
     this.enableStretchEffect = true,
     this.edgeForwardingMode = EdgeForwardingMode.sameAxisOnly,
+    this.edgeBump = false,
     this.mouseWheelVerticalDeltaBehavior =
         MouseWheelVerticalDeltaBehavior.forwardToVerticalAncestorOrSelf,
     this.decayLogFactor = kDefaultDecayLogFactor,
@@ -68,6 +70,7 @@ class SilkyScroll extends StatefulWidget {
        overScrollingLockingDelay = config.overScrollingLockingDelay,
        enableStretchEffect = config.enableStretchEffect,
        edgeForwardingMode = config.edgeForwardingMode,
+       edgeBump = config.edgeBump,
        mouseWheelVerticalDeltaBehavior = config.mouseWheelVerticalDeltaBehavior,
        decayLogFactor = config.decayLogFactor,
        blockWebOverscrollBehaviorX = config.blockWebOverscrollBehaviorX,
@@ -143,6 +146,11 @@ class SilkyScroll extends StatefulWidget {
   /// entirely.
   final EdgeForwardingMode edgeForwardingMode;
 
+  /// At either end, a scroll along this axis is not handed to an ancestor; the
+  /// content springs a few pixels past the end and back. For inner rows whose
+  /// axis differs from the page's.
+  final bool edgeBump;
+
   /// How a horizontal scrollable handles regular vertical mouse-wheel deltas
   /// when Shift is not pressed.
   final MouseWheelVerticalDeltaBehavior mouseWheelVerticalDeltaBehavior;
@@ -190,6 +198,7 @@ class _SilkyScrollState extends State<SilkyScroll>
       setManualPointerDeviceKind: widget.setManualPointerDeviceKind,
       isVertical: widget.direction == Axis.vertical,
       edgeForwardingMode: widget.edgeForwardingMode,
+      edgeBump: widget.edgeBump,
       mouseWheelVerticalDeltaBehavior: widget.mouseWheelVerticalDeltaBehavior,
       isShiftPressed: widget.isShiftPressed,
       decayLogFactor: widget.decayLogFactor,
@@ -290,6 +299,18 @@ class _SilkyScrollState extends State<SilkyScroll>
 
   PointerScrollEvent? _currentEvent;
 
+  /// A [PointerScrollEvent]'s delta points the way the content scrolls, while
+  /// `triggerTouchAction` takes a finger-movement delta and negates it (off the
+  /// web). Silky has always passed the scroll delta straight through, which
+  /// turns a wheel scroll classified as trackpad (a tilt wheel, a tiny vertical
+  /// delta) around before the edge check sees it. Corrected only for an
+  /// [SilkyScroll.edgeBump] scrollable, whose bump needs the right end; the
+  /// others keep the behaviour they were tuned with.
+  Offset _scrollEventAsTouchDelta(Offset scrollDelta) =>
+      widget.edgeBump && !silkyScrollState.isWebPlatform
+      ? -scrollDelta
+      : scrollDelta;
+
   void _onPointerSignal(PointerSignalEvent signalEvent) {
     if (signalEvent is! PointerScrollEvent) return;
 
@@ -301,7 +322,7 @@ class _SilkyScrollState extends State<SilkyScroll>
       if (_handleTrackpadCheck(signalEvent.kind)) {
         _ensureTrackpadMode();
         silkyScrollState.triggerTouchAction(
-          signalEvent.scrollDelta,
+          _scrollEventAsTouchDelta(signalEvent.scrollDelta),
           PointerDeviceKind.trackpad,
         );
         return;
@@ -324,7 +345,7 @@ class _SilkyScrollState extends State<SilkyScroll>
         _handleTrackpadCheck(PointerDeviceKind.trackpad);
         _ensureTrackpadMode();
         silkyScrollState.triggerTouchAction(
-          signalEvent.scrollDelta,
+          _scrollEventAsTouchDelta(signalEvent.scrollDelta),
           PointerDeviceKind.trackpad,
         );
         return;
@@ -334,7 +355,7 @@ class _SilkyScrollState extends State<SilkyScroll>
       if (silkyScrollGlobalManager.isRecentlyTrackpad) {
         _updateDeviceKind(PointerDeviceKind.trackpad);
         silkyScrollState.triggerTouchAction(
-          signalEvent.scrollDelta,
+          _scrollEventAsTouchDelta(signalEvent.scrollDelta),
           PointerDeviceKind.trackpad,
         );
         return;
@@ -378,6 +399,35 @@ class _SilkyScrollState extends State<SilkyScroll>
   Widget build(BuildContext context) {
     silkyScrollState.widgetContext = context;
     silkyScrollState.detectBouncingPhysics(context);
+    if (widget.edgeBump) {
+      silkyScrollState.bumpMotionDisabled =
+          MediaQuery.maybeDisableAnimationsOf(context) == true;
+    }
+    Widget content = widget.builder(
+      context,
+      silkyScrollState.silkyScrollController,
+      currentPhysics,
+      _currentDeviceKind,
+    );
+    final SilkyEdgeBumpController? bump = silkyScrollState.bumpController;
+    if (widget.edgeBump && bump != null) {
+      // Same tree whether or not a bump is playing, so nothing is remounted;
+      // only this small subtree rebuilds per spring frame.
+      content = AnimatedBuilder(
+        animation: bump.listenable,
+        child: content,
+        builder: (BuildContext context, Widget? child) {
+          final double offset = bump.offset;
+          return ClipRect(
+            clipBehavior: offset == 0 ? Clip.none : Clip.hardEdge,
+            child: Transform.translate(
+              offset: _bumpTranslation(offset),
+              child: child,
+            ),
+          );
+        },
+      );
+    }
     return MouseRegion(
       onEnter: (e) {
         silkyScrollGlobalManager.enteredKey(silkyScrollState.instanceKey);
@@ -442,15 +492,30 @@ class _SilkyScrollState extends State<SilkyScroll>
               silkyScrollState.onTouchUp();
             }
           },
-          child: widget.builder(
-            context,
-            silkyScrollState.silkyScrollController,
-            currentPhysics,
-            _currentDeviceKind,
-          ),
+          child: content,
         ),
       ),
     );
+  }
+
+  /// Maps a signed bump [offset] (positive: pushed past the max end) to a
+  /// translation along the scroll axis. Hitting the far end moves the content
+  /// toward the start, so a gap opens past the end that was hit.
+  Offset _bumpTranslation(double offset) {
+    if (offset == 0) return Offset.zero;
+    final ScrollController controller = silkyScrollState.clientController;
+    final AxisDirection axisDirection = controller.hasClients
+        ? controller.positions.first.axisDirection
+        : (widget.direction == Axis.vertical
+              ? AxisDirection.down
+              : AxisDirection.right);
+    final double shift = axisDirectionIsReversed(axisDirection)
+        ? offset
+        : -offset;
+    return switch (axisDirectionToAxis(axisDirection)) {
+      Axis.horizontal => Offset(shift, 0),
+      Axis.vertical => Offset(0, shift),
+    };
   }
 }
 
