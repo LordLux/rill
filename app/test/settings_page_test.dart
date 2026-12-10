@@ -39,8 +39,10 @@ import 'package:rill/ui/shelf_visibility.dart';
 import 'package:rill/ui/update_controller.dart';
 import 'package:rill/ui/widgets/feed_view.dart';
 import 'package:rill/ui/widgets/shelf_row.dart';
+import 'package:rill/ui/scroll_step.dart';
 import 'package:rill/ui/ytdlp_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:silky_scroll/silky_scroll.dart' show SilkyScrollGlobalManager;
 
 import 'fake_engine.dart';
 import 'settings_harness.dart';
@@ -346,6 +348,33 @@ void main() {
       expect(prefs.getInt('accent_seed_argb'), blue.toARGB32());
     });
 
+    testWidgets('General: the wheel step moves every scrollable, in 25 px steps from 50 to 300', (tester) async {
+      addTearDown(() => SilkyScrollGlobalManager.instance.wheelStepScale = 1);
+      final container = await pumpSettings(tester);
+      expect(container.read(scrollStepProvider), 150);
+      expect(SilkyScrollGlobalManager.instance.wheelStepScale, 1.5, reason: 'the default applies from the start');
+
+      await tester.tap(find.bySemanticsLabel('Increase wheel step, now 150 px'));
+      await tester.pumpAndSettle();
+      expect(container.read(scrollStepProvider), 175);
+      expect(SilkyScrollGlobalManager.instance.wheelStepScale, 1.75);
+      expect((await SharedPreferences.getInstance()).getInt('scroll_step_px'), 175);
+
+      for (var i = 0; i < 12; i++) {
+        await tester.tap(find.bySemanticsLabel(RegExp(r'^Decrease wheel step')));
+        await tester.pumpAndSettle();
+      }
+      expect(container.read(scrollStepProvider), 50, reason: 'stops at the bottom of the range');
+      expect(find.bySemanticsLabel('Decrease wheel step, now 50 px'), findsOneWidget);
+    });
+
+    testWidgets('a stored wheel step outside the range is pulled back into it', (tester) async {
+      addTearDown(() => SilkyScrollGlobalManager.instance.wheelStepScale = 1);
+      SharedPreferences.setMockInitialValues({'scroll_step_px': 900});
+      expect(await readScrollStep(), 300);
+      expect(SilkyScrollGlobalManager.instance.wheelStepScale, 3);
+    });
+
     testWidgets('Feeds: the home rows, promoted and members-only', (tester) async {
       final container = await pumpSettings(tester, section: 'feeds');
       await tester.tap(find.byKey(shelfSwitchKey(ShelfCategory.shorts)));
@@ -518,13 +547,16 @@ void main() {
       await tester.pump();
       expect(focusedName(), 'General');
 
-      final walk = await tabWalk(tester, 11);
+      final walk = await tabWalk(tester, 13);
       expect(walk, [
         'Feeds',
         'Captions',
         'About',
         settingsCloseKey.value,
         restoreSessionSwitchKey.value,
+        // The wheel step's − and +, each named for its own action.
+        scrollStepStepperKey.value,
+        scrollStepStepperKey.value,
         for (final preset in kAccentPresets) 'Accent colour: ${preset.name}',
       ]);
     });
