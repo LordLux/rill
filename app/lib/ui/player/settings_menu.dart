@@ -27,7 +27,6 @@ import '../sleep_timer.dart';
 import '../video_info.dart';
 import '../zoom/zoom_controller.dart';
 import '../zoom/zoom_settings.dart';
-import 'view_mode.dart';
 
 const Key playerSettingsButtonKey = ValueKey('player-settings-button');
 const Key playerQualityButtonKey = ValueKey('player-quality-button');
@@ -2350,12 +2349,12 @@ class _ZoomRootRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
     final settings = ref.watch(zoomSettingsProvider);
-    final fullscreen = ref.watch(playerViewProvider.select((view) => view.fullscreen));
+    final crops = ref.watch(zoomCropsProvider);
     // Watched before the check, so the controller exists and tracks the video while hidden.
     final zoom = ref.watch(zoomProvider);
     if (!settings.enabled) return const SizedBox.shrink();
-    // Outside fullscreen no crop is drawn, so the zoom is all there is to say.
-    final value = !fullscreen
+    // Where no crop is drawn, the zoom is all there is to say.
+    final value = !crops
         ? '${zoom.percent}%'
         : '${_zoomModeName(zoom.mode, settings)}${zoom.steps == 0 ? '' : ' · ${zoom.percent}%'}';
     return _MenuRow(
@@ -2384,7 +2383,7 @@ class _ZoomPage extends ConsumerWidget {
     final settings = ref.watch(zoomSettingsProvider);
     final zoom = ref.watch(zoomProvider);
     final controller = ref.read(zoomProvider.notifier);
-    final fullscreen = ref.watch(playerViewProvider.select((view) => view.fullscreen));
+    final crops = ref.watch(zoomCropsProvider);
     final menu = ref.read(playerMenuProvider.notifier);
 
     Widget mode(String id, String label, ZoomMode value, ZoomKey? key) => _ZoomModeRow(
@@ -2399,7 +2398,7 @@ class _ZoomPage extends ConsumerWidget {
       key: playerZoomMenuKey,
       header: _MenuHeader(title: 'Crop and Zoom', onBack: menu.back),
       children: [
-        if (fullscreen) ...[
+        if (crops) ...[
           for (final (action, value) in const [
             (ZoomAction.original, ZoomMode.original),
             (ZoomAction.auto, ZoomMode.auto),
@@ -2412,7 +2411,7 @@ class _ZoomPage extends ConsumerWidget {
         ] else
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
-            child: Text('Crop works in fullscreen.', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            child: Text('Crop works in fullscreen and theatre mode.', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
           ),
         // The percentage and its two steps; the row itself takes it back to 100%.
         Padding(

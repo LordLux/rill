@@ -350,7 +350,7 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
   }
 
   /// A zoom key (Task 41), under the player's own rules: down only, no Ctrl, Alt or Win, nothing
-  /// while typing (checked above), and nothing with no video. A crop key outside fullscreen is
+  /// while typing (checked above), and nothing with no video. A crop key where no crop is drawn is
   /// not taken.
   bool _zoomKey(KeyEvent event) {
     if (event is! KeyDownEvent) return false;

@@ -352,6 +352,21 @@ void main() {
       expect(engine.zoom.value.steps, 2);
     });
 
+    test('theatre draws crops too, on the watch page only', () async {
+      final view = container.read(playerViewProvider.notifier)..setFullscreen(false);
+      final route = container.read(currentRouteProvider.notifier);
+      await open('aaa');
+      route.set(watchRouteName);
+      view.toggleTheatre();
+      await settle();
+      zoomer().setMode(ZoomMode.cover);
+      await settle();
+      expect(engine.zoom.value.mode, ZoomMode.cover);
+      route.set('/');
+      await settle();
+      expect(engine.zoom.value.mode, ZoomMode.original, reason: 'the miniplayer, theatre still set');
+    });
+
     test('picking auto by hand crops from the frame on screen, paused too', () async {
       // An interval and a hold no ordinary scan could get through here.
       await container.read(zoomSettingsProvider.notifier).set(ZoomSettings(autoDetect: false, scanSeconds: 60));

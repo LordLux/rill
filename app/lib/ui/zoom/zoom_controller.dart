@@ -19,6 +19,7 @@ import '../../data/zoom/zoom_geometry.dart';
 import '../audio_mode_controller.dart';
 import '../playback_controller.dart';
 import '../player/view_mode.dart';
+import '../player_shell.dart';
 import 'zoom_settings.dart';
 
 /// Reads the picture of the video output named [handle] and measures it. Null when there is none.
@@ -68,6 +69,13 @@ class ZoomState {
   String toString() => 'ZoomState($mode, steps: $steps, $crop)';
 }
 
+/// Whether a crop is drawn: where the player is wider than the video, in fullscreen and in theatre
+/// on the watch page. The theatre flag outlives the page, hence the route.
+final zoomCropsProvider = Provider<bool>((ref) {
+  final view = ref.watch(playerViewProvider);
+  return view.fullscreen || (view.theatre && ref.watch(currentRouteProvider) == watchRouteName);
+});
+
 class ZoomController extends Notifier<ZoomState> {
   late PlaybackEngine _engine;
   late AutoCrop _auto;
@@ -104,9 +112,9 @@ class ZoomController extends Notifier<ZoomState> {
     ref.listen(playbackProvider.select((playback) => playback.item?.id), (previous, next) => _videoChanged(next));
     ref.listen(zoomSettingsProvider, _settingsChanged);
     ref.listen(audioModeProvider, (previous, next) => _schedule(soon: true));
-    // **Crops are drawn in fullscreen alone; zoom steps everywhere.** The mode and the crop are
-    // kept, and scanning goes on, so entering fullscreen shows them at once.
-    ref.listen(playerViewProvider.select((view) => view.fullscreen), (previous, next) => _publish());
+    // **Crops are drawn in fullscreen and theatre alone; zoom steps everywhere.** The mode and the
+    // crop are kept, and scanning goes on, so entering either shows them at once.
+    ref.listen(zoomCropsProvider, (previous, next) => _publish());
 
     _videoId = ref.read(playbackProvider).item?.id;
     _aspect = _decodedAspect();
@@ -120,9 +128,9 @@ class ZoomController extends Notifier<ZoomState> {
 
   // --- What the viewer picks, for this video ---
 
-  /// Whether [mode] can be picked now: a crop only in fullscreen, [ZoomMode.original] anywhere.
+  /// Whether [mode] can be picked now: a crop only where one is drawn, [ZoomMode.original] anywhere.
   bool canPick(ZoomMode mode) =>
-      ref.read(zoomSettingsProvider).enabled && (mode == ZoomMode.original || ref.read(playerViewProvider).fullscreen);
+      ref.read(zoomSettingsProvider).enabled && (mode == ZoomMode.original || ref.read(zoomCropsProvider));
 
   void setMode(ZoomMode mode) {
     if (!canPick(mode)) return;
@@ -154,9 +162,9 @@ class ZoomController extends Notifier<ZoomState> {
 
   void _publish() {
     if (!ref.mounted) return;
-    final fullscreen = ref.read(playerViewProvider).fullscreen;
+    final crops = ref.read(zoomCropsProvider);
     _engine.zoom.value = ref.read(zoomSettingsProvider).enabled
-        ? ZoomView(mode: fullscreen ? state.mode : ZoomMode.original, crop: state.crop, steps: state.steps, aspect: _aspect)
+        ? ZoomView(mode: crops ? state.mode : ZoomMode.original, crop: state.crop, steps: state.steps, aspect: _aspect)
         : ZoomView.none;
   }
 

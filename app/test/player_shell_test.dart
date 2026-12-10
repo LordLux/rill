@@ -13,8 +13,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rill/data/rpc/client.dart';
 import 'package:rill/domain/feed_item.dart';
 import 'package:rill/ui/pages/watch.dart';
+import 'package:rill/ui/pages/watch_layout.dart';
 import 'package:rill/ui/playback_controller.dart';
 import 'package:rill/ui/player_shell.dart';
+import 'package:rill/ui/player/view_mode.dart';
+import 'package:rill/ui/zoom/zoom_settings.dart';
 
 import 'fake_engine.dart';
 import 'sidecar_idle.dart';
@@ -166,6 +169,33 @@ void main() {
     expect(engine.opened, hasLength(1), reason: 'expanding is not reopening');
     expect(engine.position, const Duration(seconds: 90),
         reason: 'the position is the one it had before the round trip');
+
+    disposeContainer();
+  });
+
+  testWidgets('theatre gives the video the whole width while zoom is on, so a zoom can use the sides',
+      (tester) async {
+    tester.view.physicalSize = const Size(2400, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const TestApp()),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('open aaa'));
+    await tester.pump();
+    await settleReal(tester);
+
+    container.read(playerViewProvider.notifier).toggleTheatre();
+    await tester.pump(const Duration(seconds: 1));
+    final surface = find.byKey(FakeEngine.surfaceKey);
+    final page = tester.getSize(find.byType(WatchLayout)).width;
+    expect(tester.getSize(surface).width, page);
+
+    await container.read(zoomSettingsProvider.notifier).set(container.read(zoomSettingsProvider).copyWith(enabled: false));
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.getSize(surface).width, lessThan(page), reason: 'off, the player is the shape of the video as before');
 
     disposeContainer();
   });
