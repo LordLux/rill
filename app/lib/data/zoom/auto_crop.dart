@@ -7,7 +7,7 @@
 /// - **Centred only**: opposite sides lose the same, the smaller of the two. A dark half of a
 ///   scene is not a bar.
 /// - **Zooming in is slow**: [agreeingScans] scans that agree, over at least [hold], so a white
-///   box on black for a moment changes nothing.
+///   box on black for a moment changes nothing. Except when the viewer asks ([add]'s `now`).
 /// - **Zooming out is immediate**: the first scan that finds anything in a cropped area.
 /// - **At most [maxHorizontal] a side and [maxVertical] top and bottom**, whatever was measured.
 /// - **Text or a logo in a bar keeps that side** for [contentHold] after it was last seen, or the
@@ -58,19 +58,23 @@ class AutoCrop {
   }
 
   /// Takes one scan made at [at], a clock that need only run while scanning does. True when [crop]
-  /// changed.
-  bool add(BarMeasurement scan, Duration at) {
+  /// changed. [now] is the viewer asking for what is on screen: a frame lit enough to count is
+  /// taken at once, without waiting for others to agree.
+  bool add(BarMeasurement scan, Duration at, {bool now = false}) {
     if (scan.blank) return false;
-    final dark = scan.lit < minLit;
+    final dark = !usable(scan);
     final before = crop;
     final bars = scan.bars;
     final picture = scan.picture;
-    _take(_horizontal, bars.left, picture.left, bars.right, picture.right, at, dark);
-    _take(_vertical, bars.top, picture.top, bars.bottom, picture.bottom, at, dark);
+    _take(_horizontal, bars.left, picture.left, bars.right, picture.right, at, dark, now);
+    _take(_vertical, bars.top, picture.top, bars.bottom, picture.bottom, at, dark, now);
     return crop != before;
   }
 
-  void _take(_Axis axis, double near, double nearPicture, double far, double farPicture, Duration at, bool dark) {
+  /// Whether a frame can say how much to crop.
+  static bool usable(BarMeasurement scan) => !scan.blank && scan.lit >= minLit;
+
+  void _take(_Axis axis, double near, double nearPicture, double far, double farPicture, Duration at, bool dark, bool now) {
     axis.remember(0, near, nearPicture, at, contentHold);
     axis.remember(1, far, farPicture, at, contentHold);
     final smaller = math.min(near, far);
@@ -92,6 +96,11 @@ class AutoCrop {
     var candidate = math.min(smaller, axis.limit);
     for (final held in axis.held) {
       if (held != null) candidate = math.min(candidate, held.bar);
+    }
+    if (now) {
+      axis.current = candidate;
+      axis.clearPending();
+      return;
     }
     if (candidate <= axis.current + tolerance) {
       axis.clearPending();

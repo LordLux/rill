@@ -227,6 +227,14 @@ void main() {
       expect(auto.crop.vertical, closeTo(0.03, 1e-9), reason: 'and held like any other');
     });
 
+    test('asked for, one lit frame is enough; a dark one is not', () {
+      final auto = AutoCrop();
+      auto.add(bars(top: 0.12, bottom: 0.12, lit: 0.1), Duration.zero, now: true);
+      expect(auto.crop, Crop.none);
+      auto.add(bars(top: 0.12, bottom: 0.12), Duration.zero, now: true);
+      expect(auto.crop.vertical, closeTo(0.12, 1e-9));
+    });
+
     test('the crop is centred: one dark side is not a bar', () {
       final auto = AutoCrop(hold: Duration.zero);
       // Values measured on real frames.
@@ -342,6 +350,20 @@ void main() {
       await settle();
       expect(engine.zoom.value.mode, ZoomMode.original);
       expect(engine.zoom.value.steps, 2);
+    });
+
+    test('picking auto by hand crops from the frame on screen, paused too', () async {
+      // An interval and a hold no ordinary scan could get through here.
+      await container.read(zoomSettingsProvider.notifier).set(ZoomSettings(autoDetect: false, scanSeconds: 60));
+      await open('aaa');
+      zoomer().setMode(ZoomMode.cover);
+      await engine.pause();
+      await settle();
+      scanned.clear();
+      zoomer().setMode(ZoomMode.auto);
+      await settle();
+      expect(scanned, hasLength(1));
+      expect(engine.zoom.value.crop.vertical, closeTo(0.128, 1e-9));
     });
 
     test('a new video starts at the default, a return to one seen before too', () async {

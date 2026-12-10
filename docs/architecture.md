@@ -2849,6 +2849,9 @@ threshold, up to 40% a side. **When it is cropped** (`auto_crop.dart`):
 - text or a logo in a bar keeps that side uncropped for 2 minutes after it was last seen, so burned-in subtitles do not
   make the picture jump with every line.
 
+**Picking *Auto* by hand skips the waiting:** one frame is read at once, playing or paused, and its crop is applied (a
+frame too dark to count leaves the question open for the next). The ordinary rules take over from there.
+
 While a crop waits to be confirmed scans are at most 2 s apart, whatever the frequency set, or a 60 s setting would take
 three minutes. Scanning runs only in *Auto*, while playing, not in audio-only, not while the window is hidden.
 

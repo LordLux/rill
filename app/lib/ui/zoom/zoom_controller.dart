@@ -79,6 +79,9 @@ class ZoomController extends Notifier<ZoomState> {
   Timer? _timer;
   bool _scanning = false;
 
+  /// The viewer picked *Auto* and has not had a crop for it yet.
+  bool _asked = false;
+
   /// Runs only while scans do, so a pause does not count toward the time a crop must hold.
   Duration _scanClock = Duration.zero;
 
@@ -124,7 +127,13 @@ class ZoomController extends Notifier<ZoomState> {
   void setMode(ZoomMode mode) {
     if (!canPick(mode)) return;
     // Picking a mode starts it unzoomed.
+    _asked = mode.kind == ZoomKind.auto;
     _set(state.copyWith(mode: mode, steps: 0));
+    // *Auto* asked for by hand is answered from the frame on screen, paused or not.
+    if (_asked && !_scanning) {
+      _timer?.cancel();
+      unawaited(_scan(Duration.zero));
+    }
   }
 
   void zoomBy(int steps) {
@@ -168,6 +177,7 @@ class ZoomController extends Notifier<ZoomState> {
     if (id == _videoId) return;
     _videoId = id;
     _aspect = null;
+    _asked = false;
     _auto.reset();
     state = ZoomState(mode: ref.read(zoomSettingsProvider).defaultMode);
     _publish();
@@ -198,7 +208,7 @@ class ZoomController extends Notifier<ZoomState> {
         state.mode.kind == ZoomKind.auto &&
         playback.item != null &&
         !playback.isLoading &&
-        _engine.playing &&
+        (_engine.playing || _asked) &&
         !ref.read(audioModeProvider) &&
         ref.read(zoomOnScreenProvider)();
   }
@@ -248,7 +258,10 @@ class ZoomController extends Notifier<ZoomState> {
     // An answer about another video, or about the player that was swapped out, is dropped.
     if (measurement != null && video == _videoId && handle == _engine.frameHandle && _wanted) {
       _scanClock += waited;
-      if (_auto.add(measurement, _scanClock)) {
+      final changed = _auto.add(measurement, _scanClock, now: _asked);
+      // A frame too dark to say anything leaves the question open for the next one.
+      if (AutoCrop.usable(measurement)) _asked = false;
+      if (changed) {
         state = state.copyWith(crop: _auto.crop);
         _publish();
       }
