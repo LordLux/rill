@@ -17,7 +17,11 @@ const int kWheelNotchPx = 100;
 const int kScrollStepMinPx = 50;
 const int kScrollStepMaxPx = 300;
 const int kScrollStepDefaultPx = 150;
+/// What an arrow key moves the slider by.
 const int kScrollStepIncrementPx = 25;
+
+/// Where a click or drag on the slider lands; the text box takes any whole number.
+const int kScrollStepSnapPx = 5;
 
 const String _prefsKey = 'scroll_step_px';
 

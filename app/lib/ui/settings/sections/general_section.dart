@@ -12,8 +12,9 @@ import '../settings_widgets.dart';
 /// The switch for reopening where the viewer left off; tests find it by this key.
 const ValueKey<String> restoreSessionSwitchKey = ValueKey('restore-session-switch');
 
-/// The mouse-wheel step's stepper; tests find it by this key.
-const ValueKey<String> scrollStepStepperKey = ValueKey('scroll-step-stepper');
+/// The mouse-wheel step's slider and text box; tests find them by these keys.
+const ValueKey<String> scrollStepSliderKey = ValueKey('scroll-step-slider');
+const ValueKey<String> scrollStepFieldKey = ValueKey('scroll-step-field');
 
 final SettingsSection generalSection = SettingsSection(
   id: 'general',
@@ -55,17 +56,17 @@ class _GeneralSection extends ConsumerWidget {
           children: [
             SettingsLabelledRow(
               label: 'Wheel step',
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: SettingsStepper(
-                  key: scrollStepStepperKey,
-                  label: 'wheel step',
-                  valueText: '$step px',
-                  atMin: step <= kScrollStepMinPx,
-                  atMax: step >= kScrollStepMaxPx,
-                  onDecrease: () => setStep(step - kScrollStepIncrementPx),
-                  onIncrease: () => setStep(step + kScrollStepIncrementPx),
-                ),
+              child: SettingsSliderField(
+                label: 'Wheel step',
+                value: step,
+                min: kScrollStepMinPx,
+                max: kScrollStepMaxPx,
+                step: kScrollStepIncrementPx,
+                snap: kScrollStepSnapPx,
+                unit: 'px',
+                sliderKey: scrollStepSliderKey,
+                fieldKey: scrollStepFieldKey,
+                onChanged: setStep,
               ),
             ),
           ],
