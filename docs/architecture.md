@@ -1361,6 +1361,75 @@ as the card does.
 - **Not measured:** Narrator itself over an expanded post, and the semantics probe; a post
   with more than one picture (the parser reads one); a post image not on Google's host.
 
+#### A row bumps at its end — built 2026-12-10
+
+A horizontal row that reaches its end gave no sign of it. Rows that opt in (`edgeBump:
+true` on the `silky_scroll` widget) now spring a few pixels past the end and back:
+the home shelves, the Shorts and members rows, the chip bar and the artist panel's row.
+The spring is `third_party/silky_scroll/lib/src/silky_edge_bump.dart`; it is fed by a
+wheel tick at the edge, by a smooth scroll arriving at the edge (the animator reports how
+fast), and by a trackpad or touch push past it.
+
+- **Opt-in, and only for a row whose axis differs from the page's.** At its end an opted-in
+  row *consumes* a scroll along its own axis instead of handing it to the page. That is right
+  for a horizontal row — Shift+wheel at a row's end used to scroll the page instead (silky's
+  own test of the opposite, `Shift mouse wheel at horizontal edge does not scroll vertical
+  ancestor`, was already failing), and it read as a jump — and wrong for a vertical list
+  inside a vertical page: the queue, comments and dialogs would trap the wheel at their ends. So none of those opt in. A plain
+  vertical wheel over a horizontal row is not a scroll along the row, and still scrolls the
+  page exactly as before.
+- **Paint only.** The `ScrollPosition` never leaves its extent; the row is drawn translated
+  (`Transform.translate` under a `ClipRect`, same tree whether or not a bump is playing, so
+  nothing below remounts). Overscrolling the position would have been the native-looking way,
+  but every scroll listener in the app — paging, the post card's collapse, the focus ring —
+  would then read pixels outside the extent. The transform adds no semantics node.
+- **Reduced motion** (`MediaQuery.disableAnimations`): the scroll is still consumed, and
+  nothing moves.
+- **A tilt wheel arrives backwards, and only bump rows are corrected — measured 2026-12-10.**
+  A horizontal wheel without Shift is classified by silky as a trackpad and handed to
+  `triggerTouchAction`, which negates its delta as if it were finger movement; a scroll
+  event's delta already points the way the content goes. So the edge check looked at the
+  wrong end: in the running app the bump fired on the first tick *away* from the end, and
+  never at it, while every test passed (they sent Shift+wheel, the mouse path).
+  `_scrollEventAsTouchDelta` (`silky_scroll_widget.dart`) passes the delta the right way
+  round for an `edgeBump` row only; the other scrollables' edge forwarding was tuned on the
+  backwards sign, and changing it there is a separate decision. Measured after the fix, one
+  tick at the end: 13 px out, a 0.7 px overshoot back, still within about half a second.
+- **The bump's paths run only within one scroll step of an end** (`isInEdgeBumpZone`: one
+  wheel notch, 100 px, at the row's scroll speed, or the delta if larger) — revised
+  2026-12-10. The first build jumped back mid-row in the hand, scrolling towards the end,
+  and the same build without the bump (PR 47 alone) did not. Nothing found explains it: every
+  bump trigger needs the offset exactly at an extent, no injected input reproduced it, and a
+  scripted differential test (Shift+wheel as vertical or horizontal delta, high-resolution
+  deltas, tilt ticks) moved a bump row and a plain row identically frame for frame. So the
+  paths are fenced off rather than fixed: away from the ends an opted-in row runs the code a
+  plain one runs, the direction correction above included, and `edge_bump_test.dart` holds
+  that. **The cause is still unknown** — if the jump comes back near an end, it is this.
+- **Not measured:** Shift+wheel in the running app (injected Shift never reached Flutter, so
+  only the widget tests cover that path), a real precision touchpad, and Narrator during a bump.
+
+#### The wheel step is a setting — built 2026-12-10
+
+Settings › General › Scrolling sets how far one mouse-wheel notch moves every smooth scrollable,
+pages and rows alike: 50 to 300 px in steps of 25, **150 by default** (silky's own step was
+100). `ui/scroll_step.dart` writes it to `SilkyScrollGlobalManager.wheelStepScale`, which silky
+multiplies into each scrollable's own `scrollSpeed` (1 everywhere here); `main` reads and applies
+it before the first frame. The bump's zone (above) is one step at this scale, so it grows with it.
+
+- **One notch is 100 px — measured.** A wheel tick on Windows arrives as a `PointerScrollEvent`
+  of exactly ±100 logical px; ticks that land in one frame arrive as 200 or 300. So the setting
+  is in pixels per notch, and the scale is the setting over 100.
+- **Why it exists.** The rare mid-scroll jump back, still unexplained, showed up as a fast
+  series of small steps; a doubled step was tried in the hand and felt better, and rarer.
+  Suspected, not shown: a tick under 4 px is classed as a trackpad by silky, which cancels the
+  running smooth scroll and sends the delta through the touch path, sign reversed.
+- **Only the wheel.** A trackpad or touch moves with the finger and ignores it.
+- **A slider and a text box, and the slider is not a Material `Slider`** (F51: its value
+  bubble is an overlay, and Settings scrolls). It is `BarSlider` (`ui/widgets/bar_slider.dart`),
+  the volume bar's own drawing and input made general; `VolumeBar` is now a 0–100 one. The
+  slider lands on multiples of 5 px under the pointer and moves 25 px an arrow; the box takes
+  any whole number and clamps it when submitted or left, and is not overwritten while typed in.
+
 ### 2.9 Captions render through LibassLayer (Flutter + libass FFI)
 
 **Decided 2026-08-18, revised by phase 5 (2026-08-21).** The sidecar converts

@@ -26,6 +26,7 @@ class SilkyListView extends StatelessWidget {
     this.overScrollingLockingDelay = const Duration(milliseconds: 700),
     this.enableStretchEffect = true,
     this.edgeForwardingMode = EdgeForwardingMode.sameAxisOnly,
+    this.edgeBump = false,
     this.mouseWheelVerticalDeltaBehavior =
         MouseWheelVerticalDeltaBehavior.forwardToVerticalAncestorOrSelf,
     this.decayLogFactor = kDefaultDecayLogFactor,
@@ -73,6 +74,7 @@ class SilkyListView extends StatelessWidget {
     this.overScrollingLockingDelay = const Duration(milliseconds: 700),
     this.enableStretchEffect = true,
     this.edgeForwardingMode = EdgeForwardingMode.sameAxisOnly,
+    this.edgeBump = false,
     this.mouseWheelVerticalDeltaBehavior =
         MouseWheelVerticalDeltaBehavior.forwardToVerticalAncestorOrSelf,
     this.decayLogFactor = kDefaultDecayLogFactor,
@@ -121,6 +123,7 @@ class SilkyListView extends StatelessWidget {
     this.overScrollingLockingDelay = const Duration(milliseconds: 700),
     this.enableStretchEffect = true,
     this.edgeForwardingMode = EdgeForwardingMode.sameAxisOnly,
+    this.edgeBump = false,
     this.mouseWheelVerticalDeltaBehavior =
         MouseWheelVerticalDeltaBehavior.forwardToVerticalAncestorOrSelf,
     this.decayLogFactor = kDefaultDecayLogFactor,
@@ -169,6 +172,12 @@ class SilkyListView extends StatelessWidget {
   final Duration overScrollingLockingDelay;
   final bool enableStretchEffect;
   final EdgeForwardingMode edgeForwardingMode;
+
+  /// At either end, a scroll along this axis is not handed to an ancestor; the
+  /// content springs a few pixels past the end and back. For inner rows whose
+  /// axis differs from the page's.
+  final bool edgeBump;
+
   final MouseWheelVerticalDeltaBehavior mouseWheelVerticalDeltaBehavior;
   final double decayLogFactor;
   final bool blockWebOverscrollBehaviorX;
@@ -227,6 +236,7 @@ class SilkyListView extends StatelessWidget {
           cfg?.overScrollingLockingDelay ?? overScrollingLockingDelay,
       enableStretchEffect: cfg?.enableStretchEffect ?? enableStretchEffect,
       edgeForwardingMode: cfg?.edgeForwardingMode ?? edgeForwardingMode,
+      edgeBump: cfg?.edgeBump ?? edgeBump,
       mouseWheelVerticalDeltaBehavior:
           cfg?.mouseWheelVerticalDeltaBehavior ??
           mouseWheelVerticalDeltaBehavior,

@@ -43,6 +43,7 @@ import 'ui/player_shell.dart';
 import 'ui/queue_controller.dart';
 import 'ui/semantics_probe.dart';
 import 'ui/standby_probe.dart';
+import 'ui/scroll_step.dart';
 import 'ui/session_restore.dart';
 import 'ui/swap_spike.dart';
 import 'ui/video_add_probe.dart';
@@ -139,6 +140,7 @@ Future<void> main() async {
   final audioMode = await readAudioMode();
   final hideQueue = await readHideQueue();
   final restoreSession = await readRestoreSession();
+  final scrollStep = await readScrollStep();
   final shelfVisibility = await readShelfVisibility();
   final promotedVisible = await readPromotedVisible();
   final membersOnlyVisible = await readMembersOnlyVisible();
@@ -164,6 +166,7 @@ Future<void> main() async {
       membersOnlyVisibleProvider.overrideWith(() => MembersOnlyVisible(initial: membersOnlyVisible)),
       restoreSessionProvider.overrideWith(() => RestoreSessionController(initial: restoreSession)),
       zoomSettingsProvider.overrideWith(() => ZoomSettingsController(initial: zoomSettings)),
+      scrollStepProvider.overrideWith(() => ScrollStepController(initial: scrollStep)),
       drawerStateProvider.overrideWith(() => DrawerStateController(initial: drawerOpen)),
     ],
   );
