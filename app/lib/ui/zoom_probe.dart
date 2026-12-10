@@ -9,15 +9,27 @@ import 'package:bitsdojo_window/bitsdojo_window.dart';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/playback/engine.dart';
+import '../data/playback/swapping_engine.dart';
 import '../data/rpc/client.dart';
 import '../data/zoom/bar_detect.dart';
 import '../data/zoom/frame_grab.dart';
+import '../data/zoom/zoom_geometry.dart';
+import '../domain/feed_item.dart';
 import '../domain/playback_source.dart';
+import '../theme/accent.dart';
+import '../theme/app_theme.dart';
+import 'playback_controller.dart';
+import 'zoom/zoom_controller.dart';
+import 'zoom/zoom_settings.dart';
 
-/// Task 41 §1's measurements, on a release build: `RILL_ZOOM_PROBE=survey|perf|all`.
+/// Task 41's probes, on a release build: `RILL_ZOOM_PROBE=survey|perf|all|feature`.
 ///
+/// * **feature** runs the zoom itself, with the real engine, controller and surface in a 21:9
+///   box, over test videos, and logs what it decides. It prints `zoom: shot <name>` and waits
+///   whenever the picture is worth looking at (`app/tool/capture_window.ps1` takes it).
 /// * **survey** plays each test video, grabs the playing frame at sixteen points and records the
 ///   bars found at several thresholds, the noise inside true bars and the darkest content beside
 ///   them.
@@ -48,6 +60,10 @@ const List<(String, String, List<int>)> _perfSubjects = [
 ];
 
 void runZoomProbe(String mode, void Function(Widget) run, void Function(int) exit) {
+  if (mode == 'feature') {
+    _runFeature(run, exit);
+    return;
+  }
   final engine = MediaKitEngine();
   final probe = _ZoomProbe(engine, Platform.environment['RILL_ZOOM_PROBE_OUT']?.trim() ?? 'zoom-probe.json');
   run(_ProbeApp(engine: engine));
@@ -531,4 +547,107 @@ int _cpuMicros() {
   } finally {
     calloc.free(buffer);
   }
+}
+
+// ---------------------------------------------------------------------------
+// The feature itself
+// ---------------------------------------------------------------------------
+
+/// A playback state with whatever item the probe says, and nothing behind it.
+class _ProbePlayback extends PlaybackController {
+  @override
+  PlaybackState build() => const PlaybackState();
+
+  void show(String id) => state = PlaybackState(
+        item: VideoItem(
+          kind: 'video',
+          id: id,
+          title: id,
+          channelName: '',
+          thumbnailUrl: '',
+          isLive: false,
+          canWatchLater: false,
+          canAddToQueue: false,
+        ),
+      );
+}
+
+void _runFeature(void Function(Widget) run, void Function(int) exit) {
+  final engine = SwappingEngine(MediaKitEngine.new, enabled: false);
+  final container = ProviderContainer(overrides: [
+    playbackEngineProvider.overrideWithValue(engine),
+    playbackProvider.overrideWith(_ProbePlayback.new),
+    zoomSettingsProvider.overrideWith(() => ZoomSettingsController(initial: ZoomSettings(autoDetect: true))),
+  ]);
+  container.listen(zoomProvider, (_, next) => stderr.writeln('zoom: state $next'));
+  run(UncontrolledProviderScope(
+    container: container,
+    child: MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: buildRillTheme(kDefaultAccent),
+      home: Builder(
+        builder: (context) => Scaffold(
+          // Not black, so the player's own edges and any bar left show against it.
+          backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+          body: Center(child: AspectRatio(aspectRatio: 21 / 9, child: engine.videoSurface())),
+        ),
+      ),
+    ),
+  ));
+  doWhenWindowReady(() {
+    appWindow.size = const Size(1600, 900);
+    appWindow.alignment = Alignment.center;
+    appWindow.title = 'Rill zoom probe';
+    appWindow.show();
+  });
+
+  Future<void> wait(int seconds) => Future<void>.delayed(Duration(seconds: seconds));
+  Future<void> shot(String name) async {
+    stderr.writeln('zoom: shot $name');
+    await wait(3);
+  }
+
+  Future<void> scenario() async {
+    await engine.setVolume(0);
+    await wait(8); // The window's first frames, before anything is worth a picture.
+    final playback = container.read(playbackProvider.notifier) as _ProbePlayback;
+    final zoom = container.read(zoomProvider.notifier);
+    for (final (name, id, at) in const [
+      ('letterbox', '9dntlW6tXpk', 7),
+      ('pillarbox', 'i-8q17tBYrs', 30),
+      ('windowbox', 'xSwZvoEJXW4', 6),
+      ('subtitles', 'HxYELfW24PY', 12),
+      ('normal', 'aqz-KE-bpKQ', 75),
+      ('hdr', 'LXb3EKWsInQ', 56),
+    ]) {
+      final response = await RpcClient.instance.call('playback.open', {'videoId': id});
+      final source = PlaybackSource.fromJson(Map<String, Object?>.from(response! as Map));
+      final variant = source.variants.firstWhere((v) => v.height <= 1080, orElse: () => source.variants.last);
+      playback.show(id);
+      await engine.open(variant);
+      await engine.seek(Duration(seconds: at));
+      await engine.play();
+      stderr.writeln('zoom: video $name $id ${engine.width}x${engine.height}');
+      await wait(3);
+      await shot('$name-before');
+      await wait(9);
+      stderr.writeln('zoom: after $name at ${engine.position.inSeconds}s ${container.read(zoomProvider)} drops=${engine.active.droppedFrames}');
+      await shot('$name-auto');
+      if (name == 'letterbox') {
+        zoom.setMode(ZoomMode.original);
+        await wait(1);
+        await shot('$name-original');
+        zoom.setMode(ZoomMode.cover);
+        zoom.zoomBy(2);
+        await wait(1);
+        await shot('$name-cover120');
+      }
+      await engine.stop();
+    }
+  }
+
+  unawaited(scenario().then((_) => exit(0)).catchError((Object e, StackTrace s) {
+    stderr.writeln('zoom probe: failed: $e\n$s');
+    exit(1);
+  }));
 }
