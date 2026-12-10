@@ -267,18 +267,69 @@ class RpcClient {
   /// really was closing — see `_handleExit`, which now checks process identity.
   /// The retry stays, because a spawn racing the OS is still possible and the
   /// hedge costs nothing, but it is a hedge and no longer the fix.
+  ///
+  /// **The retry runs the start in a guarded zone (`architecture.md` §2.20).** An
+  /// error raised from the pipe's own async machinery does not come out of the
+  /// awaited call, so the `try` below cannot see it. Everything `Process.start`
+  /// schedules is bound to the zone it was called in, so [runZonedGuarded] receives
+  /// those errors. Before the start has completed an error fails *this attempt* and
+  /// it is retried, and a process that arrives after its attempt was abandoned is
+  /// killed, not leaked. After it has completed the process stands: the same pipe's
+  /// late errors are logged and dropped, because a dead sidecar is already handled by
+  /// the exit handlers on its stdout. That includes the `stdin` write failure CI hit
+  /// (errno 232, on `stdin.done`), so this zone, not the `stdin.done` listener in
+  /// `_startInternal`, is what receives it. The pre-start case has never been seen
+  /// for real; it is tested with forced failures (`rpc_client_spawn_test.dart`).
   Future<Process> _spawn(String executable, List<String> command, String root) async {
     for (var attempt = 0; ; attempt++) {
       try {
-        return await Process.start(executable, command, workingDirectory: root, environment: {
-          'FLUTTER_PARENT_PID': pid.toString(),
-          ...extraEnvironment,
-        });
+        return await _startGuarded(executable, command, root);
       } on Object {
         if (attempt >= 4) rethrow;
         await Future<void>.delayed(Duration(milliseconds: 100 * (attempt + 1)));
       }
     }
+  }
+
+  /// `Process.start`, replaceable so a test can force the failure `_spawn` guards.
+  @visibleForTesting
+  static Future<Process> Function(
+    String executable,
+    List<String> arguments, {
+    String? workingDirectory,
+    Map<String, String>? environment,
+  }) processStarter = Process.start;
+
+  Future<Process> _startGuarded(String executable, List<String> command, String root) {
+    final result = Completer<Process>();
+    var abandoned = false;
+    Process? started;
+    runZonedGuarded(() async {
+      try {
+        final process = await processStarter(executable, command, workingDirectory: root, environment: {
+          'FLUTTER_PARENT_PID': pid.toString(),
+          ...extraEnvironment,
+        });
+        if (abandoned) {
+          process.kill();
+        } else {
+          started = process;
+          result.complete(process);
+        }
+      } on Object catch (e, s) {
+        if (!result.isCompleted) result.completeError(e, s);
+      }
+    }, (e, s) {
+      if (result.isCompleted) {
+        // Said only for the live process. A killed or replaced sidecar's pipe failing is
+        // expected, and a failed or abandoned attempt never became one (`started` is null).
+        if (identical(started, _process)) stderr.writeln('rill: sidecar pipe error after start: $e');
+      } else {
+        abandoned = true;
+        result.completeError(e, s);
+      }
+    });
+    return result.future;
   }
 
   Future<void> _startInternal() async {
@@ -328,6 +379,9 @@ class RpcClient {
       // `quality_in_place_test` in CI on 2026-11-17, 11-21 and 11-22. The exit itself is handled by
       // stdout's `onDone` below, which fails the pending calls; this only keeps the write's own
       // error from escaping. Said on stderr when it is the live process, silent for a replaced one.
+      // **Since `_spawn`'s guarded zone (§2.20) this does not fire:** `stdin.done` belongs to that
+      // zone and its error goes to the zone's handler, which logs it instead. Kept as the fallback
+      // if the zone is ever removed.
       unawaited(process.stdin.done.catchError((Object error) {
         if (identical(process, _process)) stderr.writeln('rill: sidecar stdin closed: $error');
       }));
