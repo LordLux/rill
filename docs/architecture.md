@@ -1335,8 +1335,11 @@ Tab), so laziness bought nothing. A post card keeps a fixed height of its own.
 
 Resting the pointer on a community post for 500 ms, or Tabbing onto it, shows a larger copy
 of the card centred on it (`ui/widgets/post_card.dart`): the whole text, and the picture
-whole at its own size (one image pixel to one screen pixel), both shrunk to fit the page's
-scrolling area less a 16 px margin. A card with nothing cut off (no picture, text inside
+whole, at the card's width and its own aspect ratio, all shrunk to fit the page's scrolling
+area less a 16 px margin. **Not at the picture's own size** (revised 2026-12-10): the first
+version sized the copy to the picture's pixels, so it opened at the card's width and grew to
+nearly the window's a moment later, when the whole picture arrived and its size was known —
+too big, and a jump besides. A copy with no picture is 1.4× the card's width. A card with nothing cut off (no picture, text inside
 its lines) does not expand. The copy closes when the pointer leaves it and the card,
 when keyboard focus leaves, on Escape, when any scrollable above the card moves, and on a
 wheel over the copy (which would otherwise scroll nothing). A click on it opens the post,
