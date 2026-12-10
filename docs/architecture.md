@@ -2827,7 +2827,9 @@ was known, when the guess was that the error came out of `Process.start`'s own a
 `videoWidget`): a scale about the middle and a clip. One `ZoomedVideo` sits over both of `SwappingEngine`'s players, so a
 quality swap keeps it and the watch page, fullscreen, theatre and the miniplayer follow without knowing. Captions are
 drawn by Flutter from the unzoomed box and follow `videoLayerLink`, whose target is outside the transform, so they do not
-move. Nothing is set in mpv. The engine carries the view as a `ValueNotifier<ZoomView>`, so `data/` needs no Riverpod.
+move. Nothing is set in mpv. **The zoom is drawn in fullscreen only** (owner's call, 2026-12-10): everywhere else the
+player is the shape of the video, so a zoom had nothing to grow into. The mode and crop are kept and scanning goes on
+outside it; the keys pass through and the menu has no Zoom row. The engine carries the view as a `ValueNotifier<ZoomView>`, so `data/` needs no Riverpod.
 
 **Frames come from the video plugin, not from mpv** (F66). `rill_video_sample` (our patch in
 `third_party/media_kit_video/windows`, marked `rill patch (Task 41)`) halves the rendered texture on the GPU until it is

@@ -27,6 +27,7 @@ import '../sleep_timer.dart';
 import '../video_info.dart';
 import '../zoom/zoom_controller.dart';
 import '../zoom/zoom_settings.dart';
+import 'view_mode.dart';
 
 const Key playerSettingsButtonKey = ValueKey('player-settings-button');
 const Key playerQualityButtonKey = ValueKey('player-quality-button');
@@ -2349,8 +2350,10 @@ class _ZoomRootRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
     final settings = ref.watch(zoomSettingsProvider);
-    if (!settings.enabled) return const SizedBox.shrink();
+    final fullscreen = ref.watch(playerViewProvider.select((view) => view.fullscreen));
+    // Watched before the check, so the controller exists and tracks the video outside fullscreen too.
     final zoom = ref.watch(zoomProvider);
+    if (!settings.enabled || !fullscreen) return const SizedBox.shrink();
     final value = '${_zoomModeName(zoom.mode, settings)}${zoom.steps == 0 ? '' : ' · ${zoom.percent}%'}';
     return _MenuRow(
       key: playerZoomRowKey,

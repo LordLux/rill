@@ -22,6 +22,8 @@ import '../domain/playback_source.dart';
 import '../theme/accent.dart';
 import '../theme/app_theme.dart';
 import 'playback_controller.dart';
+import 'player/view_mode.dart';
+import 'player/window_chrome.dart';
 import 'zoom/zoom_controller.dart';
 import 'zoom/zoom_settings.dart';
 
@@ -575,11 +577,13 @@ class _ProbePlayback extends PlaybackController {
 void _runFeature(void Function(Widget) run, void Function(int) exit) {
   final engine = SwappingEngine(MediaKitEngine.new, trace: (line) => stderr.writeln('zoom: $line'));
   final container = ProviderContainer(overrides: [
+    windowChromeProvider.overrideWithValue(NoWindowChrome()),
     playbackEngineProvider.overrideWithValue(engine),
     playbackProvider.overrideWith(_ProbePlayback.new),
     zoomSettingsProvider.overrideWith(() => ZoomSettingsController(initial: ZoomSettings(autoDetect: true, scanSeconds: 0.5))),
   ]);
   container.listen(zoomProvider, (_, next) => stderr.writeln('zoom: state $next'));
+  container.read(playerViewProvider.notifier).setFullscreen(true);
   run(UncontrolledProviderScope(
     container: container,
     child: MaterialApp(

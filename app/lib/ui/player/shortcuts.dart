@@ -350,13 +350,14 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
   }
 
   /// A zoom key (Task 41), under the player's own rules: down only, no Ctrl, Alt or Win, nothing
-  /// while typing (checked above), and nothing with no video.
+  /// while typing (checked above), nothing with no video, and only in fullscreen.
   bool _zoomKey(KeyEvent event) {
     if (event is! KeyDownEvent) return false;
     final keyboard = HardwareKeyboard.instance;
     if (keyboard.isControlPressed || keyboard.isAltPressed || keyboard.isMetaPressed) return false;
     final settings = ref.read(zoomSettingsProvider);
     if (!settings.enabled || !settings.keysEnabled || ref.read(playbackProvider).item == null) return false;
+    if (!ref.read(playerViewProvider).fullscreen) return false;
 
     final pressed = ZoomKey.of(event.logicalKey, shift: keyboard.isShiftPressed);
     final zoom = ref.read(zoomProvider.notifier);

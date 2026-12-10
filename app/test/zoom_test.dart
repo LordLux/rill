@@ -25,6 +25,8 @@ import 'package:rill/ui/queue_controller.dart';
 import 'package:rill/ui/settings/sections/zoom_section.dart';
 import 'package:rill/ui/zoom/zoom_controller.dart';
 import 'package:rill/ui/zoom/zoom_settings.dart';
+import 'package:rill/ui/player/view_mode.dart';
+import 'package:rill/ui/player/window_chrome.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_engine.dart';
@@ -292,6 +294,7 @@ void main() {
       scanned = [];
       container = ProviderContainer(overrides: [
         playbackEngineProvider.overrideWithValue(engine),
+        windowChromeProvider.overrideWithValue(NoWindowChrome()),
         zoomSettingsProvider.overrideWith(() => ZoomSettingsController(initial: ZoomSettings(autoDetect: true, scanSeconds: 0.01))),
         zoomOnScreenProvider.overrideWithValue(() => true),
         zoomAutoCropProvider.overrideWithValue(() => AutoCrop(hold: Duration.zero)),
@@ -301,6 +304,7 @@ void main() {
         }),
       ]);
       container.listen(zoomProvider, (_, _) {});
+      container.read(playerViewProvider.notifier).setFullscreen(true);
     });
 
     tearDown(() async {
@@ -315,6 +319,26 @@ void main() {
       expect(zoom().crop.vertical, closeTo(0.128, 1e-9));
       expect(engine.zoom.value.crop.vertical, closeTo(0.128, 1e-9));
       expect(engine.zoom.value.aspect, closeTo(16 / 9, 0.01));
+    });
+
+    test('the zoom is drawn and picked in fullscreen only, and the crop is ready on entering it', () async {
+      final view = container.read(playerViewProvider.notifier)..setFullscreen(false);
+      await open('aaa');
+      await settle(1500);
+      expect(zoom().crop.vertical, closeTo(0.128, 1e-9), reason: 'scanning goes on');
+      expect(engine.zoom.value, ZoomView.none);
+      zoomer()
+        ..setMode(ZoomMode.cover)
+        ..zoomBy(2);
+      expect(zoom().mode, ZoomMode.auto);
+      expect(zoom().steps, 0);
+
+      view.setFullscreen(true);
+      await settle();
+      expect(engine.zoom.value.crop.vertical, closeTo(0.128, 1e-9));
+      view.setFullscreen(false);
+      await settle();
+      expect(engine.zoom.value, ZoomView.none);
     });
 
     test('a new video starts at the default, a return to one seen before too', () async {
@@ -449,6 +473,7 @@ void main() {
       container = ProviderContainer(overrides: [
         playbackEngineProvider.overrideWithValue(FakeEngine()),
         playbackProvider.overrideWith(FakePlayback.new),
+        windowChromeProvider.overrideWithValue(NoWindowChrome()),
         zoomScanProvider.overrideWithValue((handle, threshold) async => null),
         zoomSettingsProvider.overrideWith(() => ZoomSettingsController(initial: settings)),
       ]);
@@ -457,6 +482,7 @@ void main() {
         child: MaterialApp(home: Scaffold(body: PlayerShortcuts(child: child ?? const SizedBox()))),
       ));
       container.listen(zoomProvider, (_, _) {});
+      container.read(playerViewProvider.notifier).setFullscreen(true);
       await tester.pump();
     }
 
@@ -486,6 +512,15 @@ void main() {
       await shiftZ(tester);
       expect(zoom().percent, 110);
       container.dispose();
+    });
+
+    testWidgets('outside fullscreen the keys do nothing', (tester) async {
+      await pump(tester);
+      container.read(playerViewProvider.notifier).setFullscreen(false);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyX);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      expect(zoom().mode, ZoomMode.original);
+      expect(zoom().steps, 0);
     });
 
     testWidgets('a custom ratio has its own key', (tester) async {
@@ -576,16 +611,20 @@ void main() {
       expect(parseRatio('0:1'), isNull);
     });
 
-    testWidgets('the menu has the zoom page only while the feature is on', (tester) async {
+    testWidgets('the menu has the zoom page only in fullscreen with the feature on', (tester) async {
       final container = ProviderContainer(overrides: [
         playbackEngineProvider.overrideWithValue(FakeEngine()),
         playbackProvider.overrideWith(FakePlayback.new),
+        windowChromeProvider.overrideWithValue(NoWindowChrome()),
         zoomScanProvider.overrideWithValue((handle, threshold) async => null),
       ]);
       await tester.pumpWidget(UncontrolledProviderScope(
         container: container,
         child: MaterialApp(home: Scaffold(body: PlayerSettingsMenu(onPicked: (_) {}))),
       ));
+      await tester.pump();
+      expect(find.byKey(playerZoomRowKey), findsNothing, reason: 'not in fullscreen');
+      container.read(playerViewProvider.notifier).setFullscreen(true);
       await tester.pump();
       await tester.tap(find.byKey(playerZoomRowKey));
       await tester.pumpAndSettle();

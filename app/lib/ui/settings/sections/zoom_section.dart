@@ -130,7 +130,7 @@ class _ZoomSectionState extends ConsumerState<_ZoomSection> {
             SettingsSwitchRow(
               switchKey: zoomEnabledSwitchKey,
               label: 'Zoom',
-              detail: 'Zoom modes in the player, its Zoom menu, and black-bar removal.',
+              detail: 'In fullscreen: zoom modes, the player\'s Zoom menu, and black-bar removal.',
               value: on,
               onChanged: (value) => _save(settings.copyWith(enabled: value)),
             ),

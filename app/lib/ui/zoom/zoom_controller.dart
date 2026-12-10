@@ -18,6 +18,7 @@ import '../../data/zoom/frame_grab.dart';
 import '../../data/zoom/zoom_geometry.dart';
 import '../audio_mode_controller.dart';
 import '../playback_controller.dart';
+import '../player/view_mode.dart';
 import 'zoom_settings.dart';
 
 /// Reads the picture of the video output named [handle] and measures it. Null when there is none.
@@ -100,6 +101,9 @@ class ZoomController extends Notifier<ZoomState> {
     ref.listen(playbackProvider.select((playback) => playback.item?.id), (previous, next) => _videoChanged(next));
     ref.listen(zoomSettingsProvider, _settingsChanged);
     ref.listen(audioModeProvider, (previous, next) => _schedule(soon: true));
+    // **The zoom is drawn in fullscreen alone.** The mode and the crop are kept, and scanning goes
+    // on, so entering fullscreen shows them at once.
+    ref.listen(playerViewProvider.select((view) => view.fullscreen), (previous, next) => _publish());
 
     _videoId = ref.read(playbackProvider).item?.id;
     _aspect = _decodedAspect();
@@ -113,14 +117,17 @@ class ZoomController extends Notifier<ZoomState> {
 
   // --- What the viewer picks, for this video ---
 
+  /// Whether the viewer can pick a zoom now.
+  bool get _usable => ref.read(zoomSettingsProvider).enabled && ref.read(playerViewProvider).fullscreen;
+
   void setMode(ZoomMode mode) {
-    if (!ref.read(zoomSettingsProvider).enabled) return;
+    if (!_usable) return;
     // Picking a mode starts it unzoomed.
     _set(state.copyWith(mode: mode, steps: 0));
   }
 
   void zoomBy(int steps) {
-    if (!ref.read(zoomSettingsProvider).enabled) return;
+    if (!_usable) return;
     _set(state.copyWith(steps: (state.steps + steps).clamp(0, kMaxZoomSteps)));
   }
 
@@ -137,9 +144,8 @@ class ZoomController extends Notifier<ZoomState> {
 
   void _publish() {
     if (!ref.mounted) return;
-    final enabled = ref.read(zoomSettingsProvider).enabled;
     _engine.zoom.value =
-        enabled ? ZoomView(mode: state.mode, crop: state.crop, steps: state.steps, aspect: _aspect) : ZoomView.none;
+        _usable ? ZoomView(mode: state.mode, crop: state.crop, steps: state.steps, aspect: _aspect) : ZoomView.none;
   }
 
   double? _decodedAspect() {
