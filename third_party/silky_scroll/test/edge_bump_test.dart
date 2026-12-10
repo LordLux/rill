@@ -200,6 +200,49 @@ void main() {
       expect(h.page.offset, pageBefore);
     });
 
+    // Mid-row the bump's paths are off (`isInEdgeBumpZone`): the same input moves
+    // an opted-in row frame for frame like a plain one. Added after the running
+    // app showed a jump back mid-row with the bump and not without it.
+    testWidgets('mid-row an opted-in row moves exactly like a plain one', (
+      tester,
+    ) async {
+      Future<List<double>> trace(bool edgeBump) async {
+        final h = _Harness(edgeBump: edgeBump);
+        await h.pump(tester);
+        h.row.jumpTo(350);
+        await tester.pump();
+        final offsets = <double>[];
+        for (final delta in const [
+          Offset(30, 0), Offset(3, 0), Offset(-20, 0), Offset(40, 0),
+        ]) {
+          await h.wheel(tester, delta);
+          for (var f = 0; f < 6; f++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            offsets.add(h.row.offset);
+            expect(h.rowTranslation(tester) ?? 0, 0.0);
+          }
+        }
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        for (final dy in const [100.0, 100.0, -100.0]) {
+          await h.wheel(tester, Offset(0, dy));
+          for (var f = 0; f < 10; f++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            offsets.add(h.row.offset);
+            expect(h.rowTranslation(tester) ?? 0, 0.0);
+          }
+        }
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pumpWidget(const SizedBox());
+        h.dispose();
+        return offsets;
+      }
+
+      final plain = await trace(false);
+      final bump = await trace(true);
+      expect(bump, plain);
+      expect(plain.toSet().length, greaterThan(1), reason: 'the input did scroll');
+    });
+
     testWidgets('a bump never overscrolls the row position', (tester) async {
       final h = _Harness(edgeBump: true);
       addTearDown(h.dispose);
