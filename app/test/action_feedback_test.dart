@@ -136,4 +136,13 @@ void main() {
     f.zoomStep(zoomIn: false, percent: 120);
     expect(now()!.icon, Icons.zoom_out_rounded);
   });
+
+  test('a frame step names the frame', () {
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    c.read(actionFeedbackProvider.notifier).frameStep(forward: true);
+    expect(c.read(actionFeedbackProvider)!.detail, '+1 frame');
+    c.read(actionFeedbackProvider.notifier).frameStep(forward: false);
+    expect(c.read(actionFeedbackProvider)!.icon, Icons.navigate_before_rounded);
+  });
 }

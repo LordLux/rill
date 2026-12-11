@@ -1056,8 +1056,8 @@ which already shows its own state, and never for fullscreen, theatre or the mini
 `IgnorePointer` + `ExcludeSemantics` and Narrator is not told: the control already announces
 its change, and nothing in it hosts an overlay, which is what makes excluding it safe. A
 press that does nothing (no queue to move in, no captions, an unplayable video) shows
-nothing. Not done: description timestamps (the description has no tappable ones yet) and
-frame stepping.
+nothing; so does a zoom step at either end of its range. Not done: description timestamps (the
+description has no tappable ones yet).
 
 **Nothing above the `Navigator` has an `Overlay`.** The mini-player and the
 fullscreen layer are drawn there, so a `tooltip:` on any of their buttons throws

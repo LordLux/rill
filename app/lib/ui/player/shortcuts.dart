@@ -380,11 +380,14 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
         case ZoomAction.wide21:
           return _pickCrop(zoom, ZoomMode.wide21);
         case ZoomAction.zoomIn:
+          // Nothing to confirm at the end of the range, where the press changes nothing.
+          final before = ref.read(zoomProvider).steps;
           zoom.zoomBy(1);
-          feedback.zoomStep(zoomIn: true, percent: ref.read(zoomProvider).percent);
+          if (ref.read(zoomProvider).steps != before) feedback.zoomStep(zoomIn: true, percent: ref.read(zoomProvider).percent);
         case ZoomAction.zoomOut:
+          final before = ref.read(zoomProvider).steps;
           zoom.zoomBy(-1);
-          feedback.zoomStep(zoomIn: false, percent: ref.read(zoomProvider).percent);
+          if (ref.read(zoomProvider).steps != before) feedback.zoomStep(zoomIn: false, percent: ref.read(zoomProvider).percent);
       }
       return true;
     }
@@ -467,8 +470,10 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
         }
         playback.seekToFraction((shortcut.decile ?? 0) / 10);
       case PlayerAction.frameBackward:
+        if (playable && !ref.read(playbackProvider).isLoading) feedback.frameStep(forward: false);
         playback.stepFrame(-1);
       case PlayerAction.frameForward:
+        if (playable && !ref.read(playbackProvider).isLoading) feedback.frameStep(forward: true);
         playback.stepFrame(1);
       case PlayerAction.previous:
         if (ref.read(queueProvider).hasPrevious) feedback.queueMove(next: false);

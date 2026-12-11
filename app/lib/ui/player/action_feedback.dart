@@ -53,6 +53,11 @@ class ActionFeedbackController extends Notifier<ActionFeedback?> {
         '${seconds < 0 ? '−' : '+'}${seconds.abs()}s',
       );
 
+  void frameStep({required bool forward}) => show(
+        forward ? Icons.navigate_next_rounded : Icons.navigate_before_rounded,
+        forward ? '+1 frame' : '−1 frame',
+      );
+
   void seekTo(String clock) => show(Icons.update_rounded, 'Seeked to $clock');
 
   /// A picture mode picked with its key. [ratioText] names a custom ratio ("16:10").
