@@ -48,12 +48,14 @@ void main() {
     feedback().playPause(playing: false);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    final growing = tester.getSize(find.byIcon(Icons.pause_rounded)).width;
+    // getRect, not getSize: the scale is a Transform, which leaves the layout size alone.
+    double width() => tester.getRect(find.byIcon(Icons.pause_rounded)).width;
+    final growing = width();
     await tester.pump(const Duration(milliseconds: 50));
-    final full = tester.getSize(find.byIcon(Icons.pause_rounded)).width;
+    final full = width();
     expect(growing, lessThan(full));
     await tester.pump(const Duration(milliseconds: 500 + 150));
-    expect(tester.getSize(find.byIcon(Icons.pause_rounded)).width, lessThan(full));
+    expect(width(), lessThan(full));
   });
 
   testWidgets('a second action replaces the first at once and restarts the cycle', (tester) async {

@@ -2,13 +2,13 @@
 /// "Action feedback"). State here, painting in [ActionFeedbackOverlay].
 library;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/playback/engine.dart';
 import '../../data/zoom/zoom_geometry.dart';
 import '../playback_controller.dart';
+import '../../theme/tokens.dart';
 
 /// One thing to show. [id] is what tells a repeat of the same action from no action.
 @immutable
@@ -164,12 +164,15 @@ class _Disc extends StatelessWidget {
   final IconData icon;
 
   @override
-  Widget build(BuildContext context) => Container(
-        width: 72,
-        height: 72,
-        decoration: const BoxDecoration(color: Color(0x99000000), shape: BoxShape.circle),
-        child: Icon(icon, color: Colors.white, size: 40),
-      );
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).tokens;
+    return Container(
+      width: 72,
+      height: 72,
+      decoration: BoxDecoration(color: tokens.scrim.withValues(alpha: 0.6), shape: BoxShape.circle),
+      child: Icon(icon, color: tokens.onScrim, size: 40),
+    );
+  }
 }
 
 class _Strip extends StatelessWidget {
@@ -178,12 +181,15 @@ class _Strip extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        decoration: BoxDecoration(color: const Color(0x99000000), borderRadius: BorderRadius.circular(4)),
-        child: Text(
-          text,
-          style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500, decoration: TextDecoration.none),
-        ),
-      );
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).tokens;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      decoration: BoxDecoration(color: tokens.scrim.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(4)),
+      child: Text(
+        text,
+        style: TextStyle(color: tokens.onScrim, fontSize: 15, fontWeight: FontWeight.w500, decoration: TextDecoration.none),
+      ),
+    );
+  }
 }
