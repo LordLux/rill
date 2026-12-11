@@ -1450,7 +1450,11 @@ class _CommentText extends ConsumerWidget {
                 ? (TapGestureRecognizer()
                     ..onTap = () {
                       final target = Duration(seconds: run.startTimeSeconds!);
-                      ref.read(actionFeedbackProvider.notifier).seekTo(formatClock(target));
+                      final duration = ref.read(playbackProvider).hold?.duration ?? ref.read(playbackEngineProvider).duration;
+                      ref.read(actionFeedbackProvider.notifier).seekTo(
+                            formatClock(target),
+                            fraction: duration > Duration.zero ? target.inMilliseconds / duration.inMilliseconds : null,
+                          );
                       ref.read(playbackEngineProvider).seek(target);
                     })
                 : null,

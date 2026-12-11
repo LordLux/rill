@@ -3,20 +3,46 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/widget_previews.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/playback/engine.dart';
 import '../../data/zoom/zoom_geometry.dart';
 import '../playback_controller.dart';
+import '../../theme/accent.dart';
+import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 
-/// One thing to show. [id] is what tells a repeat of the same action from no action.
+/// A centre mark the icon font has no shape for, drawn by hand.
+@immutable
+sealed class ActionGlyph {
+  const ActionGlyph();
+}
+
+/// A short seek bar with the dot where the seek landed.
+class SeekBarGlyph extends ActionGlyph {
+  const SeekBarGlyph(this.fraction);
+
+  /// 0 at the start of the video, 1 at its end.
+  final double fraction;
+}
+
+/// Two overlapping frames, the one stepped to drawn solid.
+class FramesGlyph extends ActionGlyph {
+  const FramesGlyph({required this.forward});
+
+  final bool forward;
+}
+
+/// One thing to show, an [icon] or a [glyph]. [id] is what tells a repeat of the same action from
+/// no action.
 @immutable
 class ActionFeedback {
-  const ActionFeedback({required this.id, required this.icon, this.detail});
+  const ActionFeedback({required this.id, this.icon, this.glyph, this.detail}) : assert((icon == null) != (glyph == null));
 
   final int id;
-  final IconData icon;
+  final IconData? icon;
+  final ActionGlyph? glyph;
   final String? detail;
 }
 
@@ -27,6 +53,8 @@ class ActionFeedbackController extends Notifier<ActionFeedback?> {
   ActionFeedback? build() => null;
 
   void show(IconData icon, [String? detail]) => state = ActionFeedback(id: ++_next, icon: icon, detail: detail);
+
+  void showGlyph(ActionGlyph glyph, [String? detail]) => state = ActionFeedback(id: ++_next, glyph: glyph, detail: detail);
 
   /// The icon is the state the press leads to, the way YouTube draws it.
   void playPause({required bool playing}) => show(playing ? Icons.play_arrow_rounded : Icons.pause_rounded);
@@ -53,12 +81,14 @@ class ActionFeedbackController extends Notifier<ActionFeedback?> {
         '${seconds < 0 ? '−' : '+'}${seconds.abs()}s',
       );
 
-  void frameStep({required bool forward}) => show(
-        forward ? Icons.navigate_next_rounded : Icons.navigate_before_rounded,
-        forward ? '+1 frame' : '−1 frame',
-      );
+  void frameStep({required bool forward}) => showGlyph(FramesGlyph(forward: forward), forward ? '+1 frame' : '−1 frame');
 
-  void seekTo(String clock) => show(Icons.update_rounded, 'Seeked to $clock');
+  /// A jump to a time. [fraction] is where in the video that is; null while the duration is unknown.
+  void seekTo(String clock, {required double? fraction}) {
+    final detail = 'Seeked to $clock';
+    if (fraction == null) return show(Icons.update_rounded, detail);
+    showGlyph(SeekBarGlyph(fraction.clamp(0.0, 1.0)), detail);
+  }
 
   /// A picture mode picked with its key. [ratioText] names a custom ratio ("16:10").
   void zoomMode(ZoomMode mode, {String? ratioText}) {
@@ -151,7 +181,7 @@ class _ActionFeedbackOverlayState extends ConsumerState<ActionFeedbackOverlay> w
                     child: shown.detail == null ? null : _scaled(value, _Strip(text: shown.detail!)),
                   ),
                 ),
-                Center(child: _scaled(value, _Disc(icon: shown.icon))),
+                Center(child: _scaled(value, _Disc(icon: shown.icon, glyph: shown.glyph))),
               ],
             );
           },
@@ -164,9 +194,10 @@ class _ActionFeedbackOverlayState extends ConsumerState<ActionFeedbackOverlay> w
 }
 
 class _Disc extends StatelessWidget {
-  const _Disc({required this.icon});
+  const _Disc({this.icon, this.glyph});
 
-  final IconData icon;
+  final IconData? icon;
+  final ActionGlyph? glyph;
 
   @override
   Widget build(BuildContext context) {
@@ -175,9 +206,51 @@ class _Disc extends StatelessWidget {
       width: 72,
       height: 72,
       decoration: BoxDecoration(color: tokens.scrim.withValues(alpha: 0.6), shape: BoxShape.circle),
-      child: Icon(icon, color: tokens.onScrim, size: 40),
+      child: switch (glyph) {
+        final glyph? => CustomPaint(painter: ActionGlyphPainter(glyph, tokens.onScrim)),
+        null => Icon(icon, color: tokens.onScrim, size: 40),
+      },
     );
   }
+}
+
+/// Paints an [ActionGlyph] inside the 72 px disc.
+@visibleForTesting
+class ActionGlyphPainter extends CustomPainter {
+  const ActionGlyphPainter(this.glyph, this.color);
+
+  final ActionGlyph glyph;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final middle = size.center(Offset.zero);
+    Paint line(double width, [double alpha = 1]) => Paint()
+      ..color = color.withValues(alpha: alpha)
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = width;
+
+    switch (glyph) {
+      case SeekBarGlyph(:final fraction):
+        final start = middle.translate(-22, 0);
+        final dot = start.translate(44 * fraction, 0);
+        canvas.drawLine(start, middle.translate(22, 0), line(4, 0.35));
+        canvas.drawLine(start, dot, line(4));
+        canvas.drawCircle(dot, 7, Paint()..color = color);
+      case FramesGlyph(:final forward):
+        void frame(double dx, double alpha, double width) => canvas.drawRRect(
+              RRect.fromRectAndRadius(Rect.fromCenter(center: middle.translate(dx, 0), width: 24, height: 20), const Radius.circular(3)),
+              line(width, alpha),
+            );
+        // The faded one first, so the solid one lies over it.
+        frame(forward ? -8 : 8, 0.4, 3);
+        frame(forward ? 8 : -8, 1, 3.5);
+    }
+  }
+
+  @override
+  bool shouldRepaint(ActionGlyphPainter old) => old.glyph != glyph || old.color != color;
 }
 
 class _Strip extends StatelessWidget {
@@ -198,3 +271,21 @@ class _Strip extends StatelessWidget {
     );
   }
 }
+
+/// The two hand-drawn marks, each in both states that differ.
+@Preview(name: 'Action feedback marks')
+Widget actionGlyphPreview() => MaterialApp(
+      theme: buildRillTheme(kDefaultAccent),
+      home: const Scaffold(
+        body: Center(
+          child: Wrap(
+            spacing: 24,
+            children: [
+              _Disc(glyph: SeekBarGlyph(0.7)),
+              _Disc(glyph: FramesGlyph(forward: true)),
+              _Disc(glyph: FramesGlyph(forward: false)),
+            ],
+          ),
+        ),
+      ),
+    );

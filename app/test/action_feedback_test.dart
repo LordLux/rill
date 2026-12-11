@@ -142,7 +142,36 @@ void main() {
     addTearDown(c.dispose);
     c.read(actionFeedbackProvider.notifier).frameStep(forward: true);
     expect(c.read(actionFeedbackProvider)!.detail, '+1 frame');
+    expect((c.read(actionFeedbackProvider)!.glyph as FramesGlyph).forward, isTrue);
     c.read(actionFeedbackProvider.notifier).frameStep(forward: false);
-    expect(c.read(actionFeedbackProvider)!.icon, Icons.navigate_before_rounded);
+    expect((c.read(actionFeedbackProvider)!.glyph as FramesGlyph).forward, isFalse);
+  });
+
+  test('a jump to a time puts the dot where it landed, or shows the clock with no duration', () {
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    final f = c.read(actionFeedbackProvider.notifier);
+    ActionFeedback now() => c.read(actionFeedbackProvider)!;
+    f.seekTo('1:10', fraction: 0.7);
+    expect((now().glyph! as SeekBarGlyph).fraction, 0.7);
+    expect(now().detail, 'Seeked to 1:10');
+    f.seekTo('9:99', fraction: 1.4);
+    expect((now().glyph! as SeekBarGlyph).fraction, 1.0);
+    f.seekTo('1:10', fraction: null);
+    expect(now().glyph, isNull);
+    expect(now().icon, Icons.update_rounded);
+  });
+
+  testWidgets('a hand-drawn mark is painted in the disc in place of an icon', (tester) async {
+    await mount(tester);
+    for (final act in [() => feedback().seekTo('0:35', fraction: 0.5), () => feedback().frameStep(forward: true)]) {
+      act();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byWidgetPredicate((w) => w is CustomPaint && w.painter is ActionGlyphPainter), findsOneWidget);
+      expect(find.byType(Icon), findsNothing);
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pump(const Duration(seconds: 1));
   });
 }

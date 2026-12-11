@@ -466,7 +466,8 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
       case PlayerAction.seekToDecile:
         final duration = ref.read(playbackProvider).hold?.duration ?? engine.duration;
         if (playable && duration > Duration.zero) {
-          feedback.seekTo(formatClock(Duration(milliseconds: (duration.inMilliseconds * (shortcut.decile ?? 0) / 10).round())));
+          final fraction = (shortcut.decile ?? 0) / 10;
+          feedback.seekTo(formatClock(Duration(milliseconds: (duration.inMilliseconds * fraction).round())), fraction: fraction);
         }
         playback.seekToFraction((shortcut.decile ?? 0) / 10);
       case PlayerAction.frameBackward:
