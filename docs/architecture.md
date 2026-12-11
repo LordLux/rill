@@ -1055,7 +1055,7 @@ click on the picture and a timestamp tapped in a comment — never from a contro
 which already shows its own state, and never for fullscreen, theatre or the miniplayer. It is
 `IgnorePointer` + `ExcludeSemantics` and Narrator is not told: the control already announces
 its change, and nothing in it hosts an overlay, which is what makes excluding it safe. Two
-Steps of one thing (volume, seeking by seconds) do not enter twice: while one is showing, the
+Volume steps do not enter twice: while one is showing, the
 next only swaps what it says and restarts the hold (2026-12-11). Two
 marks are painted by hand rather than taken from the icon font (chosen 2026-12-11): a jump to a
 time draws a short seek bar with the dot where it landed (the clock icon while the duration is

@@ -47,8 +47,8 @@ class ActionFeedback {
   final ActionGlyph? glyph;
   final String? detail;
 
-  /// Actions that are steps of one thing (volume, seeking by seconds) share a group: while one is
-  /// on screen the next only changes what it says, with no second entrance.
+  /// Actions that are steps of one thing share a group: while one is on screen the next only
+  /// changes what it says, with no second entrance. Only volume has one.
   final String? group;
 }
 
@@ -86,7 +86,6 @@ class ActionFeedbackController extends Notifier<ActionFeedback?> {
   void seekBy(int seconds) => show(
         seconds < 0 ? Icons.fast_rewind_rounded : Icons.fast_forward_rounded,
         '${seconds < 0 ? '−' : '+'}${seconds.abs()}s',
-        'seek',
       );
 
   void frameStep({required bool forward}) => showGlyph(FramesGlyph(forward: forward), forward ? '+1 frame' : '−1 frame');

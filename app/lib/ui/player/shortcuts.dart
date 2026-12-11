@@ -4,7 +4,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/services.dart';
-import 'package:flutter/material.dart' show Slider;
+import 'package:flutter/material.dart' show MenuItemButton, Slider;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -312,12 +312,39 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
+    FocusManager.instance.addEarlyKeyEventHandler(_claimArrows);
   }
 
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
+    FocusManager.instance.removeEarlyKeyEventHandler(_claimArrows);
     super.dispose();
+  }
+
+  /// Ends an arrow's trip when it is the player's. **[_onKey] returning true does not do that:**
+  /// the focus tree gets every key a [HardwareKeyboard] handler saw, and its default for an arrow
+  /// is to move focus in that direction and scroll the page to it. So a few presses of Down changed
+  /// the volume and then walked the page away, until focus landed on something that wanted the
+  /// arrows itself. Repeats too: a held arrow is not a player action, and must not scroll either.
+  KeyEventResult _claimArrows(KeyEvent event) {
+    if (event is KeyUpEvent || !_isArrow(event.logicalKey)) return KeyEventResult.ignored;
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed || keyboard.isAltPressed || keyboard.isMetaPressed) return KeyEventResult.ignored;
+    // The same gates as [_onKey]: whoever it stands aside for keeps the key.
+    if (textEntryHasFocus() || settingsDialogOpen || focusClaimsArrows()) return KeyEventResult.ignored;
+    if (ref.read(playbackProvider).item == null) return KeyEventResult.ignored;
+    // And a menu or a dialog moves between its own entries with them.
+    if (ref.read(playerMenuProvider).open || _focusInMenu()) return KeyEventResult.ignored;
+    return KeyEventResult.handled;
+  }
+
+  bool _focusInMenu() {
+    final context = FocusManager.instance.primaryFocus?.context;
+    if (context == null) return false;
+    return context.findAncestorWidgetOfExactType<ArrowNavigation>() != null ||
+        context.findAncestorWidgetOfExactType<MenuItemButton>() != null ||
+        ModalRoute.of(context) is PopupRoute;
   }
 
   bool _onKey(KeyEvent event) {

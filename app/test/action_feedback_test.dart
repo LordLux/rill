@@ -105,23 +105,27 @@ void main() {
     expect(width(Icons.volume_down_rounded), lessThan(full));
   });
 
-  testWidgets('a step during the entrance lets it carry on, and another kind of action enters afresh', (tester) async {
+  testWidgets('a volume step during the entrance lets it carry on; a repeated seek enters afresh', (tester) async {
     await mount(tester);
     double width(IconData icon) => tester.getRect(find.byIcon(icon)).width;
-    feedback().seekBy(5);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
-    final growing = width(Icons.fast_forward_rounded);
-    feedback().seekBy(5);
-    await tester.pump();
-    expect(width(Icons.fast_forward_rounded), moreOrLessEquals(growing, epsilon: 0.5), reason: 'not back to nothing');
-    await tester.pump(const Duration(milliseconds: 200));
-    final full = width(Icons.fast_forward_rounded);
-
     feedback().volume(60);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    expect(width(Icons.volume_up_rounded), lessThan(full));
+    final growing = width(Icons.volume_up_rounded);
+    feedback().volume(65);
+    await tester.pump();
+    expect(width(Icons.volume_up_rounded), moreOrLessEquals(growing, epsilon: 0.5), reason: 'not back to nothing');
+    await tester.pump(const Duration(milliseconds: 200));
+
+    feedback().seekBy(5);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final full = width(Icons.fast_forward_rounded);
+    await tester.pump(const Duration(milliseconds: 200));
+    feedback().seekBy(5);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(width(Icons.fast_forward_rounded), lessThan(full));
     await tester.pump(const Duration(seconds: 1));
   });
 

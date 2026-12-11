@@ -54,6 +54,15 @@ class ArrowKeyClaim extends InheritedWidget {
   bool updateShouldNotify(ArrowKeyClaim oldWidget) => false;
 }
 
+/// Marks a menu whose arrows move between its entries, so the player's shortcuts keep their hands
+/// off the key's trip through the focus tree (they still act on it, as they always have).
+class ArrowNavigation extends InheritedWidget {
+  const ArrowNavigation({super.key, required super.child});
+
+  @override
+  bool updateShouldNotify(ArrowNavigation oldWidget) => false;
+}
+
 /// `SelectionArea` that Tab walks past. A bare one is a Tab stop with no action and
 /// no visible state — the "ghost" stops on the watch page (title, channel, views,
 /// date, comment text) — while selecting with the mouse and Ctrl+C work as before.

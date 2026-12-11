@@ -486,6 +486,37 @@ void main() {
   // Keyboard + mouse
   // -------------------------------------------------------------------------
 
+  testWidgets('the arrows stay with the player: no focus walk down the page, however often pressed', (tester) async {
+    await pumpWatching(tester);
+    engine.setPlaying(true);
+    engine.emitPosition(const Duration(minutes: 2));
+    await tester.pump();
+    engine.volumes.clear();
+    engine.seeks.clear();
+    final focus = FocusManager.instance.primaryFocus;
+    List<double> scrolled() => tester.stateList<ScrollableState>(find.byType(Scrollable)).map((s) => s.position.pixels).toList();
+    final before = scrolled();
+
+    for (var i = 0; i < 8; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+    }
+    // A held key repeats, which changes nothing and must not move anything either.
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+
+    // MUTATION: drop `addEarlyKeyEventHandler(_claimArrows)` and focus walks down the navigation.
+    expect(FocusManager.instance.primaryFocus, same(focus));
+    expect(engine.volumes, hasLength(9), reason: 'every press reached the volume');
+    expect(engine.seeks, hasLength(1));
+    expect(scrolled(), before);
+    disposeContainer();
+  });
+
   // Task 38: right button held + scroll replaced Shift + scroll.
   //
   // In a `SilkyListView`, which is what the watch page scrolls with (a `SilkyCustomScrollView`):
