@@ -10,6 +10,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/zoom/zoom_geometry.dart';
 import '../captions_controller.dart';
+import '../queue_controller.dart';
+import 'action_feedback.dart';
+import 'controls.dart' show formatClock;
 import '../playback_controller.dart';
 import '../sleep_timer.dart' show sleepEndProvider;
 import '../focus_surface.dart';
@@ -397,20 +400,30 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
   bool _dispatch(PlayerShortcut shortcut) {
     final playback = ref.read(playbackProvider.notifier);
     final view = ref.read(playerViewProvider.notifier);
+    final engine = ref.read(playbackEngineProvider);
+    final feedback = ref.read(actionFeedbackProvider.notifier);
+    // Nothing to confirm while nothing plays: the transport methods do nothing then.
+    final playable = !ref.read(playbackProvider).isUnplayable;
 
     switch (shortcut.action) {
       case PlayerAction.playPause:
+        if (playable) feedback.playPause(playing: playingAfterToggle(ref.read(playbackProvider), engine));
         playback.togglePlayPause();
       case PlayerAction.seekBackward:
+        if (playable) feedback.seekBy(-shortcut.seconds);
         playback.seekBy(Duration(seconds: -shortcut.seconds));
       case PlayerAction.seekForward:
+        if (playable) feedback.seekBy(shortcut.seconds);
         playback.seekBy(Duration(seconds: shortcut.seconds));
       case PlayerAction.volumeUp:
         playback.nudgeVolume(volumeStep);
+        feedback.volume(engine.volume);
       case PlayerAction.volumeDown:
         playback.nudgeVolume(-volumeStep);
+        feedback.volume(engine.volume);
       case PlayerAction.mute:
         playback.toggleMute();
+        feedback.muted(engine.volume);
       case PlayerAction.fullscreen:
         view.toggleFullscreen();
       case PlayerAction.theatre:
@@ -443,14 +456,20 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
         // somebody else's key.
         return view.escape();
       case PlayerAction.seekToDecile:
+        final duration = ref.read(playbackProvider).hold?.duration ?? engine.duration;
+        if (playable && duration > Duration.zero) {
+          feedback.seekTo(formatClock(Duration(milliseconds: (duration.inMilliseconds * (shortcut.decile ?? 0) / 10).round())));
+        }
         playback.seekToFraction((shortcut.decile ?? 0) / 10);
       case PlayerAction.frameBackward:
         playback.stepFrame(-1);
       case PlayerAction.frameForward:
         playback.stepFrame(1);
       case PlayerAction.previous:
+        if (ref.read(queueProvider).hasPrevious) feedback.queueMove(next: false);
         playback.previous();
       case PlayerAction.next:
+        if (ref.read(queueProvider).hasNext) feedback.queueMove(next: true);
         playback.next();
       case PlayerAction.miniPlayer:
         toMiniPlayerIn(ProviderScope.containerOf(context, listen: false));
@@ -460,6 +479,7 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
         // empty list; returning false here also leaves `c` to the rest of the
         // app on a video that cannot have captions.
         if (!ref.read(captionsProvider).hasTracks) return false;
+        feedback.captions(on: !ref.read(captionsProvider).isOn);
         unawaited(ref.read(captionsProvider.notifier).toggle());
     }
     return true;

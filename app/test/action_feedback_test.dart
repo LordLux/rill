@@ -1,0 +1,112 @@
+/// The centre action icon and its strip (`architecture.md` §2.8, "Action feedback").
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rill/ui/player/action_feedback.dart';
+
+void main() {
+  late ProviderContainer container;
+
+  Future<void> mount(WidgetTester tester) async {
+    container = ProviderContainer();
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const Directionality(textDirection: TextDirection.ltr, child: SizedBox(width: 800, height: 450, child: ActionFeedbackOverlay())),
+      ),
+    );
+  }
+
+  ActionFeedbackController feedback() => container.read(actionFeedbackProvider.notifier);
+
+  testWidgets('shows nothing until an action happens', (tester) async {
+    await mount(tester);
+    expect(find.byType(Icon), findsNothing);
+  });
+
+  testWidgets('shows the icon and the strip, then leaves after 900 ms', (tester) async {
+    await mount(tester);
+    feedback().volume(85);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byIcon(Icons.volume_up_rounded), findsOneWidget);
+    expect(find.text('85%'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byIcon(Icons.volume_up_rounded), findsOneWidget, reason: 'still held at 600 ms');
+
+    await tester.pump(const Duration(milliseconds: 301));
+    expect(find.byType(Icon), findsNothing);
+  });
+
+  testWidgets('grows from nothing and shrinks back to nothing', (tester) async {
+    await mount(tester);
+    feedback().playPause(playing: false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    final growing = tester.getSize(find.byIcon(Icons.pause_rounded)).width;
+    await tester.pump(const Duration(milliseconds: 50));
+    final full = tester.getSize(find.byIcon(Icons.pause_rounded)).width;
+    expect(growing, lessThan(full));
+    await tester.pump(const Duration(milliseconds: 500 + 150));
+    expect(tester.getSize(find.byIcon(Icons.pause_rounded)).width, lessThan(full));
+  });
+
+  testWidgets('a second action replaces the first at once and restarts the cycle', (tester) async {
+    await mount(tester);
+    feedback().playPause(playing: false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 700));
+    feedback().captions(on: true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byIcon(Icons.pause_rounded), findsNothing);
+    expect(find.byIcon(Icons.closed_caption_rounded), findsOneWidget);
+    expect(find.text('Captions on'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byIcon(Icons.closed_caption_rounded), findsOneWidget, reason: 'restarted, so still held');
+  });
+
+  testWidgets('swallows no pointer and adds nothing to semantics', (tester) async {
+    final handle = tester.ensureSemantics();
+    var taps = 0;
+    container = ProviderContainer();
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Stack(children: [
+            GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => taps++, child: const SizedBox.expand()),
+            const ActionFeedbackOverlay(),
+          ]),
+        ),
+      ),
+    );
+    feedback().muted(0);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tapAt(const Offset(400, 300));
+    expect(taps, 1);
+    expect(find.bySemanticsLabel('Muted'), findsNothing);
+    handle.dispose();
+  });
+
+  test('the volume icon follows the level', () {
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    final f = c.read(actionFeedbackProvider.notifier);
+    f.volume(0);
+    expect(c.read(actionFeedbackProvider)!.icon, Icons.volume_off_rounded);
+    f.volume(30);
+    expect(c.read(actionFeedbackProvider)!.icon, Icons.volume_down_rounded);
+    f.volume(85);
+    expect(c.read(actionFeedbackProvider)!.icon, Icons.volume_up_rounded);
+    f.muted(0);
+    expect(c.read(actionFeedbackProvider)!.detail, 'Muted');
+  });
+}

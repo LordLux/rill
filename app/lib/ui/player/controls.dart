@@ -46,6 +46,7 @@ import '../video_info.dart';
 import '../focus_ring.dart' show KeyboardNavigation;
 import '../focus_surface.dart';
 import '../widgets/shortcut_tooltip.dart';
+import 'action_feedback.dart';
 import 'player_slates.dart' show SwitchingNote;
 import 'sleep_timer_widgets.dart';
 import 'scrubber_bar.dart';
@@ -345,6 +346,10 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
     }
 
     _playingBeforeTap = widget.engine.playing;
+    final playback_ = ref.read(playbackProvider);
+    if (!playback_.isUnplayable) {
+      ref.read(actionFeedbackProvider.notifier).playPause(playing: playingAfterToggle(playback_, widget.engine));
+    }
     // Immediately. The window opens *after* the action, not instead of it.
     unawaited(playback.togglePlayPause());
     _doubleClickWindow = Timer(doubleClickWindow, () => _doubleClickWindow = null);
@@ -496,6 +501,8 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
                     key: const ValueKey('player-busy'),
                     child: _BusySpinner(engine: widget.engine, onBusyChanged: _onBusyChanged),
                   ),
+                  // Pointer-transparent and out of semantics, so it can sit anywhere above the picture.
+                  const ActionFeedbackOverlay(),
                   // **Mounted unconditionally now that it fades.** The `if` used to
                   // be here, and an `if` cannot animate an exit: the panel was gone
                   // from the tree on the same frame it was told to close, with nothing

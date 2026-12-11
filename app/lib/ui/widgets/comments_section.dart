@@ -17,6 +17,8 @@ import '../focus_ring.dart' show KeyboardNavigation;
 import '../focus_surface.dart';
 import '../open_video.dart' show copyToClipboard;
 import '../playback_controller.dart';
+import '../player/action_feedback.dart';
+import '../player/controls.dart' show formatClock;
 import 'channel_badge.dart';
 import 'comment_composer.dart';
 import 'shortcut_tooltip.dart';
@@ -1447,7 +1449,9 @@ class _CommentText extends ConsumerWidget {
             recognizer: isTimestamp
                 ? (TapGestureRecognizer()
                     ..onTap = () {
-                      ref.read(playbackEngineProvider).seek(Duration(seconds: run.startTimeSeconds!));
+                      final target = Duration(seconds: run.startTimeSeconds!);
+                      ref.read(actionFeedbackProvider.notifier).seekTo(formatClock(target));
+                      ref.read(playbackEngineProvider).seek(target);
                     })
                 : null,
           ),
