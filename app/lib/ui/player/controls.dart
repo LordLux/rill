@@ -27,7 +27,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart'
     show GestureBinding, PointerCancelEvent, PointerDeviceKind, PointerDownEvent, PointerHoverEvent, PointerMoveEvent, PointerScrollEvent, PointerSignalEvent, PointerUpEvent, kDoubleTapTimeout, kSecondaryMouseButton;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show HardwareKeyboard, KeyDownEvent, KeyEvent;
+import 'package:flutter/services.dart' show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:silky_scroll/silky_scroll.dart' show SilkyScrollGlobalManager;
 
@@ -230,9 +230,23 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
   /// could never find them again; with it, that Tab shows them and the next one
   /// lands. Never claims the event.
   bool _onKey(KeyEvent event) {
-    if (event is KeyDownEvent && !_visible) _wake();
+    // A modifier alone is not a key press that goes anywhere (Shift held for a horizontal wheel
+    // brought the bar up); the key it modifies, or Tab, still does.
+    if (event is KeyDownEvent && !_visible && !_isModifierKey(event.logicalKey)) _wake();
     return false;
   }
+
+  static bool _isModifierKey(LogicalKeyboardKey key) => const {
+        LogicalKeyboardKey.shiftLeft,
+        LogicalKeyboardKey.shiftRight,
+        LogicalKeyboardKey.controlLeft,
+        LogicalKeyboardKey.controlRight,
+        LogicalKeyboardKey.altLeft,
+        LogicalKeyboardKey.altRight,
+        LogicalKeyboardKey.metaLeft,
+        LogicalKeyboardKey.metaRight,
+        LogicalKeyboardKey.capsLock,
+      }.contains(key);
 
   @override
   void dispose() {
@@ -401,11 +415,12 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
     if (!_secondaryHeld) return;
     SilkyScrollGlobalManager.instance.consumeEvent(event);
     GestureBinding.instance.pointerSignalResolver.register(event, (_) {
-      _wake();
+      // No `_wake()`: the action icon says what changed, and the bar stays as it was.
       // Scrolling *up* is a negative `dy` on every platform Flutter reports one
       // for, and up is louder.
       final delta = event.scrollDelta.dy > 0 ? -volumeStep : volumeStep;
       unawaited(ref.read(playbackProvider.notifier).nudgeVolume(delta));
+      ref.read(actionFeedbackProvider.notifier).volume(widget.engine.volume);
     });
   }
 
