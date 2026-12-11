@@ -2,6 +2,8 @@
 /// "Action feedback"). State here, painting in [ActionFeedbackOverlay].
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -38,12 +40,16 @@ class FramesGlyph extends ActionGlyph {
 /// no action.
 @immutable
 class ActionFeedback {
-  const ActionFeedback({required this.id, this.icon, this.glyph, this.detail}) : assert((icon == null) != (glyph == null));
+  const ActionFeedback({required this.id, this.icon, this.glyph, this.detail, this.group}) : assert((icon == null) != (glyph == null));
 
   final int id;
   final IconData? icon;
   final ActionGlyph? glyph;
   final String? detail;
+
+  /// Actions that are steps of one thing (volume, seeking by seconds) share a group: while one is
+  /// on screen the next only changes what it says, with no second entrance.
+  final String? group;
 }
 
 class ActionFeedbackController extends Notifier<ActionFeedback?> {
@@ -52,7 +58,7 @@ class ActionFeedbackController extends Notifier<ActionFeedback?> {
   @override
   ActionFeedback? build() => null;
 
-  void show(IconData icon, [String? detail]) => state = ActionFeedback(id: ++_next, icon: icon, detail: detail);
+  void show(IconData icon, [String? detail, String? group]) => state = ActionFeedback(id: ++_next, icon: icon, detail: detail, group: group);
 
   void showGlyph(ActionGlyph glyph, [String? detail]) => state = ActionFeedback(id: ++_next, glyph: glyph, detail: detail);
 
@@ -68,10 +74,11 @@ class ActionFeedbackController extends Notifier<ActionFeedback?> {
               ? Icons.volume_down_rounded
               : Icons.volume_up_rounded,
       '$percent%',
+      'volume',
     );
   }
 
-  void muted(double settingAfter) => settingAfter <= 0 ? show(Icons.volume_off_rounded, 'Muted') : volume(settingAfter);
+  void muted(double settingAfter) => settingAfter <= 0 ? show(Icons.volume_off_rounded, 'Muted', 'volume') : volume(settingAfter);
 
   void captions({required bool on}) =>
       show(on ? Icons.closed_caption_rounded : Icons.closed_caption_disabled_rounded, on ? 'Captions on' : 'Captions off');
@@ -79,6 +86,7 @@ class ActionFeedbackController extends Notifier<ActionFeedback?> {
   void seekBy(int seconds) => show(
         seconds < 0 ? Icons.fast_rewind_rounded : Icons.fast_forward_rounded,
         '${seconds < 0 ? '−' : '+'}${seconds.abs()}s',
+        'seek',
       );
 
   void frameStep({required bool forward}) => showGlyph(FramesGlyph(forward: forward), forward ? '+1 frame' : '−1 frame');
@@ -150,8 +158,12 @@ class _ActionFeedbackOverlayState extends ConsumerState<ActionFeedbackOverlay> w
     // `listenManual` fires on change only: what was showing before this mounted is not shown again.
     ref.listenManual<ActionFeedback?>(actionFeedbackProvider, (_, next) {
       if (next == null) return;
+      // The next step of what is still on screen: swap the content and restart the hold, with no
+      // second entrance. An entrance still under way carries on.
+      final again = next.group != null && next.group == _shown?.group && _amount.value > 0;
       setState(() => _shown = next);
-      _controller.forward(from: 0);
+      final entered = _fadeIn.inMicroseconds / _total.inMicroseconds;
+      _controller.forward(from: !again ? 0 : math.min(_controller.value, entered));
     });
   }
 

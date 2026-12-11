@@ -73,6 +73,58 @@ void main() {
     expect(find.byIcon(Icons.closed_caption_rounded), findsOneWidget, reason: 'restarted, so still held');
   });
 
+  testWidgets('the next step of the same thing keeps the icon at full size and restarts the hold', (tester) async {
+    await mount(tester);
+    double width(IconData icon) => tester.getRect(find.byIcon(icon)).width;
+    feedback().volume(60);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final full = width(Icons.volume_up_rounded);
+
+    // Held, then a step that also changes the icon.
+    await tester.pump(const Duration(milliseconds: 400));
+    feedback().volume(45);
+    await tester.pump();
+    expect(width(Icons.volume_down_rounded), full, reason: 'no second entrance');
+    expect(find.text('45%'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(width(Icons.volume_down_rounded), full, reason: 'the hold started again');
+
+    // Half way out: back to full size at once.
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(width(Icons.volume_down_rounded), lessThan(full));
+    feedback().volume(40);
+    await tester.pump();
+    expect(width(Icons.volume_down_rounded), full);
+
+    // Gone, so the next one enters again.
+    await tester.pump(const Duration(seconds: 1));
+    feedback().volume(35);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(width(Icons.volume_down_rounded), lessThan(full));
+  });
+
+  testWidgets('a step during the entrance lets it carry on, and another kind of action enters afresh', (tester) async {
+    await mount(tester);
+    double width(IconData icon) => tester.getRect(find.byIcon(icon)).width;
+    feedback().seekBy(5);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    final growing = width(Icons.fast_forward_rounded);
+    feedback().seekBy(5);
+    await tester.pump();
+    expect(width(Icons.fast_forward_rounded), moreOrLessEquals(growing, epsilon: 0.5), reason: 'not back to nothing');
+    await tester.pump(const Duration(milliseconds: 200));
+    final full = width(Icons.fast_forward_rounded);
+
+    feedback().volume(60);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(width(Icons.volume_up_rounded), lessThan(full));
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('swallows no pointer and adds nothing to semantics', (tester) async {
     final handle = tester.ensureSemantics();
     var taps = 0;
