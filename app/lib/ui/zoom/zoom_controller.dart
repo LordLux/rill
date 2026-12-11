@@ -196,7 +196,9 @@ class ZoomController extends Notifier<ZoomState> {
     if (!next.enabled) {
       _auto.reset();
       state = const ZoomState();
-    } else if (previous != null && (!previous.enabled || previous.autoDetect != next.autoDetect)) {
+    } else if (previous != null &&
+        (!previous.enabled || (previous.autoDetect != next.autoDetect && state.mode == previous.defaultMode))) {
+      // The new default reaches a video still on the old one; a mode picked by hand stays.
       state = state.copyWith(mode: next.defaultMode);
     }
     if (previous?.blackThreshold != next.blackThreshold) {

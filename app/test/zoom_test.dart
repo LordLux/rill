@@ -451,6 +451,22 @@ void main() {
       expect(scanned, isEmpty);
     });
 
+    test('the new default reaches a video still on the old one, a mode picked by hand stays', () async {
+      await open('aaa');
+      await settle(100);
+      expect(zoom().mode, ZoomMode.auto);
+      var settings = container.read(zoomSettingsProvider);
+      await container.read(zoomSettingsProvider.notifier).set(settings.copyWith(autoDetect: false));
+      await settle(100);
+      expect(zoom().mode, ZoomMode.original, reason: 'untouched: follows the default');
+
+      zoomer().setMode(ZoomMode.cover);
+      settings = container.read(zoomSettingsProvider);
+      await container.read(zoomSettingsProvider.notifier).set(settings.copyWith(autoDetect: true));
+      await settle(100);
+      expect(zoom().mode, ZoomMode.cover, reason: 'picked by hand: kept');
+    });
+
     test('the master switch off stops the scanning and resets the picture', () async {
       await open('aaa');
       await settle(1500);

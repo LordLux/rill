@@ -31,6 +31,12 @@ class _ZoomedVideoState extends State<ZoomedVideo> with SingleTickerProviderStat
   ZoomFrame _from = ZoomFrame.identity;
   ZoomFrame _shown = ZoomFrame.identity;
 
+  /// The box [_shown] was drawn in, and the one [_from] belongs to. A frame is a scale of a box, so
+  /// a change that arrives with a new box (fullscreen, theatre, a resize) cannot be blended with
+  /// the old frame: it snaps.
+  Size? _box;
+  Size? _fromBox;
+
   @override
   void initState() {
     super.initState();
@@ -48,6 +54,7 @@ class _ZoomedVideoState extends State<ZoomedVideo> with SingleTickerProviderStat
   /// A surface mounted while zoomed shows the zoom at once; only a change animates.
   void _changed() {
     _from = _shown;
+    _fromBox = _box;
     _animation.forward(from: 0);
     setState(() {});
   }
@@ -63,13 +70,16 @@ class _ZoomedVideoState extends State<ZoomedVideo> with SingleTickerProviderStat
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final target = zoomFrame(widget.zoom.value, constraints.biggest);
+        final box = constraints.biggest;
+        final target = zoomFrame(widget.zoom.value, box);
+        _box = box;
         // The same three widgets zoomed or not, so a change of zoom never remounts the video.
         return AnimatedBuilder(
           animation: _animation,
           child: widget.child,
           builder: (context, child) {
-            _shown = _animation.value >= 1
+            final blending = _animation.value < 1 && (_fromBox == null || _fromBox == box);
+            _shown = !blending
                 ? target
                 : ZoomFrame.lerp(_from, target, Curves.easeInOut.transform(_animation.value));
             return ClipRect(

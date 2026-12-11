@@ -73,13 +73,6 @@ class ZoomView {
   /// The video's width over its height. Null until it is known, and then nothing is zoomed.
   final double? aspect;
 
-  ZoomView copyWith({ZoomMode? mode, Crop? crop, int? steps, double? aspect}) => ZoomView(
-        mode: mode ?? this.mode,
-        crop: crop ?? this.crop,
-        steps: steps ?? this.steps,
-        aspect: aspect ?? this.aspect,
-      );
-
   @override
   bool operator ==(Object other) =>
       other is ZoomView && other.mode == mode && other.crop == crop && other.steps == steps && other.aspect == aspect;
