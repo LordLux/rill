@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/playback/engine.dart';
+import '../../data/zoom/zoom_geometry.dart';
 import '../playback_controller.dart';
 
 /// One thing to show. [id] is what tells a repeat of the same action from no action.
@@ -53,6 +54,19 @@ class ActionFeedbackController extends Notifier<ActionFeedback?> {
       );
 
   void seekTo(String clock) => show(Icons.update_rounded, 'Seeked to $clock');
+
+  /// A picture mode picked with its key. [ratioText] names a custom ratio ("16:10").
+  void zoomMode(ZoomMode mode, {String? ratioText}) {
+    if (mode == ZoomMode.original) return show(Icons.crop_free_rounded, 'Original');
+    if (mode == ZoomMode.auto) return show(Icons.auto_fix_high_rounded, 'Auto crop');
+    if (mode == ZoomMode.cover) return show(Icons.aspect_ratio_rounded, 'Fill');
+    show(Icons.aspect_ratio_rounded, ratioText ?? '${(mode.ratio! * 9).round()}:9');
+  }
+
+  /// A zoom step, with the zoom it ended on. Shown at either end of the range too: it is how the
+  /// viewer learns there is no more.
+  void zoomStep({required bool zoomIn, required int percent}) =>
+      show(zoomIn ? Icons.zoom_in_rounded : Icons.zoom_out_rounded, '$percent%');
 
   void queueMove({required bool next}) =>
       show(next ? Icons.skip_next_rounded : Icons.skip_previous_rounded, next ? 'Next video' : 'Previous video');

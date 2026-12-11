@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rill/data/zoom/zoom_geometry.dart';
 import 'package:rill/ui/player/action_feedback.dart';
 
 void main() {
@@ -108,5 +109,29 @@ void main() {
     expect(c.read(actionFeedbackProvider)!.icon, Icons.volume_up_rounded);
     f.muted(0);
     expect(c.read(actionFeedbackProvider)!.detail, 'Muted');
+  });
+
+  test('the zoom modes and steps say what they did', () {
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    final f = c.read(actionFeedbackProvider.notifier);
+    ActionFeedback? now() => c.read(actionFeedbackProvider);
+    f.zoomMode(ZoomMode.auto);
+    expect(now()!.detail, 'Auto crop');
+    f.zoomMode(ZoomMode.cover);
+    expect(now()!.detail, 'Fill');
+    f.zoomMode(ZoomMode.wide32);
+    expect(now()!.detail, '32:9');
+    f.zoomMode(ZoomMode.wide21);
+    expect(now()!.detail, '21:9');
+    f.zoomMode(const ZoomMode.ratioOf(16 / 10), ratioText: '16:10');
+    expect(now()!.detail, '16:10');
+    f.zoomMode(ZoomMode.original);
+    expect(now()!.detail, 'Original');
+    f.zoomStep(zoomIn: true, percent: 130);
+    expect(now()!.detail, '130%');
+    expect(now()!.icon, Icons.zoom_in_rounded);
+    f.zoomStep(zoomIn: false, percent: 120);
+    expect(now()!.icon, Icons.zoom_out_rounded);
   });
 }

@@ -364,11 +364,13 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
 
     final pressed = ZoomKey.of(event.logicalKey, shift: keyboard.isShiftPressed);
     final zoom = ref.read(zoomProvider.notifier);
+    final feedback = ref.read(actionFeedbackProvider.notifier);
     for (final action in ZoomAction.values) {
       if (settings.keys[action] != pressed) continue;
       switch (action) {
         case ZoomAction.original:
           zoom.setMode(ZoomMode.original);
+          feedback.zoomMode(ZoomMode.original);
         case ZoomAction.auto:
           return _pickCrop(zoom, ZoomMode.auto);
         case ZoomAction.cover:
@@ -379,21 +381,24 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
           return _pickCrop(zoom, ZoomMode.wide21);
         case ZoomAction.zoomIn:
           zoom.zoomBy(1);
+          feedback.zoomStep(zoomIn: true, percent: ref.read(zoomProvider).percent);
         case ZoomAction.zoomOut:
           zoom.zoomBy(-1);
+          feedback.zoomStep(zoomIn: false, percent: ref.read(zoomProvider).percent);
       }
       return true;
     }
     for (final ratio in settings.ratios) {
       if (ratio.key != pressed) continue;
-      return _pickCrop(zoom, ratio.mode);
+      return _pickCrop(zoom, ratio.mode, ratioText: ratio.ratioText);
     }
     return false;
   }
 
-  bool _pickCrop(ZoomController zoom, ZoomMode mode) {
+  bool _pickCrop(ZoomController zoom, ZoomMode mode, {String? ratioText}) {
     if (!zoom.canPick(mode)) return false;
     zoom.setMode(mode);
+    ref.read(actionFeedbackProvider.notifier).zoomMode(mode, ratioText: ratioText);
     return true;
   }
 
