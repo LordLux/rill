@@ -27,6 +27,7 @@ import 'package:rill/domain/feed_item.dart';
 import 'package:rill/ui/captions_controller.dart';
 import 'package:rill/ui/pages/watch.dart';
 import 'package:rill/ui/playback_controller.dart';
+import 'package:rill/ui/player/action_feedback.dart';
 import 'package:rill/ui/player/controls.dart';
 import 'package:rill/ui/player/settings_menu.dart';
 import 'package:rill/ui/player/shortcuts.dart';
@@ -584,6 +585,51 @@ void main() {
       await scroll(tester, const Offset(0, -40));
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       expect(engine.volumes, isEmpty);
+      disposeContainer();
+    });
+
+    /// Playing, and left alone until the bar has gone.
+    Future<void> hideBar(WidgetTester tester) async {
+      engine.setPlaying(true);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      expect(barOpacity(tester), 0.0, reason: 'the bar is down before the thing under test');
+    }
+
+    testWidgets('changes the volume under the action icon alone, leaving the control bar hidden', (tester) async {
+      final centre = await setUpPlayer(tester);
+      await hideBar(tester);
+      await tester.sendEventToBinding(pointer.down(centre));
+      // Not the `scroll` helper: it settles, which runs the icon's whole cycle out.
+      await tester.sendEventToBinding(pointer.scroll(const Offset(0, -40), timeStamp: Duration(milliseconds: ++stamp * 1000 + 7)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(engine.volumes, [55]);
+      final overlay = find.byType(ActionFeedbackOverlay);
+      expect(find.descendant(of: overlay, matching: find.byIcon(Icons.volume_up_rounded)), findsOneWidget);
+      expect(find.descendant(of: overlay, matching: find.text('55%')), findsOneWidget, reason: 'the volume after this notch');
+      expect(barOpacity(tester), 0.0);
+      await tester.sendEventToBinding(pointer.up());
+      await tester.pumpAndSettle();
+      expect(barOpacity(tester), 0.0, reason: 'letting go of the button does not bring it up either');
+      disposeContainer();
+    });
+
+    testWidgets('a held modifier leaves the bar hidden, and the next real key shows it', (tester) async {
+      await setUpPlayer(tester);
+      await hideBar(tester);
+      for (final modifier in [LogicalKeyboardKey.shiftLeft, LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.altLeft]) {
+        await tester.sendKeyDownEvent(modifier);
+        await tester.pump();
+        expect(barOpacity(tester), 0.0, reason: '${modifier.keyLabel} alone goes nowhere');
+        await tester.sendKeyUpEvent(modifier);
+      }
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(barOpacity(tester), 1.0);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
       disposeContainer();
     });
 

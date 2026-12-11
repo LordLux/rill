@@ -236,17 +236,20 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
     return false;
   }
 
-  static bool _isModifierKey(LogicalKeyboardKey key) => const {
-        LogicalKeyboardKey.shiftLeft,
-        LogicalKeyboardKey.shiftRight,
-        LogicalKeyboardKey.controlLeft,
-        LogicalKeyboardKey.controlRight,
-        LogicalKeyboardKey.altLeft,
-        LogicalKeyboardKey.altRight,
-        LogicalKeyboardKey.metaLeft,
-        LogicalKeyboardKey.metaRight,
-        LogicalKeyboardKey.capsLock,
-      }.contains(key);
+  /// Not `const`: `LogicalKeyboardKey` has no primitive equality, so a const set does not compile.
+  static final Set<LogicalKeyboardKey> _modifierKeys = {
+    LogicalKeyboardKey.shiftLeft,
+    LogicalKeyboardKey.shiftRight,
+    LogicalKeyboardKey.controlLeft,
+    LogicalKeyboardKey.controlRight,
+    LogicalKeyboardKey.altLeft,
+    LogicalKeyboardKey.altRight,
+    LogicalKeyboardKey.metaLeft,
+    LogicalKeyboardKey.metaRight,
+    LogicalKeyboardKey.capsLock,
+  };
+
+  static bool _isModifierKey(LogicalKeyboardKey key) => _modifierKeys.contains(key);
 
   @override
   void dispose() {
