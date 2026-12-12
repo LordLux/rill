@@ -12,7 +12,7 @@ item leaves it when the work lands.
 **Numbers are permanent.** Other files cite items by number, so a finished item
 is deleted and its number is not reused; gaps are expected.
 
-**Next number: 120.** A new item takes it, and the same edit bumps this line.
+**Next number: 124.** A new item takes it, and the same edit bumps this line.
 The highest number still in the file is not a substitute — once that item is
 finished and deleted, it would hand the same number out twice.
 
@@ -87,6 +87,59 @@ directly. Mind item 96: a restarted sidecar forgets open playback sessions.
 failed without it, the URL going to the log only.
 
 **Done when** the cause is known, and the error clears without restarting Rill.
+
+### 121. A scheduled tile goes stale: still "Scheduled for" after the stream has started
+
+**Reported 2026-12-11.** `youtu.be/2BzzL39yxYU` is a livestream that was scheduled. On the home page its
+tile kept saying "Scheduled for …" after it had gone live, because the feed was fetched before the start
+and nothing asks again.
+
+**Where the data is:** `VideoItem.premiereAtMs` (null unless the item is a scheduled start or a premiere;
+one shared rule in `sidecar/src/parser/premiere.ts`), read by `tilePremiereLabel` and the tile in
+`app/lib/ui/widgets/media_tile.dart`. The watch page's slate has the same staleness through
+`VideoDetail.premiereAtMs` (`app/lib/ui/player/player_slates.dart`, `premiereText`).
+
+**Idea, not a decision:** when a loaded item has `premiereAtMs`, set one timer for that moment (not a
+poll) and, when it fires, re-read that one video (or the feed) so the tile becomes a live tile. Questions to
+settle first: whether the refetch is the feed or only `video.info` for the ids with a timer; what the tile
+shows between the start time and the answer; one timer per visible tile or one per feed controller (a
+tile scrolled out must not leak one); a start that slips past its time (YouTube keeps "Scheduled" for
+streams whose host is late, so the refetch can legitimately answer "still upcoming" and needs a backoff).
+Mind that the timer and the state it changes live on the feed's controller, not on a covered page
+(CLAUDE.md, "A covered page is frozen").
+
+**Done when** a tile with a start time in the past is a live tile without the user reloading, with a test
+using a fake clock.
+
+---
+
+### 122. Live streams do not play: "TimeoutException after 0:00:20: Future not completed"
+
+**Reported 2026-12-11, with a screenshot.** Opening a live stream (THE GAME AWARDS 2026, "Started
+streaming 4 minutes ago") ends in *"This video would not open"* with *"TimeoutException after
+0:00:20.000000: Future not completed"* and the clock at 0:00 / 0:00. The user remembers live streams
+playing, if barely, and now none do. Not measured: whether every live stream fails or this one, and
+which release it stopped in.
+
+**Where to start:**
+- The resolve path for a live stream is `sidecar/src/playback/resolve.ts`, the branch gated on
+  `response.isLive` that returns one variant holding the HLS (or DASH) manifest URL, `transport: 'hls'`.
+  It has no audio URL and no ladder to decline down.
+- The 20 s is `MediaKitEngine.open` in `app/lib/data/playback/engine.dart`: the wait for a duration races
+  mpv's error stream against a 20 s timeout. A live HLS stream may never report a positive
+  `duration` (the code seeks to it afterwards when it does, `if (isLive && duration > 0)`), so this
+  guard could be waiting for something a live manifest does not send. That is a hypothesis, not a finding.
+- Check `architecture.md` F11 (the tier 1 client and its PO token requirement) and F20 against live
+  responses: the tier-1 `VISIONOS` response for a live video may no longer carry a usable manifest, or the
+  manifest may now want a PO token the same way the video URLs did.
+- Compare with item 119 ("would not open" until the sidecar is restarted) before assuming it is the
+  same fault: that one is an mpv error, this one a timeout.
+
+**Done when** the cause is known, a live stream opens and plays in the running app, and the fix is
+measured, not reasoned (CLAUDE.md invariant 8's reasoning applies: a manifest option accepted by mpv is
+not evidence it is used).
+
+---
 
 ### 112. `VideoDetail.isMembersOnly` reads the whole `/next` body and only `metadataBadgeRenderer`
 
