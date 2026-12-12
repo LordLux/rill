@@ -39,6 +39,7 @@ WatchLayoutGeometry computeWatchGeometry({
   required double viewportHeight,
   required double aspectRatio,
   required bool theatre,
+  bool theatreFullWidth = false,
 }) {
   double railWidth = 0;
   double mainContainerWidth = availableWidth;
@@ -83,6 +84,9 @@ WatchLayoutGeometry computeWatchGeometry({
     theatreHeight = maxPlayerHeight;
     theatreWidth = theatreHeight * aspectRatio;
   }
+  // The theatre player as wide as the page, the video fitted in it: a zoom has the
+  // sides to grow into (§2.21).
+  if (theatreFullWidth) theatreWidth = availableWidth;
 
   return WatchLayoutGeometry(
     availableWidth: availableWidth,

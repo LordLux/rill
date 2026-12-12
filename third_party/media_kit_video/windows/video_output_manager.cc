@@ -8,9 +8,33 @@
 
 #include "video_output_manager.h"
 
+#include <atomic>
+
+namespace {
+// rill patch (Task 41).
+std::atomic<VideoOutputManager*> rill_instance = nullptr;
+}  // namespace
+
 VideoOutputManager::VideoOutputManager(
     flutter::PluginRegistrarWindows* registrar)
-    : registrar_(registrar) {}
+    : registrar_(registrar) {
+  rill_instance = this;
+}
+
+bool VideoOutputManager::Sample(int64_t handle, uint8_t* out, size_t capacity,
+                                int32_t max_height, int32_t* out_width,
+                                int32_t* out_height) {
+  std::unique_lock<std::mutex> lock(mutex_, std::try_to_lock);
+  if (!lock.owns_lock()) {
+    return false;
+  }
+  const auto found = video_outputs_.find(handle);
+  return found != video_outputs_.end() &&
+         found->second->Sample(out, capacity, max_height, out_width,
+                               out_height);
+}
+
+VideoOutputManager* VideoOutputManager::instance() { return rill_instance; }
 
 void VideoOutputManager::Create(
     int64_t handle,
@@ -48,6 +72,7 @@ void VideoOutputManager::Dispose(int64_t handle) {
 }
 
 VideoOutputManager::~VideoOutputManager() {
+  rill_instance = nullptr;
   std::lock_guard<std::mutex> lock(mutex_);
   // |VideoOutput| destructor will do the relevant cleanup.
   video_outputs_.clear();

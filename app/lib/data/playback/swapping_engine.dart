@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import '../../domain/playback_source.dart';
+import '../zoom/zoom_geometry.dart';
+import '../zoom/zoomed_video.dart';
 import 'engine.dart';
 import 'volume_curve.dart';
 
@@ -277,7 +279,14 @@ class SwappingEngine implements PlaybackEngine {
   final LayerLink videoLayerLink = LayerLink();
 
   @override
-  Widget videoWidget({BoxFit fit = BoxFit.contain}) => _SwapSurface(engine: this, fit: fit);
+  Widget videoWidget({BoxFit fit = BoxFit.contain}) => ZoomedVideo(zoom: zoom, child: _SwapSurface(engine: this, fit: fit));
+
+  /// One zoom over both players' surfaces, so a swap keeps it. The players' own stay unzoomed.
+  @override
+  final ValueNotifier<ZoomView> zoom = ValueNotifier(ZoomView.none);
+
+  @override
+  int? get frameHandle => _active.frameHandle;
 
   @override
   Widget videoSurface({BoxFit fit = BoxFit.contain}) =>

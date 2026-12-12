@@ -12,7 +12,7 @@ item leaves it when the work lands.
 **Numbers are permanent.** Other files cite items by number, so a finished item
 is deleted and its number is not reused; gaps are expected.
 
-**Next number: 120.** A new item takes it, and the same edit bumps this line.
+**Next number: 124.** A new item takes it, and the same edit bumps this line.
 The highest number still in the file is not a substitute — once that item is
 finished and deleted, it would hand the same number out twice.
 
@@ -1745,6 +1745,40 @@ campaign reads both as `null`. The watch page also has to draw them, with a prev
 reachable from here.
 
 ---
+
+### 120. Crops on the normal watch page
+
+Crops (Auto, Cover, the ratios) are drawn in fullscreen and theatre only (`zoomCropsProvider`,
+`ui/zoom/zoom_controller.dart`); on the normal watch page they are listed greyed. Put off by the owner on
+2026-12-10, to pick up only on request.
+
+- **Why it is not a flag:** the normal player has the video's own shape, so a crop gains nothing unless the player
+  changes shape with it (a letterboxed 21:9 video in a 16:9 frame needs a 21:9 player). Only a video with bars on all
+  four sides would gain inside the present one.
+- **What there is to build on:** the watch page already animates the player to a new aspect ratio
+  (`ui/pages/watch.dart`, the `TweenAnimationBuilder` around `computeWatchGeometry`).
+- **What needs care:** where captions land over the cropped picture, and the title, buttons and queue moving each time
+  *Auto* changes its crop.
+- Not the miniplayer: crops stay off there.
+
+**Done when:** a crop picked on the normal watch page fills a player of that shape, with captions placed right and no
+jumping while *Auto* decides.
+
+### 123. Controls inset to the picture in theatre
+
+While zoom is on the theatre player is as wide as the page (`theatreFullWidth`, `computeWatchGeometry`;
+`architecture.md` §2.21), so the control bar and scrubber span the whole page and not the picture. Wanted: a setting,
+on by default, that insets only the controls to the video's own rectangle in theatre, the player staying full width.
+
+- **Theatre only.** Fullscreen is already screen-shaped, and the normal page and miniplayer have the video's shape.
+- **The rectangle is the uncropped picture** (`videoRectIn`, `ui/player/caption_geometry.dart`, the one captions use),
+  not the cropped one: following a live *Auto* crop would resize the scrubber each time the crop changes. A zoom step or
+  a crop therefore leaves the controls at the video's width.
+- **Not shrinking the box:** that is the old layout and leaves a crop nothing to grow into.
+- A settings-page switch in the Zoom section (the app-wide-setting rule in CLAUDE.md).
+
+**Done when:** in theatre with the switch on, the control bar and scrubber are as wide as the picture on any video
+shape, with the player full width and crops unchanged; with it off they span the player.
 
 ## Triggered — read when one of these fires
 

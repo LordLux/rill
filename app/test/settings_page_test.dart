@@ -569,10 +569,11 @@ void main() {
       await tester.pump();
       expect(focusedName(), 'General');
 
-      final walk = await tabWalk(tester, 13);
+      final walk = await tabWalk(tester, 14);
       expect(walk, [
         'Feeds',
         'Captions',
+        'Zoom',
         'About',
         settingsCloseKey.value,
         restoreSessionSwitchKey.value,

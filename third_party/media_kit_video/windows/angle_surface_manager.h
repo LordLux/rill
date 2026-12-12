@@ -53,12 +53,24 @@ class ANGLESurfaceManager {
 
   void MakeCurrent(bool value);
 
+  // rill patch (Task 41): a small copy of the frame last drawn, for finding
+  // black bars. The GPU halves the picture until it is at most |max_height|
+  // tall and only that is read back, as tightly packed BGRA. False when there
+  // is no frame or |capacity| bytes would not hold it. Call it from the thread
+  // that calls |Draw|.
+  bool Sample(uint8_t* out, size_t capacity, int32_t max_height,
+              int32_t* out_width, int32_t* out_height);
+
  private:
   void SwapBuffers();
 
   void Create();
 
   void CleanUp(bool release_context);
+
+  // rill patch (Task 41).
+  bool CreateSampleTextures(uint32_t level);
+  void ReleaseSampleTextures();
 
   bool CreateD3DTexture();
 
@@ -78,6 +90,11 @@ class ANGLESurfaceManager {
   ID3D11DeviceContext* d3d_11_device_context_ = nullptr;
   Microsoft::WRL::ComPtr<ID3D11Texture2D> internal_d3d_11_texture_2D_;
   Microsoft::WRL::ComPtr<ID3D11Texture2D> d3d_11_texture_2D_;
+  // rill patch (Task 41): |Sample|'s textures, made on first use.
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> sample_mips_;
+  Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> sample_view_;
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> sample_staging_;
+  uint32_t sample_level_ = 0;
   // ANGLE
   EGLSurface surface_ = EGL_NO_SURFACE;
   EGLDisplay display_ = EGL_NO_DISPLAY;

@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+import '../zoom/zoom_geometry.dart';
+import '../zoom/zoomed_video.dart';
 import '../../domain/playback_source.dart';
 import '../../ui/debug_constants.dart';
 
@@ -109,6 +111,13 @@ abstract class PlaybackEngine {
 
   /// The layer link tied to the video surface, for syncing overlays.
   LayerLink get videoLayerLink;
+
+  /// How [videoWidget] is zoomed (Task 41). Written by the zoom controller; the surface follows it.
+  ValueNotifier<ZoomView> get zoom;
+
+  /// What names the video output of the player on screen to the frame grab (`frame_grab.dart`):
+  /// mpv's handle, or null while there is none. Cached, not a property read (invariant 9).
+  int? get frameHandle;
 
   /// The ASS document currently attached, or null.
   ///
@@ -351,6 +360,7 @@ class MediaKitEngine implements SwapSlot {
           : PlayerConfiguration(libass: kLibassEnabled, logLevel: logLevel),
     );
     _video = VideoController(_player);
+    unawaited(_player.handle.then((handle) => _handle = handle));
 
     // The one option architecture §2.4 says to set unconditionally. The build
     // media_kit ships (mpv v0.36.0-403 / FFmpeg n6.0) accepts it, echoes it back
@@ -377,6 +387,13 @@ class MediaKitEngine implements SwapSlot {
 
   late final Player _player;
   late final VideoController _video;
+  int? _handle;
+
+  @override
+  int? get frameHandle => _handle;
+
+  @override
+  final ValueNotifier<ZoomView> zoom = ValueNotifier(ZoomView.none);
 
   /// Receives one line per call below. Set by `mpv_log.dart`; null otherwise.
   void Function(String line)? trace;
@@ -431,12 +448,15 @@ class MediaKitEngine implements SwapSlot {
   /// captions, and the one that was winning.
   @override
   Widget videoWidget({BoxFit fit = BoxFit.contain}) {
-    return Video(
-      controller: _video,
-      fit: fit,
-      controls: NoVideoControls,
-      subtitleViewConfiguration: kNoFlutterSubtitles,
-      fill: const Color(0x00000000), // Colors.transparent
+    return ZoomedVideo(
+      zoom: zoom,
+      child: Video(
+        controller: _video,
+        fit: fit,
+        controls: NoVideoControls,
+        subtitleViewConfiguration: kNoFlutterSubtitles,
+        fill: const Color(0x00000000), // Colors.transparent
+      ),
     );
   }
 

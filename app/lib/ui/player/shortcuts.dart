@@ -8,6 +8,7 @@ import 'package:flutter/material.dart' show Slider;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/zoom/zoom_geometry.dart';
 import '../captions_controller.dart';
 import '../playback_controller.dart';
 import '../sleep_timer.dart' show sleepEndProvider;
@@ -16,6 +17,8 @@ import '../player_shell.dart';
 import 'settings_menu.dart';
 import 'view_mode.dart';
 import '../settings/settings_page.dart' show settingsDialogOpen;
+import '../zoom/zoom_controller.dart';
+import '../zoom/zoom_settings.dart';
 
 enum PlayerAction {
   playPause,
@@ -168,9 +171,12 @@ PlayerShortcut? resolvePlayerShortcut(KeyEvent event) {
     return null;
   }
 
-  final key = event.logicalKey;
-  final shift = keyboard.isShiftPressed;
+  return playerShortcutFor(event.logicalKey, shift: keyboard.isShiftPressed);
+}
 
+/// The player's key table: what [key] does, with or without Shift. The zoom's key bindings are
+/// checked against this too, so none can take a key the player uses.
+PlayerShortcut? playerShortcutFor(LogicalKeyboardKey key, {required bool shift}) {
   // `Shift + P` / `Shift + N` — the queue, from the keyboard.
   //
   // They exist because the buttons do not always: previous and next are drawn
@@ -327,7 +333,7 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
     if (event.logicalKey == LogicalKeyboardKey.escape && ref.read(sleepEndProvider) != null) return false;
 
     final shortcut = resolvePlayerShortcut(event);
-    if (shortcut == null) return false;
+    if (shortcut == null) return _zoomKey(event);
     // Space is the one key a focused control also wants (see above).
     if (event.logicalKey == LogicalKeyboardKey.space && keyboardFocusHandlesActivate()) return false;
     // So are the arrows, for a focused slider or reorder handle.
@@ -341,6 +347,51 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
     if (event.logicalKey == LogicalKeyboardKey.space) _releaseClickFocusForSpace();
 
     return _dispatch(shortcut);
+  }
+
+  /// A zoom key (Task 41), under the player's own rules: down only, no Ctrl, Alt or Win, nothing
+  /// while typing (checked above), and nothing with no video. A crop key where no crop is drawn is
+  /// not taken.
+  bool _zoomKey(KeyEvent event) {
+    if (event is! KeyDownEvent) return false;
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed || keyboard.isAltPressed || keyboard.isMetaPressed) return false;
+    final settings = ref.read(zoomSettingsProvider);
+    if (!settings.enabled || !settings.keysEnabled || ref.read(playbackProvider).item == null) return false;
+
+    final pressed = ZoomKey.of(event.logicalKey, shift: keyboard.isShiftPressed);
+    final zoom = ref.read(zoomProvider.notifier);
+    for (final action in ZoomAction.values) {
+      if (settings.keys[action] != pressed) continue;
+      switch (action) {
+        case ZoomAction.original:
+          zoom.setMode(ZoomMode.original);
+        case ZoomAction.auto:
+          return _pickCrop(zoom, ZoomMode.auto);
+        case ZoomAction.cover:
+          return _pickCrop(zoom, ZoomMode.cover);
+        case ZoomAction.wide32:
+          return _pickCrop(zoom, ZoomMode.wide32);
+        case ZoomAction.wide21:
+          return _pickCrop(zoom, ZoomMode.wide21);
+        case ZoomAction.zoomIn:
+          zoom.zoomBy(1);
+        case ZoomAction.zoomOut:
+          zoom.zoomBy(-1);
+      }
+      return true;
+    }
+    for (final ratio in settings.ratios) {
+      if (ratio.key != pressed) continue;
+      return _pickCrop(zoom, ratio.mode);
+    }
+    return false;
+  }
+
+  bool _pickCrop(ZoomController zoom, ZoomMode mode) {
+    if (!zoom.canPick(mode)) return false;
+    zoom.setMode(mode);
+    return true;
   }
 
   bool _dispatch(PlayerShortcut shortcut) {

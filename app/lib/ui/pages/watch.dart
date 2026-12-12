@@ -46,6 +46,7 @@ import '../widgets/shortcut_tooltip.dart';
 import '../widgets/subscribe_button.dart';
 import 'watch_layout.dart';
 import '../../theme/screen_values.dart';
+import '../zoom/zoom_settings.dart';
 
 /// Where the two sizing rules meet — architecture §2.8
 const double _referenceAspect = ScreenValues.normalAspectRatio;
@@ -185,6 +186,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
           final theatre = ref.watch(playerViewProvider.select((view) => view.theatre));
           final detail = info.value;
           final isAudioOnly = ref.watch(audioModeProvider);
+          final zoomOn = ref.watch(zoomSettingsProvider.select((zoom) => zoom.enabled));
           final aspectValue = ref.watch(_aspectRatioProvider).value;
           final actualAspectRatio = isAudioOnly
               ? ScreenValues.normalAspectRatio
@@ -205,6 +207,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                 viewportHeight: viewportHeight,
                 aspectRatio: aspectRatio,
                 theatre: theatre,
+                theatreFullWidth: zoomOn && !isAudioOnly,
               );
 
               final embeddedQueue = queueHasItems

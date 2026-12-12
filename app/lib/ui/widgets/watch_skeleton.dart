@@ -9,6 +9,7 @@ import '../pages/watch_layout.dart';
 import '../playback_controller.dart';
 import '../player/view_mode.dart';
 import '../queue_controller.dart';
+import '../zoom/zoom_settings.dart';
 import 'adaptive_meta_row.dart';
 
 /// The watch page before there is a video to show.
@@ -66,6 +67,7 @@ class _WatchSkeletonState extends ConsumerState<WatchSkeleton>
 
   @override
   Widget build(BuildContext context) {
+    final zoomOn = ref.watch(zoomSettingsProvider.select((zoom) => zoom.enabled));
     final theatre = ref.watch(
       playerViewProvider.select((view) => view.theatre),
     );
@@ -90,6 +92,7 @@ class _WatchSkeletonState extends ConsumerState<WatchSkeleton>
                 viewportHeight: MediaQuery.of(context).size.height,
                 aspectRatio: ScreenValues.normalAspectRatio,
                 theatre: theatre,
+                theatreFullWidth: zoomOn,
               );
 
               return WatchLayout(

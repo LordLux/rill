@@ -47,6 +47,8 @@ import 'ui/scroll_step.dart';
 import 'ui/session_restore.dart';
 import 'ui/swap_spike.dart';
 import 'ui/video_add_probe.dart';
+import 'ui/zoom/zoom_settings.dart';
+import 'ui/zoom_probe.dart';
 import 'ui/update_controller.dart';
 import 'ui/ytdlp_controller.dart';
 
@@ -86,6 +88,13 @@ Future<void> main() async {
   final probePlan = Platform.environment['RILL_AUDIO_PROBE']?.trim();
   if (probePlan != null && probePlan.isNotEmpty) {
     _runAudioProbe(probePlan);
+    return;
+  }
+
+  // `RILL_ZOOM_PROBE=survey|perf|all` measures Task 41's frame grabbing and bar detection and exits.
+  final zoomProbe = Platform.environment['RILL_ZOOM_PROBE']?.trim();
+  if (zoomProbe != null && zoomProbe.isNotEmpty) {
+    runZoomProbe(zoomProbe, runApp, hardExit);
     return;
   }
 
@@ -135,6 +144,7 @@ Future<void> main() async {
   final shelfVisibility = await readShelfVisibility();
   final promotedVisible = await readPromotedVisible();
   final membersOnlyVisible = await readMembersOnlyVisible();
+  final zoomSettings = await readZoomSettings();
 
   // Decided before the sidecar can possibly spawn — `RpcClient` reads
   // `extraEnvironment` at its very first `_spawn`, which the first RPC call
@@ -155,6 +165,7 @@ Future<void> main() async {
       promotedVisibleProvider.overrideWith(() => PromotedVisible(initial: promotedVisible)),
       membersOnlyVisibleProvider.overrideWith(() => MembersOnlyVisible(initial: membersOnlyVisible)),
       restoreSessionProvider.overrideWith(() => RestoreSessionController(initial: restoreSession)),
+      zoomSettingsProvider.overrideWith(() => ZoomSettingsController(initial: zoomSettings)),
       scrollStepProvider.overrideWith(() => ScrollStepController(initial: scrollStep)),
       drawerStateProvider.overrideWith(() => DrawerStateController(initial: drawerOpen)),
     ],
