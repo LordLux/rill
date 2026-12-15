@@ -288,8 +288,7 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
   /// when the miniplayer is not on screen.
   bool _toggleMiniPlayerFocus() {
     final shown = ref.read(playbackProvider).item != null &&
-        ref.read(currentRouteProvider) != watchRouteName &&
-        !ref.read(playerViewProvider).fullscreen;
+        _inMiniPlayer();
     if (!shown) return false;
 
     final scope = ref.read(miniPlayerScopeProvider);
@@ -334,10 +333,17 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
     // The same gates as [_onKey]: whoever it stands aside for keeps the key.
     if (textEntryHasFocus() || settingsDialogOpen || focusClaimsArrows()) return KeyEventResult.ignored;
     if (ref.read(playbackProvider).item == null) return KeyEventResult.ignored;
+    if (_isVertical(event.logicalKey) && _inMiniPlayer()) return KeyEventResult.ignored;
     // And a menu or a dialog moves between its own entries with them.
     if (ref.read(playerMenuProvider).open || _focusInMenu()) return KeyEventResult.ignored;
     return KeyEventResult.handled;
   }
+
+  /// The player is the miniplayer: playing, but the watch page is not the page and it is not
+  /// fullscreen. Up and Down there are the page's, to move around it, and change no volume.
+  bool _inMiniPlayer() => ref.read(currentRouteProvider) != watchRouteName && !ref.read(playerViewProvider).fullscreen;
+
+  bool _isVertical(LogicalKeyboardKey key) => key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown;
 
   bool _focusInMenu() {
     final context = FocusManager.instance.primaryFocus?.context;
@@ -372,6 +378,9 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
     // Nothing to control. Returning false leaves the key to the rest of the app
     // rather than swallowing every space bar on a page with no video on it.
     if (ref.read(playbackProvider).item == null) return false;
+
+    // The miniplayer's Up and Down are the page's, not the volume's.
+    if (_isVertical(event.logicalKey) && _inMiniPlayer()) return false;
 
     // Space is about to pause, and no control the keyboard walked onto has it: see above.
     if (event.logicalKey == LogicalKeyboardKey.space) _releaseClickFocusForSpace();

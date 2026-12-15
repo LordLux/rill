@@ -1054,8 +1054,7 @@ the hover previews mount none. It fires from the keyboard dispatch (`PlayerShort
 click on the picture and a timestamp tapped in a comment — never from a control-bar button,
 which already shows its own state, and never for fullscreen, theatre or the miniplayer. It is
 `IgnorePointer` + `ExcludeSemantics` and Narrator is not told: the control already announces
-its change, and nothing in it hosts an overlay, which is what makes excluding it safe. Two
-Volume steps do not enter twice: while one is showing, the
+its change, and nothing in it hosts an overlay, which is what makes excluding it safe. Volume steps do not enter twice: while one is showing, the
 next only swaps what it says and restarts the hold (2026-12-11). Two
 marks are painted by hand rather than taken from the icon font (chosen 2026-12-11): a jump to a
 time draws a short seek bar with the dot where it landed (the clock icon while the duration is
@@ -1063,6 +1062,11 @@ unknown), and a frame step draws two overlapping frames, the one stepped to soli
 press that does nothing (no queue to move in, no captions, an unplayable video) shows
 nothing; so does a zoom step at either end of its range. Not done: description timestamps (the
 description has no tappable ones yet).
+
+**The arrows stay with the player** (2026-12-11): the focus tree gets every key a `HardwareKeyboard`
+handler saw, so an arrow that changed the volume also moved focus down the page and scrolled it;
+`PlayerShortcuts` therefore also claims them in an early key handler. Text fields, sliders, menus and
+dialogs keep their arrows, and in the miniplayer Up and Down are the page's and change no volume.
 
 **Nothing above the `Navigator` has an `Overlay`.** The mini-player and the
 fullscreen layer are drawn there, so a `tooltip:` on any of their buttons throws

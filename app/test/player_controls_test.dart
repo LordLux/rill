@@ -517,6 +517,34 @@ void main() {
     disposeContainer();
   });
 
+  testWidgets("in the miniplayer Up and Down are the page's: not the volume's, and not claimed", (tester) async {
+    await pumpWatching(tester);
+    engine.setPlaying(true);
+    await tester.pump();
+    engine.volumes.clear();
+
+    // The watch page: the player's, so the volume moves and focus stays where it was.
+    final onWatchPage = FocusManager.instance.primaryFocus;
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(engine.volumes, hasLength(2));
+    expect(FocusManager.instance.primaryFocus, same(onWatchPage), reason: 'claimed on the watch page');
+
+    // Back to the page it was opened from: the miniplayer.
+    rootNavigatorKey.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(container.read(currentRouteProvider), isNot(watchRouteName));
+    engine.volumes.clear();
+    final onPage = FocusManager.instance.primaryFocus;
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(engine.volumes, isEmpty, reason: 'no volume change from the miniplayer');
+    // MUTATION: drop `_inMiniPlayer()` from `_claimArrows` and focus stays put.
+    expect(FocusManager.instance.primaryFocus, isNot(same(onPage)), reason: 'left to the page, which moved focus');
+    disposeContainer();
+  });
+
   // Task 38: right button held + scroll replaced Shift + scroll.
   //
   // In a `SilkyListView`, which is what the watch page scrolls with (a `SilkyCustomScrollView`):
