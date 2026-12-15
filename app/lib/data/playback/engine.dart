@@ -9,6 +9,7 @@ import '../zoom/zoom_geometry.dart';
 import '../zoom/zoomed_video.dart';
 import '../../domain/playback_source.dart';
 import '../../ui/debug_constants.dart';
+import '../redact.dart';
 
 /// The player, as everything above it is allowed to see it.
 ///
@@ -280,6 +281,13 @@ enum VideoSwitch {
   /// [PlaybackEngine.canSwitchVideo] said no; nothing was touched.
   unsupported,
 }
+
+/// The opening words of the `StateError` raised when mpv refuses the stream.
+///
+/// The message that follows quotes the signed URL being opened, whose `ip=` is the viewer's own
+/// address — so every log of it goes through [redactStreamIp] first, and the controller keys the
+/// todo 119 restart experiment on this string (`playback_controller.dart`).
+const String mpvOpenFailed = 'mpv could not open the stream';
 
 /// An [PlaybackEngine.open] that a newer open or a stop overtook before it finished.
 ///
@@ -748,7 +756,7 @@ class MediaKitEngine implements SwapSlot {
         await Future.any([
           _player.stream.duration.firstWhere((d) => d > Duration.zero),
           _player.stream.error.first.then((error) {
-            throw StateError('mpv could not open the stream: $error');
+            throw StateError('$mpvOpenFailed: $error');
           }),
           superseded.future.then((_) => throw const OpenSuperseded()),
         ]).timeout(const Duration(seconds: 20));
@@ -764,7 +772,9 @@ class MediaKitEngine implements SwapSlot {
         // The audio URL itself was refused. Only that is worth another try; a refused video
         // URL (the old layout) is the failure it always was.
         if (!audioMain) rethrow;
-        stderr.writeln('rill: the audio would not open ($e), opening without the audio');
+        // The refusal quotes the signed audio URL, `ip=` included — struck on the way to the
+        // log, like every other place that can quote one.
+        stderr.writeln('rill: the audio would not open (${redactStreamIp('$e')}), opening without the audio');
         audioMain = false;
       }
     }

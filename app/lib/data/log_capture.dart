@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'redact.dart';
+
 /// The release log's path, or `null` when this process is not being logged.
 ///
 /// Set by the release runner's launcher for the app process it starts
@@ -35,12 +37,15 @@ void installErrorLogging() {
 
   final previous = FlutterError.onError;
   FlutterError.onError = (details) {
-    stderr.writeln('rill: flutter error: ${details.exceptionAsString()}\n${details.stack}');
+    // An uncaught engine error can quote a signed URL, `ip=` included — struck on the
+    // way out, like every other log that can carry one (todo 119). Stacks name places,
+    // not arguments, so they pass through as they are.
+    stderr.writeln('rill: flutter error: ${redactStreamIp(details.exceptionAsString())}\n${details.stack}');
     previous?.call(details);
   };
 
   PlatformDispatcher.instance.onError = (error, stack) {
-    stderr.writeln('rill: uncaught error: $error\n$stack');
+    stderr.writeln('rill: uncaught error: ${redactStreamIp('$error')}\n$stack');
     // Handled: it is logged, and an uncaught error does not end a Flutter app.
     return true;
   };

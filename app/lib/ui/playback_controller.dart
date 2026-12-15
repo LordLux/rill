@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:meta/meta.dart';
 
 import '../data/playback/engine.dart';
+import '../data/redact.dart';
 import '../data/rpc/client.dart';
 import '../domain/feed_item.dart';
 import '../domain/playback_source.dart';
@@ -358,6 +359,11 @@ class PlaybackController extends Notifier<PlaybackState> {
   /// audio track switch: the two are serialised instead (see [chooseAudioTrack]).
   int _opens = 0;
 
+  /// Videos the todo 119 restart experiment has already run for. A set, not a counter: each
+  /// video gets exactly one experiment per session, and a second failure of the same video is
+  /// a plain failure, never a loop.
+  final _openRetries = <String>{};
+
   /// The audio track the viewer chose, and for which video (Task 39). Sent on every
   /// `playback.open` for that video and dropped by an open of another, like [_resumeAt].
   ({String videoId, String trackId})? _audioChoice;
@@ -698,10 +704,82 @@ class PlaybackController extends Notifier<PlaybackState> {
       await _failOpen(e.message, e.retry, code: e.code);
     } catch (e) {
       if (generation != _generation || _disposed) return;
-      // Not an envelope — a bug on this side. `user` is the honest reading:
-      // nothing will fix itself, but letting the user try again costs nothing.
-      await _failOpen(e.toString(), RpcRetryMode.user);
+      // Not an envelope — a bug on this side, or the engine refusing the stream.
+      //
+      // The detail goes to the log, not the screen (todo 119): an engine failure quotes
+      // what it was opening, and what it was opening is a signed URL whose `ip=` is the
+      // viewer's own address. The log strikes that address (`redactStreamIp`) and keeps
+      // the rest, which is the diagnostic; the slate gets plain words instead.
+      final detail = e.toString();
+      stderr.writeln('rill: open failed: ${redactStreamIp(detail)}');
+
+      // The experiment item 119 proposes, once per video: killing the sidecar alone was
+      // measured to fix this failure (2026-11-24), so restart it — a fresh resolve
+      // session, a fresh visitor id, no cached answer — and open the video once more.
+      // A full [open], because the restarted sidecar has no playback sessions (item 96).
+      // Never a loop: the set admits each video once per session, and the verdict the
+      // log gets afterwards says which half was stuck.
+      if (detail.contains(mpvOpenFailed) && _openRetries.add(item.id)) {
+        await _retryAfterRestart(item, generation, wantPlaying, keepClock);
+        return;
+      }
+      // `user` is the honest reading: nothing will fix itself, but letting the user try
+      // again costs nothing.
+      await _failOpen(_plainOpenFailure(e), RpcRetryMode.user);
     }
+  }
+
+  /// The todo 119 experiment: restart the sidecar, open the video once more, and say in the
+  /// log which half was stuck.
+  ///
+  /// `retry ok` means the sidecar was the stuck half — its resolve session, its visitor id,
+  /// or a cached answer — and the next step is finding *what* in it. `retry failed` means
+  /// it was not the sidecar, and the player is where to look. The re-open is a full [open]
+  /// because a restarted sidecar is a new process with no playback sessions (item 96).
+  /// Generation checks let a viewer who moved on during the restart cancel without a
+  /// verdict: a superseded open owns the state, and there is nothing to say about it.
+  Future<void> _retryAfterRestart(VideoItem item, int generation, bool wantPlaying, bool keepClock) async {
+    try {
+      await RpcClient.instance.restart();
+    } on Object catch (e) {
+      stderr.writeln('rill: open failed; sidecar restart threw: ${redactStreamIp('$e')}');
+      if (_disposed || generation != _generation) return;
+      await _failOpen('The stream would not open.', RpcRetryMode.user);
+      return;
+    }
+    if (_disposed || generation != _generation) return; // the viewer moved on during the restart
+
+    // The re-open below bumps `_generation` exactly once when it starts. Anything above
+    // `before + 1` by the time it returns is a newer open that superseded this one.
+    final before = _generation;
+    try {
+      await open(item, wantPlaying: wantPlaying, keepClock: keepClock);
+    } on Object catch (e) {
+      // `open` fails its own state for every error it expects. This is the path where even
+      // that did not happen, and the viewer would be left on a load that never finishes.
+      stderr.writeln('rill: the retry open threw: ${redactStreamIp('$e')}');
+      if (_disposed || _generation != before + 1) return;
+      await _failOpen('The stream would not open.', RpcRetryMode.user);
+      return;
+    }
+    // Superseded mid-retry: no verdict to give, and the newer open owns the state.
+    if (_disposed || _generation != before + 1) return;
+
+    final ok = state.error == null && state.source != null;
+    stderr.writeln(ok
+        ? 'rill: open failed; sidecar restarted; retry ok'
+        : 'rill: open failed; sidecar restarted; retry failed');
+  }
+
+  /// Plain words for the slate; the log keeps the detail.
+  ///
+  /// [AudioUnavailable] already says its own plain words — its `toString` is documented as
+  /// screen-safe, so it passes through. The engine's stream refusal quotes a URL, so it gets
+  /// one sentence instead. Anything else is a bug on this side and its detail is in the log.
+  String _plainOpenFailure(Object error) {
+    if (error is AudioUnavailable) return error.toString();
+    if (error.toString().contains(mpvOpenFailed)) return 'The stream would not open.';
+    return 'Opening the video failed.';
   }
 
   /// The seek back after an undo or a reload, and the end of the held clock when it has landed.
@@ -752,11 +830,10 @@ class PlaybackController extends Notifier<PlaybackState> {
       });
     } on Object catch (e) {
       if (_disposed || generation != _generation) return;
-      // The detail goes to stderr, not to the screen. An engine failure can
-      // quote what it was opening, and what it was opening is a signed URL —
-      // the one thing `redact.ts` exists to keep out of a message someone
-      // might screenshot.
-      stderr.writeln('rill: stalled-stream reopen threw: $e');
+      // The detail goes to stderr, not to the screen — and even there an engine failure
+      // can quote what it was opening: a signed URL whose `ip=` is the viewer's own
+      // address. One helper strikes it on the way out (`redactStreamIp`, todo 119).
+      stderr.writeln('rill: stalled-stream reopen threw: ${redactStreamIp('$e')}');
       unawaited(_failOpen('Stream stalled and would not play.', RpcRetryMode.user));
     }
   }
@@ -875,8 +952,9 @@ class PlaybackController extends Notifier<PlaybackState> {
       await RpcClient.instance.call('playback.open', {'videoId': videoId, 'preload': true});
     } on Object catch (e) {
       // A preload that fails costs the transition its instantness and nothing
-      // else — the real open runs the whole ladder again.
-      stderr.writeln('preload $videoId failed: $e');
+      // else — the real open runs the whole ladder again. The detail is struck on the
+      // way out like every other error log (`redactStreamIp`, todo 119).
+      stderr.writeln('preload $videoId failed: ${redactStreamIp('$e')}');
     }
   }
 
