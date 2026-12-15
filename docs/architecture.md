@@ -1045,6 +1045,29 @@ hiding `LibassLayer` and flipping `engine.setSubtitleVisible` in exact
 antiphase at every route transition, which is §2.9's draw-twice / draw-nothing
 bug on a hot path.
 
+**Action feedback is a centre icon and a top strip, drawn by `PlayerControls`
+(`ui/player/action_feedback.dart`) — decided 2026-12-10.** One provider holds the last
+action; the overlay animates on change only (100 ms fade + scale in from 0, 500 ms hold,
+300 ms out), and a new action replaces the showing one and restarts. It is mounted in
+`PlayerControls` because that is exactly the watch page and fullscreen; the miniplayer and
+the hover previews mount none. It fires from the keyboard dispatch (`PlayerShortcuts`), the
+click on the picture and a timestamp tapped in a comment — never from a control-bar button,
+which already shows its own state, and never for fullscreen, theatre or the miniplayer. It is
+`IgnorePointer` + `ExcludeSemantics` and Narrator is not told: the control already announces
+its change, and nothing in it hosts an overlay, which is what makes excluding it safe. Volume steps do not enter twice: while one is showing, the
+next only swaps what it says and restarts the hold (2026-12-11). Two
+marks are painted by hand rather than taken from the icon font (chosen 2026-12-11): a jump to a
+time draws a short seek bar with the dot where it landed (the clock icon while the duration is
+unknown), and a frame step draws two overlapping frames, the one stepped to solid. A
+press that does nothing (no queue to move in, no captions, an unplayable video) shows
+nothing; so does a zoom step at either end of its range. Not done: description timestamps (the
+description has no tappable ones yet).
+
+**The arrows stay with the player** (2026-12-11): the focus tree gets every key a `HardwareKeyboard`
+handler saw, so an arrow that changed the volume also moved focus down the page and scrolled it;
+`PlayerShortcuts` therefore also claims them in an early key handler. Text fields, sliders, menus and
+dialogs keep their arrows, and in the miniplayer Up and Down are the page's and change no volume.
+
 **Nothing above the `Navigator` has an `Overlay`.** The mini-player and the
 fullscreen layer are drawn there, so a `tooltip:` on any of their buttons throws
 "No Overlay widget found" the first time it is drawn. The fullscreen layer

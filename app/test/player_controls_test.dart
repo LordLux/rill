@@ -27,6 +27,7 @@ import 'package:rill/domain/feed_item.dart';
 import 'package:rill/ui/captions_controller.dart';
 import 'package:rill/ui/pages/watch.dart';
 import 'package:rill/ui/playback_controller.dart';
+import 'package:rill/ui/player/action_feedback.dart';
 import 'package:rill/ui/player/controls.dart';
 import 'package:rill/ui/player/settings_menu.dart';
 import 'package:rill/ui/player/shortcuts.dart';
@@ -485,6 +486,65 @@ void main() {
   // Keyboard + mouse
   // -------------------------------------------------------------------------
 
+  testWidgets('the arrows stay with the player: no focus walk down the page, however often pressed', (tester) async {
+    await pumpWatching(tester);
+    engine.setPlaying(true);
+    engine.emitPosition(const Duration(minutes: 2));
+    await tester.pump();
+    engine.volumes.clear();
+    engine.seeks.clear();
+    final focus = FocusManager.instance.primaryFocus;
+    List<double> scrolled() => tester.stateList<ScrollableState>(find.byType(Scrollable)).map((s) => s.position.pixels).toList();
+    final before = scrolled();
+
+    for (var i = 0; i < 8; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+    }
+    // A held key repeats, which changes nothing and must not move anything either.
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+
+    // MUTATION: drop `addEarlyKeyEventHandler(_claimArrows)` and focus walks down the navigation.
+    expect(FocusManager.instance.primaryFocus, same(focus));
+    expect(engine.volumes, hasLength(9), reason: 'every press reached the volume');
+    expect(engine.seeks, hasLength(1));
+    expect(scrolled(), before);
+    disposeContainer();
+  });
+
+  testWidgets("in the miniplayer Up and Down are the page's: not the volume's, and not claimed", (tester) async {
+    await pumpWatching(tester);
+    engine.setPlaying(true);
+    await tester.pump();
+    engine.volumes.clear();
+
+    // The watch page: the player's, so the volume moves and focus stays where it was.
+    final onWatchPage = FocusManager.instance.primaryFocus;
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(engine.volumes, hasLength(2));
+    expect(FocusManager.instance.primaryFocus, same(onWatchPage), reason: 'claimed on the watch page');
+
+    // Back to the page it was opened from: the miniplayer.
+    rootNavigatorKey.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(container.read(currentRouteProvider), isNot(watchRouteName));
+    engine.volumes.clear();
+    final onPage = FocusManager.instance.primaryFocus;
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(engine.volumes, isEmpty, reason: 'no volume change from the miniplayer');
+    // MUTATION: drop `_inMiniPlayer()` from `_claimArrows` and focus stays put.
+    expect(FocusManager.instance.primaryFocus, isNot(same(onPage)), reason: 'left to the page, which moved focus');
+    disposeContainer();
+  });
+
   // Task 38: right button held + scroll replaced Shift + scroll.
   //
   // In a `SilkyListView`, which is what the watch page scrolls with (a `SilkyCustomScrollView`):
@@ -584,6 +644,51 @@ void main() {
       await scroll(tester, const Offset(0, -40));
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       expect(engine.volumes, isEmpty);
+      disposeContainer();
+    });
+
+    /// Playing, and left alone until the bar has gone.
+    Future<void> hideBar(WidgetTester tester) async {
+      engine.setPlaying(true);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      expect(barOpacity(tester), 0.0, reason: 'the bar is down before the thing under test');
+    }
+
+    testWidgets('changes the volume under the action icon alone, leaving the control bar hidden', (tester) async {
+      final centre = await setUpPlayer(tester);
+      await hideBar(tester);
+      await tester.sendEventToBinding(pointer.down(centre));
+      // Not the `scroll` helper: it settles, which runs the icon's whole cycle out.
+      await tester.sendEventToBinding(pointer.scroll(const Offset(0, -40), timeStamp: Duration(milliseconds: ++stamp * 1000 + 7)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(engine.volumes, [55]);
+      final overlay = find.byType(ActionFeedbackOverlay);
+      expect(find.descendant(of: overlay, matching: find.byIcon(Icons.volume_up_rounded)), findsOneWidget);
+      expect(find.descendant(of: overlay, matching: find.text('55%')), findsOneWidget, reason: 'the volume after this notch');
+      expect(barOpacity(tester), 0.0);
+      await tester.sendEventToBinding(pointer.up());
+      await tester.pumpAndSettle();
+      expect(barOpacity(tester), 0.0, reason: 'letting go of the button does not bring it up either');
+      disposeContainer();
+    });
+
+    testWidgets('a held modifier leaves the bar hidden, and the next real key shows it', (tester) async {
+      await setUpPlayer(tester);
+      await hideBar(tester);
+      for (final modifier in [LogicalKeyboardKey.shiftLeft, LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.altLeft]) {
+        await tester.sendKeyDownEvent(modifier);
+        await tester.pump();
+        expect(barOpacity(tester), 0.0, reason: '${modifier.keyLabel} alone goes nowhere');
+        await tester.sendKeyUpEvent(modifier);
+      }
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(barOpacity(tester), 1.0);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
       disposeContainer();
     });
 

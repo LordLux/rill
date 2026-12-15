@@ -8,6 +8,7 @@ import '../../domain/update/update_state.dart';
 import '../../domain/ytdlp/ytdlp_state.dart';
 import '../auth_controller.dart';
 import '../focus_ring.dart';
+import '../focus_surface.dart' show ArrowNavigation;
 import '../pages/login_page.dart';
 import '../settings/sections/about_section.dart' show aboutSettingsSectionId;
 import '../settings/update_panel.dart';
@@ -330,7 +331,7 @@ class _AccountMenuOverlayState extends State<_AccountMenuOverlay> {
         onTapOutside: (_) => widget.onDismiss(),
         child: FocusRingShape(
           inflate: -1, // rows fill the panel edge to edge
-          child: FocusScope(
+          child: ArrowNavigation(child: FocusScope(
           node: widget.scope,
           child: FocusTraversalGroup(
             policy: ReadingOrderTraversalPolicy(),
@@ -402,7 +403,7 @@ class _AccountMenuOverlayState extends State<_AccountMenuOverlay> {
           ),
         ),
             ),
-          ),
+          )),
           ),
       ),
     );

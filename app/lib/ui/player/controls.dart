@@ -27,7 +27,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart'
     show GestureBinding, PointerCancelEvent, PointerDeviceKind, PointerDownEvent, PointerHoverEvent, PointerMoveEvent, PointerScrollEvent, PointerSignalEvent, PointerUpEvent, kDoubleTapTimeout, kSecondaryMouseButton;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show HardwareKeyboard, KeyDownEvent, KeyEvent;
+import 'package:flutter/services.dart' show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:silky_scroll/silky_scroll.dart' show SilkyScrollGlobalManager;
 
@@ -46,6 +46,7 @@ import '../video_info.dart';
 import '../focus_ring.dart' show KeyboardNavigation;
 import '../focus_surface.dart';
 import '../widgets/shortcut_tooltip.dart';
+import 'action_feedback.dart';
 import 'player_slates.dart' show SwitchingNote;
 import 'sleep_timer_widgets.dart';
 import 'scrubber_bar.dart';
@@ -229,9 +230,26 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
   /// could never find them again; with it, that Tab shows them and the next one
   /// lands. Never claims the event.
   bool _onKey(KeyEvent event) {
-    if (event is KeyDownEvent && !_visible) _wake();
+    // A modifier alone is not a key press that goes anywhere (Shift held for a horizontal wheel
+    // brought the bar up); the key it modifies, or Tab, still does.
+    if (event is KeyDownEvent && !_visible && !_isModifierKey(event.logicalKey)) _wake();
     return false;
   }
+
+  /// Not `const`: `LogicalKeyboardKey` has no primitive equality, so a const set does not compile.
+  static final Set<LogicalKeyboardKey> _modifierKeys = {
+    LogicalKeyboardKey.shiftLeft,
+    LogicalKeyboardKey.shiftRight,
+    LogicalKeyboardKey.controlLeft,
+    LogicalKeyboardKey.controlRight,
+    LogicalKeyboardKey.altLeft,
+    LogicalKeyboardKey.altRight,
+    LogicalKeyboardKey.metaLeft,
+    LogicalKeyboardKey.metaRight,
+    LogicalKeyboardKey.capsLock,
+  };
+
+  static bool _isModifierKey(LogicalKeyboardKey key) => _modifierKeys.contains(key);
 
   @override
   void dispose() {
@@ -345,6 +363,10 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
     }
 
     _playingBeforeTap = widget.engine.playing;
+    final playback_ = ref.read(playbackProvider);
+    if (!playback_.isUnplayable) {
+      ref.read(actionFeedbackProvider.notifier).playPause(playing: playingAfterToggle(playback_, widget.engine));
+    }
     // Immediately. The window opens *after* the action, not instead of it.
     unawaited(playback.togglePlayPause());
     _doubleClickWindow = Timer(doubleClickWindow, () => _doubleClickWindow = null);
@@ -396,11 +418,12 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
     if (!_secondaryHeld) return;
     SilkyScrollGlobalManager.instance.consumeEvent(event);
     GestureBinding.instance.pointerSignalResolver.register(event, (_) {
-      _wake();
+      // No `_wake()`: the action icon says what changed, and the bar stays as it was.
       // Scrolling *up* is a negative `dy` on every platform Flutter reports one
       // for, and up is louder.
       final delta = event.scrollDelta.dy > 0 ? -volumeStep : volumeStep;
       unawaited(ref.read(playbackProvider.notifier).nudgeVolume(delta));
+      ref.read(actionFeedbackProvider.notifier).volume(widget.engine.volume);
     });
   }
 
@@ -496,6 +519,8 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
                     key: const ValueKey('player-busy'),
                     child: _BusySpinner(engine: widget.engine, onBusyChanged: _onBusyChanged),
                   ),
+                  // Pointer-transparent and out of semantics, so it can sit anywhere above the picture.
+                  const ActionFeedbackOverlay(),
                   // **Mounted unconditionally now that it fades.** The `if` used to
                   // be here, and an `if` cannot animate an exit: the panel was gone
                   // from the tree on the same frame it was told to close, with nothing

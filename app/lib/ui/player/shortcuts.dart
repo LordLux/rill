@@ -4,12 +4,15 @@ library;
 import 'dart:async';
 
 import 'package:flutter/services.dart';
-import 'package:flutter/material.dart' show Slider;
+import 'package:flutter/material.dart' show MenuItemButton, Slider;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/zoom/zoom_geometry.dart';
 import '../captions_controller.dart';
+import '../queue_controller.dart';
+import 'action_feedback.dart';
+import 'controls.dart' show formatClock;
 import '../playback_controller.dart';
 import '../sleep_timer.dart' show sleepEndProvider;
 import '../focus_surface.dart';
@@ -285,8 +288,7 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
   /// when the miniplayer is not on screen.
   bool _toggleMiniPlayerFocus() {
     final shown = ref.read(playbackProvider).item != null &&
-        ref.read(currentRouteProvider) != watchRouteName &&
-        !ref.read(playerViewProvider).fullscreen;
+        _inMiniPlayer();
     if (!shown) return false;
 
     final scope = ref.read(miniPlayerScopeProvider);
@@ -309,12 +311,46 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
+    FocusManager.instance.addEarlyKeyEventHandler(_claimArrows);
   }
 
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
+    FocusManager.instance.removeEarlyKeyEventHandler(_claimArrows);
     super.dispose();
+  }
+
+  /// Ends an arrow's trip when it is the player's. **[_onKey] returning true does not do that:**
+  /// the focus tree gets every key a [HardwareKeyboard] handler saw, and its default for an arrow
+  /// is to move focus in that direction and scroll the page to it. So a few presses of Down changed
+  /// the volume and then walked the page away, until focus landed on something that wanted the
+  /// arrows itself. Repeats too: a held arrow is not a player action, and must not scroll either.
+  KeyEventResult _claimArrows(KeyEvent event) {
+    if (event is KeyUpEvent || !_isArrow(event.logicalKey)) return KeyEventResult.ignored;
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed || keyboard.isAltPressed || keyboard.isMetaPressed) return KeyEventResult.ignored;
+    // The same gates as [_onKey]: whoever it stands aside for keeps the key.
+    if (textEntryHasFocus() || settingsDialogOpen || focusClaimsArrows()) return KeyEventResult.ignored;
+    if (ref.read(playbackProvider).item == null) return KeyEventResult.ignored;
+    if (_isVertical(event.logicalKey) && _inMiniPlayer()) return KeyEventResult.ignored;
+    // And a menu or a dialog moves between its own entries with them.
+    if (ref.read(playerMenuProvider).open || _focusInMenu()) return KeyEventResult.ignored;
+    return KeyEventResult.handled;
+  }
+
+  /// The player is the miniplayer: playing, but the watch page is not the page and it is not
+  /// fullscreen. Up and Down there are the page's, to move around it, and change no volume.
+  bool _inMiniPlayer() => ref.read(currentRouteProvider) != watchRouteName && !ref.read(playerViewProvider).fullscreen;
+
+  bool _isVertical(LogicalKeyboardKey key) => key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown;
+
+  bool _focusInMenu() {
+    final context = FocusManager.instance.primaryFocus?.context;
+    if (context == null) return false;
+    return context.findAncestorWidgetOfExactType<ArrowNavigation>() != null ||
+        context.findAncestorWidgetOfExactType<MenuItemButton>() != null ||
+        ModalRoute.of(context) is PopupRoute;
   }
 
   bool _onKey(KeyEvent event) {
@@ -343,6 +379,9 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
     // rather than swallowing every space bar on a page with no video on it.
     if (ref.read(playbackProvider).item == null) return false;
 
+    // The miniplayer's Up and Down are the page's, not the volume's.
+    if (_isVertical(event.logicalKey) && _inMiniPlayer()) return false;
+
     // Space is about to pause, and no control the keyboard walked onto has it: see above.
     if (event.logicalKey == LogicalKeyboardKey.space) _releaseClickFocusForSpace();
 
@@ -361,11 +400,13 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
 
     final pressed = ZoomKey.of(event.logicalKey, shift: keyboard.isShiftPressed);
     final zoom = ref.read(zoomProvider.notifier);
+    final feedback = ref.read(actionFeedbackProvider.notifier);
     for (final action in ZoomAction.values) {
       if (settings.keys[action] != pressed) continue;
       switch (action) {
         case ZoomAction.original:
           zoom.setMode(ZoomMode.original);
+          feedback.zoomMode(ZoomMode.original);
         case ZoomAction.auto:
           return _pickCrop(zoom, ZoomMode.auto);
         case ZoomAction.cover:
@@ -375,42 +416,58 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
         case ZoomAction.wide21:
           return _pickCrop(zoom, ZoomMode.wide21);
         case ZoomAction.zoomIn:
+          // Nothing to confirm at the end of the range, where the press changes nothing.
+          final before = ref.read(zoomProvider).steps;
           zoom.zoomBy(1);
+          if (ref.read(zoomProvider).steps != before) feedback.zoomStep(zoomIn: true, percent: ref.read(zoomProvider).percent);
         case ZoomAction.zoomOut:
+          final before = ref.read(zoomProvider).steps;
           zoom.zoomBy(-1);
+          if (ref.read(zoomProvider).steps != before) feedback.zoomStep(zoomIn: false, percent: ref.read(zoomProvider).percent);
       }
       return true;
     }
     for (final ratio in settings.ratios) {
       if (ratio.key != pressed) continue;
-      return _pickCrop(zoom, ratio.mode);
+      return _pickCrop(zoom, ratio.mode, ratioText: ratio.ratioText);
     }
     return false;
   }
 
-  bool _pickCrop(ZoomController zoom, ZoomMode mode) {
+  bool _pickCrop(ZoomController zoom, ZoomMode mode, {String? ratioText}) {
     if (!zoom.canPick(mode)) return false;
     zoom.setMode(mode);
+    ref.read(actionFeedbackProvider.notifier).zoomMode(mode, ratioText: ratioText);
     return true;
   }
 
   bool _dispatch(PlayerShortcut shortcut) {
     final playback = ref.read(playbackProvider.notifier);
     final view = ref.read(playerViewProvider.notifier);
+    final engine = ref.read(playbackEngineProvider);
+    final feedback = ref.read(actionFeedbackProvider.notifier);
+    // Nothing to confirm while nothing plays: the transport methods do nothing then.
+    final playable = !ref.read(playbackProvider).isUnplayable;
 
     switch (shortcut.action) {
       case PlayerAction.playPause:
+        if (playable) feedback.playPause(playing: playingAfterToggle(ref.read(playbackProvider), engine));
         playback.togglePlayPause();
       case PlayerAction.seekBackward:
+        if (playable) feedback.seekBy(-shortcut.seconds);
         playback.seekBy(Duration(seconds: -shortcut.seconds));
       case PlayerAction.seekForward:
+        if (playable) feedback.seekBy(shortcut.seconds);
         playback.seekBy(Duration(seconds: shortcut.seconds));
       case PlayerAction.volumeUp:
         playback.nudgeVolume(volumeStep);
+        feedback.volume(engine.volume);
       case PlayerAction.volumeDown:
         playback.nudgeVolume(-volumeStep);
+        feedback.volume(engine.volume);
       case PlayerAction.mute:
         playback.toggleMute();
+        feedback.muted(engine.volume);
       case PlayerAction.fullscreen:
         view.toggleFullscreen();
       case PlayerAction.theatre:
@@ -443,14 +500,23 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
         // somebody else's key.
         return view.escape();
       case PlayerAction.seekToDecile:
+        final duration = ref.read(playbackProvider).hold?.duration ?? engine.duration;
+        if (playable && duration > Duration.zero) {
+          final fraction = (shortcut.decile ?? 0) / 10;
+          feedback.seekTo(formatClock(Duration(milliseconds: (duration.inMilliseconds * fraction).round())), fraction: fraction);
+        }
         playback.seekToFraction((shortcut.decile ?? 0) / 10);
       case PlayerAction.frameBackward:
+        if (playable && !ref.read(playbackProvider).isLoading) feedback.frameStep(forward: false);
         playback.stepFrame(-1);
       case PlayerAction.frameForward:
+        if (playable && !ref.read(playbackProvider).isLoading) feedback.frameStep(forward: true);
         playback.stepFrame(1);
       case PlayerAction.previous:
+        if (ref.read(queueProvider).hasPrevious) feedback.queueMove(next: false);
         playback.previous();
       case PlayerAction.next:
+        if (ref.read(queueProvider).hasNext) feedback.queueMove(next: true);
         playback.next();
       case PlayerAction.miniPlayer:
         toMiniPlayerIn(ProviderScope.containerOf(context, listen: false));
@@ -460,6 +526,7 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
         // empty list; returning false here also leaves `c` to the rest of the
         // app on a video that cannot have captions.
         if (!ref.read(captionsProvider).hasTracks) return false;
+        feedback.captions(on: !ref.read(captionsProvider).isOn);
         unawaited(ref.read(captionsProvider.notifier).toggle());
     }
     return true;
