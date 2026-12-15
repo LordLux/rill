@@ -217,6 +217,11 @@ class FakeEngine implements PlaybackEngine {
   /// take ~20 s here, waiting on a duration before it attaches the audio track.
   Future<void>? openGate;
 
+  /// What this engine's upcoming [open] calls throw instead of succeeding, in order, consumed
+  /// as thrown. The failures the controller has to survive (todo 119: the slate's text, the
+  /// log's redaction, and the restart experiment's two verdicts). Empty by default.
+  final List<Object> openErrors = [];
+
   /// Every ASS document handed to [setSubtitle], nulls included.
   ///
   /// A log rather than just the current value: "the caption survived a quality
@@ -262,6 +267,7 @@ class FakeEngine implements PlaybackEngine {
     bool isLive = false,
   }) async {
     opened.add(variant);
+    if (openErrors.isNotEmpty) throw openErrors.removeAt(0);
     _current = variant;
     // Exactly `MediaKitEngine`'s behaviour: the reopen drops mpv's external
     // subtitle track, and only `retainSubtitle` puts it back. Modelled here
