@@ -28,6 +28,8 @@ dependencies:
   silky_scroll: ^2.6.4
   # The accent has to survive a restart; one resetting each launch reads as broken.
   shared_preferences: ^2.3.2
+  path_provider_windows: ^2.3.0
+  shared_preferences_platform_interface: ^2.4.2
   selectable: ^0.6.5
   async: ^2.11.0
   url_launcher: ^6.3.2
