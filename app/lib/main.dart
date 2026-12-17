@@ -8,6 +8,7 @@ import 'package:media_kit/media_kit.dart';
 
 import 'data/hard_exit.dart';
 import 'data/log_capture.dart';
+import 'data/preferences_backup.dart';
 import 'data/playback/engine.dart';
 import 'data/playback/mpv_log.dart';
 import 'data/playback/swapping_engine.dart';
@@ -60,6 +61,7 @@ Future<void> main() async {
   // `YT_COOKIE` is the development path's cookie (the sidecar reads it too).
   installErrorLogging();
   registerLogSecret(Platform.environment['YT_COOKIE'] ?? '');
+  await initializePreferencesBackup();
   await runLogTest(Platform.environment['RILL_LOG_TEST']);
   MediaKit.ensureInitialized();
 
