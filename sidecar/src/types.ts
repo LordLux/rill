@@ -179,12 +179,10 @@ export interface PostItem {
   authorAvatarUrl: string | null;
   /** The post's text, as one string; null for an image-only post. */
   text: string | null;
-  imageUrl: string | null;
-  /**
-   * The same picture whole and at its own size (to 2048 px), for the expanded post: `imageUrl`
-   * is the feed's 288 px square crop. Null when `imageUrl` is not on Google's image host.
-   */
-  imageFullUrl: string | null;
+  /** The post's pictures in YouTube's order; empty for none. A multi-image post has several (Task 42). */
+  images: PostImage[];
+  /** The video attached to the post, as an ordinary tile; null for none. */
+  video: VideoItem | null;
   publishedText: string | null;
   /** The like count as YouTube formatted it ("4.2K"), never parsed. */
   likeCountText: string | null;
@@ -192,8 +190,28 @@ export interface PostItem {
   postUrl: string | null;
 }
 
+/** One picture of a {@link PostItem}. */
+export interface PostImage {
+  /** The renderer's widest thumbnail, often a square crop. */
+  imageUrl: string;
+  /**
+   * The same picture whole and at its own size (to 2048 px), for the expanded post. Null
+   * when `imageUrl` is not on Google's image host.
+   */
+  imageFullUrl: string | null;
+}
+
 /** What a {@link Shelf} holds: a feed tile, or a post. */
 export type ShelfItem = FeedItem | PostItem;
+
+/**
+ * Where a shelf's "view all" goes (Task 42): a playlist, or another tab of the same channel
+ * by that tab's opaque params. At most one is set.
+ */
+export interface ShelfLink {
+  playlistId: string | null;
+  tabParams: string | null;
+}
 
 /**
  * What a shelf is, decided from its **structure** and never from its title (the
@@ -207,7 +225,7 @@ export type ShelfCategory = 'members' | 'shorts' | 'posts' | 'other';
 
 /**
  * A titled row YouTube lays between the grid's tiles (`richShelfRenderer`,
- * `brandVideoShelfRenderer`, `shelfRenderer`), `feed.home` only.
+ * `brandVideoShelfRenderer`, `shelfRenderer`), on `feed.home` and a channel's Home.
  *
  * The shelf's tiles are **not** also in `items`: a shelf is where they went.
  */
@@ -218,6 +236,8 @@ export interface Shelf {
   /** How many of this page's `items` come before the shelf. Several shelves can share one. */
   index: number;
   items: ShelfItem[];
+  /** The shelf's "view all"; null when it has none this app can open (always, on `feed.home`). */
+  link: ShelfLink | null;
 }
 
 export interface Chip {
@@ -226,6 +246,114 @@ export interface Chip {
   selected: boolean;
   /** `chipCloudChipRenderer` is feed-scoped; `ChipsShelfView`/`chipViewModel` is shelf-scoped. */
   scope: 'feed' | 'shelf';
+}
+
+// ---------------------------------------------------------------------------
+// Channels — Task 42, protocol.md §3.3b
+// ---------------------------------------------------------------------------
+
+/**
+ * A channel tab, named by the path its `params` opens (`featured` → `home`, `streams` →
+ * `live`), never by its localised title.
+ */
+export type ChannelTabKind = 'home' | 'videos' | 'live' | 'playlists' | 'releases' | 'podcasts' | 'shows' | 'posts';
+
+/** The top of a channel page (`pageHeaderViewModel`). */
+export interface ChannelHeader {
+  channelId: string;
+  name: string;
+  /** `@name`; null on a Topic channel, which has none. */
+  handle: string | null;
+  avatarUrl: string | null;
+  bannerUrl: string | null;
+  /** The title's `CHECK_CIRCLE_FILLED` mark. */
+  isVerified: boolean;
+  /** The title's `AUDIO_BADGE` mark. */
+  isArtistChannel: boolean;
+  /** `17M`: the header draws an icon beside it, not a word, so it has no unit. */
+  subscriberCountText: string | null;
+  /** `8K`, the same way. */
+  videoCountText: string | null;
+  /** The counts' accessibility label, `17 million subscribers, 8K videos`: what a screen reader says. */
+  countsLabel: string | null;
+  descriptionSnippet: string | null;
+  /** The first link's text, `lttstore.com`. */
+  firstLinkText: string | null;
+  /** `and 6 more links`, as YouTube wrote it. */
+  moreLinksText: string | null;
+  /** False when the header has no subscribe button at all (a Topic channel). */
+  canSubscribe: boolean;
+  /** The viewer's; false anonymously. How a signed-in header carries it is Task 42 §1.8's to measure. */
+  isSubscribed: boolean;
+}
+
+export interface ChannelTab {
+  kind: ChannelTabKind;
+  /** Localised, display only. */
+  title: string;
+  /** Opaque; `channel.tab`'s `params`. */
+  params: string;
+}
+
+/** A sort or filter choice on a channel tab. */
+export interface ChannelChip {
+  label: string;
+  /** Opaque; goes back as `channel.tab`'s `continuation`, whatever it stands for. */
+  token: string;
+  selected: boolean;
+  /** Latest / Popular / Oldest, or a filter such as Members only / Public. */
+  role: 'sort' | 'filter';
+}
+
+/** One page of a channel tab. */
+export interface ChannelTabResult {
+  /** Which tab this is; null on a continuation page, which only the caller can place. */
+  kind: ChannelTabKind | null;
+  /** Posts on the Posts tab, tiles on every other one; empty on Home, whose rows are in `shelves`. */
+  items: ShelfItem[];
+  /** Home's titled rows; empty on every other tab. */
+  shelves: Shelf[];
+  chips: ChannelChip[];
+  continuation: string | null;
+}
+
+/** `channel.get`: everything the first `/browse` of a channel says. */
+export interface ChannelPage {
+  header: ChannelHeader;
+  /** YouTube's order, Shorts and the dropped tabs left out. */
+  tabs: ChannelTab[];
+  /** The titles of tabs this app does not show (Store, Courses, …), for the log and a snackbar. */
+  droppedTabs: string[];
+  /** The search tab's params, for `channel.search`; null when the channel has no search. */
+  searchParams: string | null;
+  /** The continuation behind the header's "…more", for `channel.about`. */
+  aboutToken: string | null;
+  /** The tab the response already holds (Home, or the first tab when there is no Home). */
+  firstTab: ChannelTabResult | null;
+}
+
+export interface ChannelLink {
+  title: string;
+  /** The target, unwrapped from YouTube's `/redirect?…&q=` link. */
+  url: string;
+}
+
+/** `channel.about` (`aboutChannelViewModel`). */
+export interface ChannelAbout {
+  /** Plain text; the app linkifies it. */
+  description: string | null;
+  /** An artist channel's biography; null elsewhere. */
+  artistBio: string | null;
+  links: ChannelLink[];
+  /** `17M subscribers`: About's own strings carry their units. */
+  subscriberCountText: string | null;
+  videoCountText: string | null;
+  viewCountText: string | null;
+  /** `Joined Nov 25, 2008`. */
+  joinedText: string | null;
+  country: string | null;
+  /** `www.youtube.com/@name`, for display. */
+  canonicalUrl: string | null;
 }
 
 /**

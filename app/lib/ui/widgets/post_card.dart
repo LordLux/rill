@@ -67,7 +67,7 @@ class _PostCardState extends State<PostCard> {
   final List<ScrollPosition> _positions = [];
 
   PostItem get post => widget.post;
-  bool get _hasImage => post.imageUrl != null && post.imageUrl!.isNotEmpty;
+  bool get _hasImage => post.firstImage?.imageUrl.isNotEmpty ?? false;
   bool get _expandable => _hasImage || _textOverflows;
 
   String get _narration {
@@ -358,7 +358,7 @@ class _PostBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final image = post.imageUrl;
+    final image = post.firstImage?.imageUrl;
     final hasImage = image != null && image.isNotEmpty;
     final avatar = post.authorAvatarUrl;
     final text = post.text;
@@ -471,7 +471,7 @@ class _PostBody extends StatelessWidget {
     }
 
     // The whole picture, sized by the sidecar; the row's is a small square crop.
-    final fullImage = post.imageFullUrl ?? image;
+    final fullImage = post.firstImage?.imageFullUrl ?? image;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -556,7 +556,7 @@ const PostItem _previewImagePost = PostItem(
   text: 'A post with a picture under it and a few lines of text, enough that the card in the row '
       'has to cut it after three of them and the expanded copy shows the rest.',
   likeCountText: '1.2K',
-  imageUrl: 'https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg',
+  images: [PostImage(imageUrl: 'https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg')],
 );
 
 const PostItem _previewTextPost = PostItem(

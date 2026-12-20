@@ -127,8 +127,8 @@ const postItemKeys = <String>{
   'authorChannelId',
   'authorAvatarUrl',
   'text',
-  'imageUrl',
-  'imageFullUrl',
+  'images',
+  'video',
   'publishedText',
   'likeCountText',
   'postUrl',
@@ -155,7 +155,7 @@ const audioTrackKeys = <String>{'id', 'displayName', 'isOriginal', 'isDubbed', '
 const playbackVariantKeys = <String>{'videoUrl', 'audioUrl', 'itag', 'height', 'fps', 'videoCodec', 'audioCodec'};
 
 /// Every key a shelf on the wire carries — `Shelf.fromJson` reads these four.
-const shelfKeys = <String>{'category', 'title', 'index', 'items'};
+const shelfKeys = <String>{'category', 'title', 'index', 'items', 'link'};
 
 /// Keys in [payload] that no field of the model claims.
 ///

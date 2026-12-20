@@ -132,8 +132,9 @@ interface ChannelItem { kind: 'channel'; id: string; name: string;
   isVerified: boolean; isArtistChannel: boolean; }
 
 // --- Home shelves (todo 111) ---
-// feed.home only. A shelf is a titled row between the grid's tiles; its tiles are
-// in it and not in `items`. Not a FeedItem: no other surface has anywhere to put a post.
+// feed.home and a channel's Home. A shelf is a titled row between the grid's tiles; its
+// tiles are in it and not in `items`. Not a FeedItem: no list surface has anywhere to put
+// a post, except a channel's Posts tab (Task 42), which ships ShelfItems.
 
 type ShelfCategory = 'members' | 'shorts' | 'posts' | 'other';   // from structure, never the title
 type ShelfItem = FeedItem | PostItem;
@@ -145,11 +146,21 @@ interface PostItem {
   authorChannelId: string | null;
   authorAvatarUrl: string | null;
   text: string | null;
-  imageUrl: string | null;
-  imageFullUrl: string | null;      // the same picture uncropped, to 2048 px; sized by the sidecar
+  images: PostImage[];              // YouTube's order; empty for none (Task 42 widened it)
+  video: VideoItem | null;          // an attached video; a poll is not shipped at all
   publishedText: string | null;
   likeCountText: string | null;
   postUrl: string | null;           // from the post's own link, never built from `id`
+}
+
+interface PostImage {
+  imageUrl: string;
+  imageFullUrl: string | null;      // the same picture uncropped, to 2048 px; sized by the sidecar
+}
+
+interface ShelfLink {               // a shelf's "view all"
+  playlistId: string | null;
+  tabParams: string | null;         // another tab of the same channel, opaque
 }
 
 interface Shelf {
@@ -157,6 +168,48 @@ interface Shelf {
   title: string | null;             // localised, display only
   index: number;                    // how many of this page's `items` come before it
   items: ShelfItem[];
+  link: ShelfLink | null;           // null on feed.home
+}
+
+// --- Channels (Task 42) ---
+// channel.get / .tab / .about / .search, protocol.md §3.3b. Tabs are named by their
+// params' path, never their title; every token is opaque.
+
+type ChannelTabKind = 'home' | 'videos' | 'live' | 'playlists' | 'releases' | 'podcasts' | 'shows' | 'posts';
+
+interface ChannelHeader {
+  channelId: string; name: string; handle: string | null;
+  avatarUrl: string | null; bannerUrl: string | null;
+  isVerified: boolean; isArtistChannel: boolean;
+  subscriberCountText: string | null;   // "17M": the header's own count has no unit
+  videoCountText: string | null;
+  countsLabel: string | null;           // the spoken form, with the units
+  descriptionSnippet: string | null;
+  firstLinkText: string | null; moreLinksText: string | null;
+  canSubscribe: boolean; isSubscribed: boolean;
+}
+
+interface ChannelTab { kind: ChannelTabKind; title: string; params: string; }
+interface ChannelChip { label: string; token: string; selected: boolean; role: 'sort' | 'filter'; }
+
+interface ChannelTabResult {
+  kind: ChannelTabKind | null;          // null on a continuation page
+  items: ShelfItem[]; shelves: Shelf[]; chips: ChannelChip[];
+  continuation: string | null;
+}
+
+interface ChannelPage {
+  header: ChannelHeader; tabs: ChannelTab[]; droppedTabs: string[];
+  searchParams: string | null; aboutToken: string | null;
+  firstTab: ChannelTabResult | null;
+}
+
+interface ChannelLink { title: string; url: string; }   // url unwrapped from YouTube's redirect
+
+interface ChannelAbout {
+  description: string | null; artistBio: string | null; links: ChannelLink[];
+  subscriberCountText: string | null; videoCountText: string | null; viewCountText: string | null;
+  joinedText: string | null; country: string | null; canonicalUrl: string | null;
 }
 
 // --- Comments (Task 27) ---

@@ -149,8 +149,12 @@ function sanitisePost(post: PostItem, index: number): PostItem {
     authorChannelId: post.authorChannelId === null ? null : `chan_${seq}`,
     authorAvatarUrl: post.authorAvatarUrl === null ? null : `https://fake.url/avatar${n}.jpg`,
     text: post.text === null ? null : `Sanitised Post Text ${n}`,
-    imageUrl: post.imageUrl === null ? null : `https://fake.url/post${n}.jpg`,
-    imageFullUrl: post.imageFullUrl === null ? null : `https://fake.url/post${n}-full.jpg`,
+    images: post.images.map((image, i) => ({
+      imageUrl: `https://fake.url/post${n}-${i + 1}.jpg`,
+      imageFullUrl: image.imageFullUrl === null ? null : `https://fake.url/post${n}-${i + 1}-full.jpg`,
+    })),
+    // Numbered past the page's tiles so its id cannot repeat one of theirs.
+    video: post.video === null ? null : (sanitiseItem(post.video, 10_000 + index) as VideoItem),
     likeCountText: post.likeCountText === null ? null : `Sanitised Likes ${n}`,
     postUrl: post.postUrl === null ? null : `https://fake.url/post/${n}`,
   };

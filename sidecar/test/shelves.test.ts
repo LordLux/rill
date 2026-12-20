@@ -9,7 +9,7 @@
 
 import { describe, expect, test } from 'bun:test';
 import { parseFeed } from '../src/parser/feed.ts';
-import { fullImageUrl } from '../src/parser/shelves.ts';
+import { fullImageUrl, mapPost } from '../src/parser/shelves.ts';
 
 function lockup(id: string, opts: { members?: boolean } = {}) {
   return {
@@ -58,9 +58,13 @@ function short(id: string) {
   };
 }
 
-function post(id: string | null) {
+const SINGLE_IMAGE = {
+  backstageImageRenderer: { image: { thumbnails: [{ url: 'https://i.example.test/p.jpg', width: 640, height: 360 }] } },
+};
+
+function post(id: string | null, attachment: unknown = SINGLE_IMAGE, renderer = 'postRenderer') {
   return {
-    postRenderer: {
+    [renderer]: {
       ...(id ? { postId: id } : {}),
       authorText: {
         runs: [
@@ -72,9 +76,7 @@ function post(id: string | null) {
       },
       authorThumbnail: { thumbnails: [{ url: 'https://i.example.test/a.jpg', width: 48, height: 48 }] },
       contentText: { runs: [{ text: 'Synthetic ' }, { text: 'post text' }] },
-      backstageAttachment: {
-        backstageImageRenderer: { image: { thumbnails: [{ url: 'https://i.example.test/p.jpg', width: 640, height: 360 }] } },
-      },
+      ...(attachment === null ? {} : { backstageAttachment: attachment }),
       publishedTimeText: {
         runs: [
           {
@@ -165,12 +167,57 @@ describe('shelves', () => {
       authorChannelId: 'UCsynthetic0000000000000',
       authorAvatarUrl: 'https://i.example.test/a.jpg',
       text: 'Synthetic post text',
-      imageUrl: 'https://i.example.test/p.jpg',
-      imageFullUrl: null,
+      images: [{ imageUrl: 'https://i.example.test/p.jpg', imageFullUrl: null }],
+      video: null,
       publishedText: '2 days ago',
       likeCountText: '4.2K',
       postUrl: 'https://www.youtube.com/post/Ugx1',
     });
+  });
+
+  test('a multi-image post keeps every picture, in order', () => {
+    const multi = {
+      postMultiImageRenderer: {
+        images: ['a', 'b', 'c'].map((n) => ({
+          backstageImageRenderer: { image: { thumbnails: [{ url: `https://i.example.test/${n}.jpg`, width: 288, height: 288 }] } },
+        })),
+      },
+    };
+    const posted = mapPost(post('Ugx1', multi).postRenderer);
+    expect(posted?.images.map((image) => image.imageUrl)).toEqual([
+      'https://i.example.test/a.jpg',
+      'https://i.example.test/b.jpg',
+      'https://i.example.test/c.jpg',
+    ]);
+    expect(posted?.video).toBeNull();
+  });
+
+  test('a post with a video carries it as a video tile', () => {
+    const video = {
+      videoRenderer: {
+        videoId: 'abcdefghijk',
+        title: { runs: [{ text: 'Synthetic attached video' }] },
+        thumbnail: { thumbnails: [{ url: 'https://i.example.test/v.jpg', width: 480, height: 360 }] },
+      },
+    };
+    const posted = mapPost(post('Ugx1', video).postRenderer);
+    expect(posted?.images).toEqual([]);
+    expect(posted?.video).toMatchObject({ kind: 'video', id: 'abcdefghijk', title: 'Synthetic attached video' });
+  });
+
+  test('a text-only post has no pictures and no video', () => {
+    const posted = mapPost(post('Ugx1', null).postRenderer);
+    expect(posted).toMatchObject({ images: [], video: null, text: 'Synthetic post text' });
+  });
+
+  test('a poll, or any attachment this app does not show, drops the whole post', () => {
+    expect(mapPost(post('Ugx1', { pollRenderer: { choices: [] } }).postRenderer)).toBeNull();
+    expect(mapPost(post('Ugx1', { quizRenderer: {} }).postRenderer)).toBeNull();
+  });
+
+  test("a channel's Posts tab spells the post backstagePostRenderer, and it maps the same", () => {
+    const tab = post('Ugx1', SINGLE_IMAGE, 'backstagePostRenderer') as { backstagePostRenderer: unknown };
+    expect(mapPost(tab.backstagePostRenderer)).toEqual(mapPost(post('Ugx1').postRenderer));
   });
 
   test("a post's picture on Google's image host is also offered whole, and nothing else is rewritten", () => {

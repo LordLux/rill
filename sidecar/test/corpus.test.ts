@@ -165,12 +165,13 @@ const SANITISED_SHAPE: Record<string, RegExp> = {
   relatedContinuation: /^CONTINUATION_TOKEN_\d+$/,
   commentsContinuation: /^CONTINUATION_TOKEN_\d+$/,
 
-  // PostItem (`todo.md` 111): free text, an image, a permalink carrying the post's
-  // own id, a public count — all replaced. `authorName`, `authorChannelId` and
-  // `authorAvatarUrl` below are Comment's and keep their one shape.
+  // PostItem (`todo.md` 111): free text, its pictures (PostImage, numbered per post
+  // since Task 42 made them a list), a permalink carrying the post's own id, a public
+  // count — all replaced. `authorName`, `authorChannelId` and `authorAvatarUrl` below
+  // are Comment's and keep their one shape. An attached `video` is a VideoItem's.
   text: /^Sanitised Post Text \d+$/,
-  imageUrl: /^https:\/\/fake\.url\/post\d+\.jpg$/,
-  imageFullUrl: /^https:\/\/fake\.url\/post\d+-full\.jpg$/,
+  imageUrl: /^https:\/\/fake\.url\/post\d+-\d+\.jpg$/,
+  imageFullUrl: /^https:\/\/fake\.url\/post\d+-\d+-full\.jpg$/,
   postUrl: /^https:\/\/fake\.url\/post\/\d+$/,
   likeCountText: /^Sanitised Likes \d+$/,
 
