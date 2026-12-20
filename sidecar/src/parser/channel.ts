@@ -166,35 +166,84 @@ function headerCounts(parts: readonly JsonObject[]): {
   return { subscribers: null, videos: null, label: null };
 }
 
-/** Whether the header offers a subscribe button at all, and whether it is on. */
-function subscribeState(header: JsonObject, raw: Json): { canSubscribe: boolean; isSubscribed: boolean } {
-  const actions = get(header, 'actions');
-  // Signed in, the view model that the artist panel uses; its state is an entity (feed.ts).
+/**
+ * Whether the header offers a subscribe button at all, and whether it is on, read from
+ * `actions` (the subtree the button is in). Anonymously the button opens a sign-in prompt
+ * (F67); signed in, the artist panel's view model is expected (protocol.md §3.3b), and a
+ * classic renderer or a bare subscribe/unsubscribe endpoint is accepted too, so a button
+ * of a shape not yet measured still counts as a button rather than as none.
+ */
+function subscribeState(actions: Json, raw: Json): { canSubscribe: boolean; isSubscribed: boolean } {
   const viewModel = deepFind(actions, (node) => isObject(node['subscribeButtonViewModel']));
   if (viewModel) {
     const key = str(get(viewModel, 'subscribeButtonViewModel', 'stateEntityStoreKey'));
     const subscribed = key !== null ? subscriptionEntitiesFrom(raw).get(key) : undefined;
     return { canSubscribe: true, isSubscribed: subscribed === true };
   }
-  if (deepFind(actions, (node) => isObject(node['subscribeButtonRenderer']))) {
-    const classic = deepFind(actions, (node) => isObject(node['subscribeButtonRenderer']));
+  const classic = deepFind(actions, (node) => isObject(node['subscribeButtonRenderer']));
+  if (classic) {
     return { canSubscribe: true, isSubscribed: get(classic, 'subscribeButtonRenderer', 'subscribed') === true };
+  }
+  const subscribe = deepFind(actions, (node) => isObject(node['subscribeEndpoint']));
+  const unsubscribe = deepFind(actions, (node) => isObject(node['unsubscribeEndpoint']));
+  if (subscribe || unsubscribe) {
+    log.info(`channel header: a subscribe button of an unmeasured shape (${subscribe ? 'subscribe' : ''}${unsubscribe ? ' unsubscribe' : ''})`);
+    // A button that can only unsubscribe is the one shown to a subscriber.
+    return { canSubscribe: true, isSubscribed: unsubscribe !== null && subscribe === null };
   }
   // Anonymous, a button opening a sign-in prompt; the Join button is a sponsorships flow.
   const signIn = deepFind(actions, (node) => isObject(node['signInEndpoint']));
   return { canSubscribe: signIn !== null, isSubscribed: false };
 }
 
+/** `@name` from a vanity URL (`http://www.youtube.com/@name`); null for a `/channel/UC…` one. */
+function handleFromUrl(url: string | null): string | null {
+  const match = url !== null ? /\/(@[^/?#\s]+)$/.exec(url) : null;
+  return match ? decodeURIComponent(match[1]!) : null;
+}
+
+/**
+ * A header from `channelMetadataRenderer`, plus whatever a `c4TabbedHeaderRenderer` holds,
+ * for a page whose header is not a `pageHeaderViewModel` (invariant 4: an unknown header
+ * costs the header's details, never the page). The counts, marks and links stay null: they
+ * are not in the metadata, and a guess at a renderer not measured here would be a lie.
+ */
+function fallbackHeader(raw: Json, requestedId: string | null): ChannelHeader | null {
+  const metadata = get(raw, 'metadata', 'channelMetadataRenderer');
+  const classic = get(raw, 'header', 'c4TabbedHeaderRenderer');
+  const channelId = str(get(metadata, 'externalId')) ?? str(get(classic, 'channelId')) ?? requestedId;
+  const name = str(get(metadata, 'title')) ?? text(get(classic, 'title'));
+  if (!channelId || !name) return null;
+  log.warn(`channel header: no pageHeaderViewModel (${Object.keys(isObject(get(raw, 'header')) ? (get(raw, 'header') as JsonObject) : {}).join(', ') || 'none'}); shipped from metadata`);
+  const description = str(get(metadata, 'description'));
+  return {
+    channelId,
+    name,
+    handle: handleFromUrl(str(get(metadata, 'vanityChannelUrl'))),
+    avatarUrl: bestImageUrl(get(metadata, 'avatar')) ?? bestImageUrl(get(classic, 'avatar')),
+    bannerUrl: bestImageUrl(get(classic, 'banner')),
+    isVerified: false,
+    isArtistChannel: false,
+    subscriberCountText: null,
+    videoCountText: null,
+    countsLabel: null,
+    descriptionSnippet: description,
+    firstLinkText: null,
+    moreLinksText: null,
+    ...subscribeState(classic, raw),
+  };
+}
+
 function parseHeader(raw: Json, requestedId: string | null): ChannelHeader | null {
   const header = get(raw, 'header', 'pageHeaderRenderer', 'content', 'pageHeaderViewModel');
-  if (!isObject(header)) return null;
+  if (!isObject(header)) return fallbackHeader(raw, requestedId);
   const metadata = get(raw, 'metadata', 'channelMetadataRenderer');
   const channelId = str(get(metadata, 'externalId')) ?? requestedId;
   const name =
     text(get(header, 'title', 'dynamicTextViewModel', 'text')) ??
     str(get(raw, 'header', 'pageHeaderRenderer', 'pageTitle')) ??
     str(get(metadata, 'title'));
-  if (!channelId || !name) return null;
+  if (!channelId || !name) return fallbackHeader(raw, requestedId);
 
   const marks = iconNames(get(header, 'title'));
   const parts = asArray(get(header, 'metadata', 'contentMetadataViewModel', 'metadataRows'))
@@ -218,15 +267,22 @@ function parseHeader(raw: Json, requestedId: string | null): ChannelHeader | nul
     descriptionSnippet: text(get(header, 'description', 'descriptionPreviewViewModel', 'description')),
     firstLinkText: text(get(attribution, 'text')),
     moreLinksText: text(get(attribution, 'suffix')),
-    ...subscribeState(header, raw),
+    ...subscribeState(get(header, 'actions'), raw),
   };
 }
 
-/** The continuation behind the description's "…more": the About panel. */
+/**
+ * The continuation that opens the About panel: behind the description's "…more", or, on a
+ * channel with no description, behind the links' "and N more links" (the same panel).
+ */
 function aboutToken(raw: Json): string | null {
-  const description = get(raw, 'header', 'pageHeaderRenderer', 'content', 'pageHeaderViewModel', 'description');
-  const command = deepFind(description, (node) => isObject(node['continuationCommand']));
-  return str(get(command, 'continuationCommand', 'token'));
+  const header = get(raw, 'header', 'pageHeaderRenderer', 'content', 'pageHeaderViewModel');
+  for (const entry of [get(header, 'description'), get(header, 'attribution')]) {
+    const command = deepFind(entry, (node) => isObject(node['continuationCommand']));
+    const token = str(get(command, 'continuationCommand', 'token'));
+    if (token) return token;
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -444,9 +500,23 @@ export function unwrapRedirect(url: string): string | null {
   }
   if (/(^|\.)youtube\.com$/.test(parsed.hostname) && parsed.pathname === '/redirect') {
     const target = parsed.searchParams.get('q');
-    return target !== null && /^https?:\/\//i.test(target) ? target : target !== null ? `https://${target}` : null;
+    if (target === null) return null;
+    // The target is the channel's own text: a bare `example.test` gets a scheme, and then it
+    // has to be an http(s) URL with a host, or it is not a link this app opens.
+    return webUrl(/^[a-z][a-z0-9+.-]*:/i.test(target) ? target : `https://${target}`);
   }
-  return /^https?:$/.test(parsed.protocol) ? parsed.toString() : null;
+  return webUrl(parsed.toString());
+}
+
+/** `value` as an http(s) URL with a host and no whitespace, normalised; null otherwise. */
+function webUrl(value: string): string | null {
+  if (/\s/.test(value)) return null;
+  try {
+    const url = new URL(value);
+    return /^https?:$/.test(url.protocol) && url.hostname !== '' ? url.toString() : null;
+  } catch {
+    return null;
+  }
 }
 
 /** `channel.about`: the `aboutChannelViewModel` behind the header's "…more". */

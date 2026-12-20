@@ -208,6 +208,59 @@ describe('the header', () => {
   test('the About token is the continuation behind the description', () => {
     expect(parseChannelPage(page([tab('featured', true, null)]), CHANNEL).aboutToken).toBe('ABOUT_TOKEN_SYNTHETIC_0000000');
   });
+
+  test('with no description, the About token is the one behind "and N more links"', () => {
+    const h = header() as { pageHeaderRenderer: { content: { pageHeaderViewModel: Record<string, unknown> } } };
+    const vm = h.pageHeaderRenderer.content.pageHeaderViewModel;
+    delete vm['description'];
+    vm['attribution'] = {
+      attributionViewModel: {
+        text: { content: ' example.test' },
+        suffix: {
+          content: 'and 2 more links',
+          commandRuns: [{ onTap: { innertubeCommand: { showEngagementPanelEndpoint: { engagementPanel: { continuationCommand: { token: 'LINKS_ABOUT_TOKEN_000000' } } } } } }],
+        },
+      },
+    };
+    expect(parseChannelPage(page([tab('featured', true, null)], h), CHANNEL).aboutToken).toBe('LINKS_ABOUT_TOKEN_000000');
+  });
+
+  test('a subscribe button of an unmeasured shape is still a button, and an unsubscribe-only one is on', () => {
+    const withAction = (action: unknown) => header({ actions: { flexibleActionsViewModel: { actionsRows: [{ actions: [action] }] } } });
+    const subscribe = { buttonViewModel: { onTap: { innertubeCommand: { subscribeEndpoint: { channelIds: [CHANNEL] } } } } };
+    const unsubscribe = { buttonViewModel: { onTap: { innertubeCommand: { unsubscribeEndpoint: { channelIds: [CHANNEL] } } } } };
+    expect(parseChannelPage(page([tab('featured', true, null)], withAction(subscribe)), CHANNEL).header).toMatchObject({ canSubscribe: true, isSubscribed: false });
+    expect(parseChannelPage(page([tab('featured', true, null)], withAction(unsubscribe)), CHANNEL).header).toMatchObject({ canSubscribe: true, isSubscribed: true });
+  });
+
+  test('a header that is not a pageHeaderViewModel costs the details, not the page', () => {
+    const raw = {
+      header: { c4TabbedHeaderRenderer: { channelId: CHANNEL, title: 'Synthetic Channel', banner: { thumbnails: [{ url: 'https://i.example.test/banner.jpg', width: 2560, height: 424 }] } } },
+      metadata: {
+        channelMetadataRenderer: {
+          externalId: CHANNEL,
+          title: 'Synthetic Channel',
+          description: 'From the metadata',
+          vanityChannelUrl: 'http://www.youtube.com/@synthetic',
+          avatar: { thumbnails: [{ url: 'https://i.example.test/avatar.jpg', width: 900, height: 900 }] },
+        },
+      },
+      contents: { twoColumnBrowseResultsRenderer: { tabs: [tab('videos', true, grid([tile('vid00000001')]))] } },
+    };
+    const parsed = parseChannelPage(raw, CHANNEL);
+    expect(parsed.header).toMatchObject({
+      channelId: CHANNEL,
+      name: 'Synthetic Channel',
+      handle: '@synthetic',
+      avatarUrl: 'https://i.example.test/avatar.jpg',
+      bannerUrl: 'https://i.example.test/banner.jpg',
+      descriptionSnippet: 'From the metadata',
+      subscriberCountText: null,
+      canSubscribe: false,
+    });
+    expect(parsed.tabs.map((t) => t.kind)).toEqual(['videos']);
+    expect(parsed.firstTab?.items).toHaveLength(1);
+  });
 });
 
 describe('a channel that is not there', () => {
@@ -331,9 +384,20 @@ describe('a tab', () => {
 describe('About', () => {
   test('a redirect link is unwrapped to its target; anything unreadable is left out', () => {
     expect(unwrapRedirect('https://www.youtube.com/redirect?event=channel_description&q=https%3A%2F%2Fexample.test%2Fshop')).toBe('https://example.test/shop');
-    expect(unwrapRedirect('https://www.youtube.com/redirect?q=example.test')).toBe('https://example.test');
+    expect(unwrapRedirect('https://www.youtube.com/redirect?q=example.test')).toBe('https://example.test/');
     expect(unwrapRedirect('https://example.test/direct')).toBe('https://example.test/direct');
     expect(unwrapRedirect('javascript:alert(1)')).toBeNull();
+  });
+
+  test('a redirect target is only shipped when it is an http(s) link with a host', () => {
+    const via = (target: string) => unwrapRedirect(`https://www.youtube.com/redirect?q=${encodeURIComponent(target)}`);
+    expect(via('javascript:alert(1)')).toBeNull();
+    expect(via('data:text/html,hi')).toBeNull();
+    expect(via('has space.test')).toBeNull();
+    expect(via('http://')).toBeNull();
+    expect(via('ftp://example.test/file')).toBeNull();
+    expect(via('http://example.test/a b')).toBeNull();
+    expect(via('http://example.test/ok')).toBe('http://example.test/ok');
   });
 
   test('the panel’s strings, with their units', () => {
@@ -367,7 +431,7 @@ describe('About', () => {
     expect(parseChannelAbout(raw)).toEqual({
       description: 'Full description',
       artistBio: null,
-      links: [{ title: 'Shop', url: 'https://example.test' }],
+      links: [{ title: 'Shop', url: 'https://example.test/' }],
       subscriberCountText: '17M subscribers',
       videoCountText: '8,053 videos',
       viewCountText: '1,000 views',

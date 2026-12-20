@@ -1018,9 +1018,11 @@ measurements behind every rule below.
   and a null `channelAvatarUrl` from the page's own header on those tabs, so a tile's
   avatar and name are never a dead click. A tile that names a channel keeps its own.
 - **`channel.about` takes `ChannelPage.aboutToken`**, the continuation behind the header's
-  "…more", so About is one request. Its links are YouTube's `/redirect?…&q=<target>`
-  URLs; `url` is the target, unwrapped, and a link whose target cannot be read is left
-  out rather than shipped as a redirect.
+  "…more", or, on a channel with no description, behind its "and N more links" (the same
+  panel), so About is one request. Its links are YouTube's `/redirect?…&q=<target>` URLs;
+  `url` is the target, unwrapped, and it ships only as an http(s) URL with a host: a
+  target that is anything else (`javascript:`, a stray string) is left out, never
+  shipped as a redirect or as text the client would open.
 - **`channel.search` needs `ChannelPage.searchParams`** and a `query` on the first page;
   later pages pass `continuation` alone.
 - **A continuation page has no header**, so on one only the tiles' `channelId` is filled
@@ -1037,7 +1039,13 @@ measurements behind every rule below.
   (`canSubscribe: false`). Signed in, a `subscribeButtonViewModel` is expected, its state
   in `frameworkUpdates`' `subscriptionStateEntity` through its `stateEntityStoreKey`
   (§3.3, verified on the artist panel), with a classic `subscribeButtonRenderer.subscribed`
-  as the fallback. The §1.8 dump (`bun run channel-shape`) is what will confirm it.
+  as the fallback. A button of any other shape that holds a `subscribeEndpoint` or an
+  `unsubscribeEndpoint` still counts as a button (an unsubscribe-only one is "subscribed"),
+  and its shape is logged. The §1.8 dump (`bun run channel-shape`) is what will confirm it.
+- **A header that is not a `pageHeaderViewModel` costs its details, not the page**
+  (invariant 4). The id, name, handle (from the vanity URL), avatar and description come
+  from `channelMetadataRenderer`, the banner from a `c4TabbedHeaderRenderer` if there is
+  one; the counts, marks and links are null. The tabs ship as ever.
 
 ```ts
 type ChannelTabKind = 'home' | 'videos' | 'live' | 'playlists' | 'releases' | 'podcasts' | 'shows' | 'posts';
