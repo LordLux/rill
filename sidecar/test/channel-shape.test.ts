@@ -37,6 +37,9 @@ const tree = {
           },
           url: 'HTTPS_LINK',
           subscriberCount: 1234567,
+          notificationToggle: {
+            subscriptionNotificationToggleButtonRenderer: { currentStateId: 3, states: [{ stateId: 2 }, { stateId: 1234567 }] },
+          },
           iconName: 'NOTIFICATIONS_ACTIVE',
         },
       },
@@ -62,6 +65,12 @@ describe('channel shape dump', () => {
     expect(text).toContain('subscribeButtonStyle=SUBSCRIBE_BUTTON_STYLE_DEFAULT');
     expect(text).toContain('iconName=NOTIFICATIONS_ACTIVE');
     expect(text).toContain('subscriptionStateEntity  subscribed=true');
+  });
+
+  test('keeps a toggle’s small state index and no other number', () => {
+    expect(text).toContain('subscriptionNotificationToggleButtonRenderer  currentStateId=3');
+    expect(text).toContain('subscriptionNotificationToggleButtonRenderer  stateId=2');
+    expect(text).not.toContain('stateId=1234567');
   });
 
   test('counts repeated lines instead of repeating them', () => {

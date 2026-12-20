@@ -10,8 +10,10 @@
  *
  *   written   renderer, view-model and entity key names, as a path; enum-shaped
  *             values under enum-shaped keys (`BADGE_MEMBERS_ONLY`,
- *             `NOTIFICATIONS_ACTIVE`); booleans (`subscribed=true`); how many
- *             times each line occurred
+ *             `NOTIFICATIONS_ACTIVE`); booleans (`subscribed=true`); a state
+ *             index, an integer below 100 under a key ending `stateId`, because
+ *             the classic bell toggle says which of its `states[]` is on with
+ *             `currentStateId` and nothing else; how many times each line occurred
  *   never     any other string (a title, a name, a handle, an id, a URL, a
  *             token, a description), any number, anything under the
  *             response-context block (visitor data lives there)
@@ -34,6 +36,8 @@ const ENUM_KEY = /(style|icon|imageName|iconName|type|state|variant|layout|kind|
  * `iconName` and no other `…Name`: a channel called `ABC` is upper snake case too.)
  */
 const EXCLUDED_KEY = /(id|url|params?|token|tracking|key|data|text|title|label|content)$/i;
+/** The one number written: an index into a toggle's `states[]`. */
+const STATE_ID_KEY = /stateId$/i;
 /** A path segment: a key that names a renderer, a view model, an entity or a command. */
 const NAMED_KEY = /(Renderer|ViewModel|Model|Entity|Command|Endpoint|Action|Payload)$/;
 
@@ -61,6 +65,8 @@ export function channelShapeLines(raw: Json): Map<string, number> {
         add(`${here}  ${key}=${value}`);
       } else if (typeof value === 'string') {
         if (ENUM_KEY.test(key) && !EXCLUDED_KEY.test(key) && ENUM_VALUE.test(value)) add(`${here}  ${key}=${value}`);
+      } else if (typeof value === 'number') {
+        if (STATE_ID_KEY.test(key) && Number.isInteger(value) && value >= 0 && value < 100) add(`${here}  ${key}=${value}`);
       } else if (value !== null && typeof value === 'object') {
         if (NAMED_KEY.test(key)) {
           const next = [...path, key];
