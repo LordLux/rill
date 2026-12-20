@@ -60,26 +60,21 @@ void runSemanticsProbe(ProviderContainer container) {
   });
 }
 
-/// Whether the dump runs: `RILL_SEMANTICS_DUMP=1` asks for it, `=0` refuses it, and with neither it is
-/// **on in a dev build** (no `RILL_VERSION` baked in) — the `AXTree` hunt of October 2026 needs the
-/// node log from every session the developer runs, and a released build, which has a version, never
-/// forces semantics on or writes files unasked. Remove the default on 2026-11-28 (`todo.md` 87).
-bool _dumpWanted() {
-  final asked = Platform.environment['RILL_SEMANTICS_DUMP'];
-  if (asked == '1') return true;
-  if (asked == '0') return false;
-  return const String.fromEnvironment('RILL_VERSION').isEmpty;
-}
+/// Whether the dump runs: only `RILL_SEMANTICS_DUMP=1` asks for it. It was on by default in a dev
+/// build (no `RILL_VERSION`) from 2026-10-06 for the `AXTree` hunt; the hunt ended with every cause
+/// recorded in `architecture.md` F51, and the default was removed 2026-12-15 (`todo.md` 87, closed).
+bool _dumpWanted() => Platform.environment['RILL_SEMANTICS_DUMP'] == '1';
 
 /// `RILL_SEMANTICS_DUMP`: writes the whole semantics tree, with its node ids, to
 /// `%TEMP%\rill-semantics-ring-<n>.txt` once a second, oldest overwritten. It keeps
 /// the last 300 seconds (`RILL_SEMANTICS_DUMP_KEEP=<seconds>` to change it; about 10 KB a file).
 ///
 /// **It follows the platform's semantics and does not turn them on**, except for an explicit
-/// `=1`. Holding a handle from the first frame made a screen reader started after the app see
-/// only an empty window and reject every update (measured 2026-10-23): the bridge was never sent
-/// the nodes that existed before it asked. A dump that is on by default must not change what it
-/// measures, so it waits for Narrator the way the app does.
+/// `=1`. The on-by-default version of this dump forced them on from the first frame, which made a
+/// screen reader started after the app see only an empty window and reject every update (measured
+/// 2026-10-23, `architecture.md` F51): the bridge was never sent the nodes that existed before it
+/// asked. `=1` is an explicit request, so it forces; otherwise the dump waits for a screen reader
+/// the way the app does and measures what is really there.
 ///
 /// The accessibility bridge's errors name a node id and nothing else; the id is only
 /// meaningful against a tree from the same run. Reproduce the error, then read the files

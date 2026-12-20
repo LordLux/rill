@@ -76,15 +76,20 @@ process by hand (the app supervised it back) was enough: the video then played, 
 players left running. So the bad state is in the sidecar, not in mpv. *What* in it is still not
 known (the resolution session, its visitor id, a cached answer for the video).
 
-**An idea to test, now backed by that, not yet a fix:** on this error, restart the sidecar (`RpcClient.restart()`, which
-`RpcClient.onRestarted` already follows by restoring the cookie) and open the video once more. If
-that clears it, the sidecar's state is the cause and the next step is finding *what* in it; if it
-does not, look at the player instead. Before trying it, capture one case: the log around the
-failure, whether the same URL comes back on *Try again*, and what the stream answers when fetched
-directly. Mind item 96: a restarted sidecar forgets open playback sessions.
+**The experiment shipped (Task 42 Part A, 2026-12-15):** on this error the controller restarts the
+sidecar once and opens the video once more — a full re-open, because a restarted sidecar is a new
+process with no playback sessions (item 96) — once per video per session, never in a loop
+(`playback_controller.dart`, `_retryAfterRestart`). So **the next real occurrence says which half
+was stuck, in the log**: `rill: open failed; sidecar restarted; retry ok` means the sidecar was —
+its resolution session, its visitor id, a cached answer — and the next step is finding *what* in
+it; `… retry failed` means it was not the sidecar and the player is where to look. A manual repro
+still starts with the capture: the log around the failure, whether the same URL comes back on
+*Try again*, and what the stream answers when fetched directly.
 
-**Also:** the slate prints the whole signed stream URL, client IP included. It should say what
-failed without it, the URL going to the log only.
+**Done, 2026-12-15 (Task 42 Part A):** the slate no longer prints the signed URL — it says plain
+words, the detail goes to the log only, and every place that can log a stream URL strikes the
+`ip=` value through one helper (`app/lib/data/redact.dart`, `redactStreamIp`).
+`app/test/open_failure_test.dart` holds both halves.
 
 **Done when** the cause is known, and the error clears without restarting Rill.
 
@@ -1987,23 +1992,6 @@ enough in it to find the node can be kept or sent — for the developer testing,
   Sending anything off the machine is a separate, opt-in step; nothing is sent by default.
 - **Do not** try to recover the tree automatically (re-sending semantics) without measuring it:
   the bridge rejects every later update, and a rebuild may or may not clear that.
-
-### 87. Remove the default-on semantics dump (due 2026-11-28)
-
-`RILL_SEMANTICS_DUMP` was made **on by default in a dev build** (no `RILL_VERSION`) on 2026-10-06 to
-collect node logs for the intermittent `AXTree` error. It used to force semantics on, which broke
-Narrator started after the app (2026-10-23); it now follows the platform's semantics and forces them
-only for `=1`. It writes a ring of tree dumps once a second to
-`%TEMP%` and keeps a 4 MB node-change log.
-
-- **On or after 2026-11-28:** delete `_dumpWanted`'s dev-build default in `ui/semantics_probe.dart`
-  (back to `== '1'` only), and the sentences about the default in `docs/configuration.md` and
-  CLAUDE.md "Accessibility".
-- **Before removing:** if the error was seen in that time, check that it is explained
-  (`axtree-error-diagnosis` memory, `architecture.md` F51); if not, extend the date.
-  AXTree errors from dev-build sessions between 2026-10-06 and 2026-10-23 with Narrator started after
-  the app are explained by this and do not count toward extending the date.
-- Released builds were never affected: they carry a version and so need `RILL_SEMANTICS_DUMP=1`.
 
 ### 110. Report the `flutter_windows.dll` accessibility crash upstream
 
