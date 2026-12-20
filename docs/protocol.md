@@ -982,12 +982,10 @@ the raw shape only (hard invariant 1), not from a fixture in this repo. If
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `channel.get` | `{channelId}` or `{url}` | `ChannelPage` — **not implemented** |
-| `channel.tab` | `{channelId, params?, continuation?}` | `ChannelTabResult` — **not implemented** |
-| `channel.about` | `{token}` | `ChannelAbout` — **not implemented** |
-| `channel.search` | `{channelId, params, query?, continuation?}` | `{items[], continuation}` — **not implemented** |
-
-The four are specified ahead of being built (Task 42 §2); the mark goes when each lands.
+| `channel.get` | `{channelId}` or `{url}` | `ChannelPage` |
+| `channel.tab` | `{channelId, params?, continuation?}` | `ChannelTabResult` |
+| `channel.about` | `{token}` | `ChannelAbout` |
+| `channel.search` | `{channelId, params?, query?, continuation?}` | `{items[], continuation}` |
 
 All four read `/browse` with the browse session (cookie or not), so the subscribe
 state and members-only tiles are the viewer's. `architecture.md` F67 has the
@@ -1025,13 +1023,21 @@ measurements behind every rule below.
   out rather than shipped as a redirect.
 - **`channel.search` needs `ChannelPage.searchParams`** and a `query` on the first page;
   later pages pass `continuation` alone.
+- **A continuation page has no header**, so on one only the tiles' `channelId` is filled
+  (from the request); `channelName` stays `''` and the page shows its own header's name.
+- **Every parameter is checked before a request is made:** `channel.get` takes exactly
+  one of `channelId` (a `UC…` id) and `url` (on youtube.com); `channel.tab` needs `params`
+  or `continuation`; `channel.search` needs `params` and `query`, or a `continuation`.
+  Anything else is `BAD_REQUEST`.
 - **Shorts are classified, not removed**, as everywhere else: a Short in a tab or in
   search results is a `VideoItem` with `isShort: true`, and the channel page leaves it out.
-- **The subscribe state is not specified yet.** Anonymous headers carry only a sign-in
-  prompt; how a signed-in header carries "subscribed" and the bell is what the §1.8 dump
-  (`bun run channel-shape`) is for. Until then `isSubscribed` is `false` and
-  `canSubscribe` says whether there is a subscribe button at all (a Topic channel has
-  none).
+- **The subscribe state is read the way the search artist panel's is**, and is not yet
+  measured on a channel page. Anonymously the header's button is a sign-in prompt
+  (`canSubscribe: true`, `isSubscribed: false`); a Topic channel has none
+  (`canSubscribe: false`). Signed in, a `subscribeButtonViewModel` is expected, its state
+  in `frameworkUpdates`' `subscriptionStateEntity` through its `stateEntityStoreKey`
+  (§3.3, verified on the artist panel), with a classic `subscribeButtonRenderer.subscribed`
+  as the fallback. The §1.8 dump (`bun run channel-shape`) is what will confirm it.
 
 ```ts
 type ChannelTabKind = 'home' | 'videos' | 'live' | 'playlists' | 'releases' | 'podcasts' | 'shows' | 'posts';

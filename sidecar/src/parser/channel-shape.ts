@@ -102,19 +102,4 @@ export function renderChannelShape(sections: readonly { label: string; raw: Json
   return `${out.join('\n')}\n`;
 }
 
-/**
- * A tab's slug from its `params`, without trusting the localised title: the
- * params are a base64 protobuf whose first field is the tab's path segment
- * (`videos`, `streams`, `playlists`). Null when it does not decode that way.
- */
-export function tabSlugFromParams(params: string): string | null {
-  try {
-    const bytes = Buffer.from(decodeURIComponent(params).replace(/-/g, '+').replace(/_/g, '/'), 'base64');
-    if (bytes[0] !== 0x12) return null;
-    const length = bytes[1] ?? 0;
-    const slug = bytes.subarray(2, 2 + length).toString('latin1');
-    return /^[a-z]{2,20}$/.test(slug) ? slug : null;
-  } catch {
-    return null;
-  }
-}
+export { tabSlugFromParams } from './channel.ts';

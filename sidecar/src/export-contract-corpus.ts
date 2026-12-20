@@ -7,12 +7,17 @@ import { parsePlaylistMembership } from './actions/playlist.ts';
 import { parseComments } from './parser/comments.ts';
 import { parseFeed } from './parser/feed.ts';
 import { parsePlaylistPage } from './parser/playlist.ts';
+import { parseChannelAbout, parseChannelPage, parseChannelSearch, parseChannelTab } from './parser/channel.ts';
 import { parseVideoDetail } from './parser/video.ts';
 import { parsePlayer } from './parser/player.ts';
 import { chooseAudio } from './playback/audio-tracks.ts';
 import { rankAudio } from './playback/resolve.ts';
 import type {
   ArtistPanel,
+  ChannelAbout,
+  ChannelHeader,
+  ChannelPage,
+  ChannelTabResult,
   Chip,
   CommentsResult,
   FeedItem,
@@ -126,6 +131,14 @@ function sanitiseShelves(shelves: Shelf[], firstIndex: number): Shelf[] {
   return shelves.map((shelf, shelfIndex) => ({
     ...shelf,
     title: shelf.title === null ? null : `Sanitised Title ${shelfIndex + 1}`,
+    // A "view all" names a real playlist or a channel tab's params (Task 42): both replaced.
+    link:
+      shelf.link === null
+        ? null
+        : {
+            playlistId: shelf.link.playlistId === null ? null : `list_${String(shelfIndex + 1).padStart(3, '0')}`,
+            tabParams: shelf.link.tabParams === null ? null : `TAB_PARAMS_${shelfIndex + 1}`,
+          },
     items: shelf.items.map((item) => {
       const index = next++;
       return item.kind === 'post' ? sanitisePost(item, index) : sanitiseItem(item, index);
@@ -375,6 +388,8 @@ async function main() {
 
   for (const [fileIndex, file] of files.entries()) {
     const name = file.replace(/\.json$/, '');
+    // A channel page is not a feed; `exportChannels` reads those through the channel parser.
+    if (file.startsWith('channel-')) continue;
     const raw = JSON.parse(await readFile(join(FIXTURES, file), 'utf8'));
 
     if (file.startsWith('comments')) {
@@ -440,6 +455,7 @@ async function main() {
   }
 
   await exportPlaylistGet(files);
+  await exportChannels(files);
   await exportViewerState();
   await exportPlaybackSource();
 
@@ -526,6 +542,103 @@ function sanitisePlaylistResult(result: PlaylistResult, index: number): Playlist
     items,
     continuation: sanitiseContinuation(result.continuation, index),
   };
+}
+
+/**
+ * A channel header (Task 42). The channel is public, but every string names it, so all of
+ * them are replaced, indexed; the booleans are kept.
+ */
+function sanitiseChannelHeader(header: ChannelHeader, n: number): ChannelHeader {
+  const seq = String(n).padStart(3, '0');
+  const or = <T>(value: T | null, replacement: T): T | null => (value === null ? null : replacement);
+  return {
+    ...header,
+    channelId: `chan_${seq}`,
+    name: `Sanitised Channel ${n}`,
+    handle: or(header.handle, `@sanitised_handle_${n}`),
+    avatarUrl: or(header.avatarUrl, `https://fake.url/avatar${n}.jpg`),
+    bannerUrl: or(header.bannerUrl, `https://fake.url/banner${n}.jpg`),
+    subscriberCountText: or(header.subscriberCountText, `Sanitised Subscribers ${n}`),
+    videoCountText: or(header.videoCountText, `Sanitised Videos ${n}`),
+    countsLabel: or(header.countsLabel, `Sanitised Counts ${n}`),
+    descriptionSnippet: or(header.descriptionSnippet, `Sanitised Snippet ${n}`),
+    firstLinkText: or(header.firstLinkText, `Sanitised Link ${n}`),
+    moreLinksText: or(header.moreLinksText, `Sanitised More Links ${n}`),
+  };
+}
+
+/** A tab page: tiles and posts through their own sanitisers, chips and tokens replaced. */
+function sanitiseChannelTab(result: ChannelTabResult, index: number): ChannelTabResult {
+  const items = result.items.map((item, i) => (item.kind === 'post' ? sanitisePost(item, index + i) : sanitiseItem(item, index + i)));
+  return {
+    ...result,
+    items,
+    shelves: sanitiseShelves(result.shelves, index + items.length),
+    chips: result.chips.map((chip, i) => ({ ...chip, label: `Category ${i + 1}`, token: `CHIP_TOKEN_${i + 1}` })),
+    continuation: sanitiseContinuation(result.continuation, index),
+  };
+}
+
+function sanitiseChannelPage(page: ChannelPage, index: number): ChannelPage {
+  return {
+    header: sanitiseChannelHeader(page.header, index),
+    tabs: page.tabs.map((tab, i) => ({ ...tab, title: `Sanitised Title ${i + 1}`, params: `TAB_PARAMS_${i + 1}` })),
+    droppedTabs: page.droppedTabs.map((_, i) => `Sanitised Tab ${i + 1}`),
+    searchParams: page.searchParams === null ? null : 'SEARCH_PARAMS',
+    aboutToken: sanitiseContinuation(page.aboutToken, index),
+    firstTab: page.firstTab === null ? null : sanitiseChannelTab(page.firstTab, index),
+  };
+}
+
+function sanitiseChannelAbout(about: ChannelAbout, n: number): ChannelAbout {
+  const or = (value: string | null, replacement: string): string | null => (value === null ? null : replacement);
+  return {
+    description: or(about.description, `Sanitised Description ${n}`),
+    artistBio: or(about.artistBio, `Sanitised Bio ${n}`),
+    links: about.links.map((_, i) => ({ title: `Sanitised Title ${i + 1}`, url: 'https://fake.url' })),
+    subscriberCountText: or(about.subscriberCountText, `Sanitised Subscribers ${n}`),
+    videoCountText: or(about.videoCountText, `Sanitised Videos ${n}`),
+    // A public count, kept like every other viewCountText.
+    viewCountText: about.viewCountText,
+    joinedText: or(about.joinedText, `Sanitised Joined ${n}`),
+    country: or(about.country, `Sanitised Country ${n}`),
+    canonicalUrl: or(about.canonicalUrl, `Sanitised Channel Url ${n}`),
+  };
+}
+
+/**
+ * Task 42: one entry per channel method's answer, each through the parser its handler
+ * answers with, from the anonymous `channel-*.json` captures (`src/fixtures.ts`).
+ */
+async function exportChannels(files: string[]): Promise<void> {
+  if (!files.includes('channel-home.json')) {
+    log.info('no channel-home.json on this machine: the channel corpus is left as committed');
+    return;
+  }
+  const load = async (name: string) => JSON.parse(await readFile(join(FIXTURES, name), 'utf8'));
+  const page = parseChannelPage(await load('channel-home.json'), null);
+  const owner = page.header.channelId;
+  const out = async (name: string, value: unknown) => {
+    await writeFile(join(CORPUS, name), JSON.stringify(value, null, 2), 'utf8');
+    log.info(`exported sanitised ${name}`);
+  };
+  await out('channel-page.json', sanitiseChannelPage(page, 70));
+  for (const [index, tab] of (['videos', 'playlists', 'posts'] as const).entries()) {
+    const fixture = `channel-${tab}.json`;
+    if (!files.includes(fixture)) continue;
+    const result = parseChannelTab(await load(fixture), { channelId: owner, continuation: false });
+    await out(`channel-tab-${tab}.json`, sanitiseChannelTab(result, 100 + 50 * index));
+  }
+  if (files.includes('channel-about.json')) {
+    await out('channel-about.json', sanitiseChannelAbout(parseChannelAbout(await load('channel-about.json')), 71));
+  }
+  if (files.includes('channel-search.json')) {
+    const found = parseChannelSearch(await load('channel-search.json'), { channelId: owner, continuation: false });
+    await out('channel-search.json', {
+      items: found.items.map((item, i) => sanitiseItem(item, 300 + i)),
+      continuation: sanitiseContinuation(found.continuation, 72),
+    });
+  }
 }
 
 /**

@@ -21,7 +21,7 @@
  */
 
 import { logger, noteUnknownRenderer } from '../log.ts';
-import type { ArtistPanel, Chip, FeedItem, FeedResult, Shelf, ShelfItem } from '../types.ts';
+import type { ArtistPanel, Chip, FeedItem, FeedResult, Shelf, ShelfItem, ShelfLink } from '../types.ts';
 import { mapArtistPanel, mapChip, mapItem } from './items.ts';
 import { buildShelf, mapPost, mapShortsLockup, SHELF_RENDERERS, shelfTitle } from './shelves.ts';
 import { asArray, contentRoots, get, isObject, str, type Json, type JsonObject } from './tree.ts';
@@ -51,6 +51,8 @@ export interface Collector {
   subscriptionEntities: ReadonlyMap<string, boolean>;
   /** Measurement only (`parser/feed-shape.ts`, Task 37): watches the walk, never changes it. */
   observer?: TraversalObserver;
+  /** A shelf's "view all", read from its container (a channel's Home, Task 42); absent, none. */
+  shelfLink?: (payload: Json) => ShelfLink | null;
 }
 
 /** A shelf under construction: where it sits and what has been collected so far. */
@@ -58,6 +60,7 @@ interface ShelfFrame {
   title: string | null;
   index: number;
   items: ShelfItem[];
+  link: ShelfLink | null;
 }
 
 /**
@@ -85,7 +88,7 @@ export interface TraversalObserver {
  * each button variant would produce. Resolved once per response rather than
  * per panel, though today's vocabulary only ever produces one.
  */
-function subscriptionEntitiesFrom(raw: Json): Map<string, boolean> {
+export function subscriptionEntitiesFrom(raw: Json): Map<string, boolean> {
   const map = new Map<string, boolean>();
   const mutations = asArray(get(raw, 'frameworkUpdates', 'entityBatchUpdate', 'mutations'));
   for (const mutation of mutations) {
@@ -170,7 +173,12 @@ function noteUnmappedShelfTile(name: string, context: string): void {
  */
 function openShelf(collector: Collector, rendererKey: string, payload: Json): ShelfFrame | null {
   if (!collector.collectShelves || !SHELF_RENDERERS.has(normaliseRendererName(rendererKey))) return null;
-  const frame: ShelfFrame = { title: shelfTitle(payload), index: collector.items.length, items: [] };
+  const frame: ShelfFrame = {
+    title: shelfTitle(payload),
+    index: collector.items.length,
+    items: [],
+    link: collector.shelfLink?.(payload) ?? null,
+  };
   collector.frames.push(frame);
   return frame;
 }
@@ -178,7 +186,7 @@ function openShelf(collector: Collector, rendererKey: string, payload: Json): Sh
 function closeShelf(collector: Collector, frame: ShelfFrame | null): void {
   if (!frame) return;
   collector.frames.pop();
-  const shelf = buildShelf(frame.title, frame.index, frame.items);
+  const shelf = buildShelf(frame.title, frame.index, frame.items, frame.link);
   if (shelf) collector.shelves.push(shelf);
 }
 
@@ -329,7 +337,7 @@ export function parseFeed(
   raw: Json,
   context = 'feed',
   observer?: TraversalObserver,
-  options: { shelves?: boolean } = {},
+  options: { shelves?: boolean; shelfLink?: (payload: Json) => ShelfLink | null } = {},
 ): FeedResult {
   const collector: Collector = {
     items: [],
@@ -343,6 +351,7 @@ export function parseFeed(
     artistPanel: null,
     subscriptionEntities: subscriptionEntitiesFrom(raw),
     ...(observer ? { observer } : {}),
+    ...(options.shelfLink ? { shelfLink: options.shelfLink } : {}),
   };
 
   for (const root of contentRoots(raw)) {

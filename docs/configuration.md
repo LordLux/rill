@@ -12,6 +12,8 @@ This document lists all the environment variables read across the Rill project (
 | `YT_VIDEO_STANDARD` | `capture.ts`, `probe-playback.ts` | Standard video id for captures/probes |
 | `YT_SEARCH_QUERY` | `capture.ts` | Search query for capture runs |
 | `YT_ARTIST_QUERY` | `capture.ts` | Artist search query for capture runs |
+| `YT_CHANNEL` | `capture.ts` | The `UC…` channel the channel-page stage captures (Task 42); default a large public creator with members-only uploads |
+| `YT_CHANNEL_QUERY` | `capture.ts` | The query that stage searches the channel with |
 | `YT_VIEWER_VIDEO` | `capture-viewer-state.ts` | Video id for viewer-state captures |
 | `YT_VIEWER_COMMENT_VIDEO` | `capture-viewer-state.ts` | Comment video for viewer-state captures |
 | `YT_VIEWER_DISLIKED_VIDEO` | `capture-viewer-state.ts` | Disliked video for viewer-state captures |
