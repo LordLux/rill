@@ -155,6 +155,10 @@ class RouteTracker extends NavigatorObserver {
   /// The reportable page routes, bottom first.
   final List<Route<dynamic>> _pages = [];
 
+  /// [_pages], read-only: the channel page's "one page per channel in a row" rule
+  /// (Task 42 §3) looks at what is under the watch page.
+  List<Route<dynamic>> get pages => List.unmodifiable(_pages);
+
   /// The navigator [_pages] belongs to. The tracker lives as long as its
   /// container, a navigator may not, and routes left from a previous one would be
   /// reported after a pop in the next.

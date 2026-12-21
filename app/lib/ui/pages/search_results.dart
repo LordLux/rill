@@ -10,6 +10,7 @@ import '../page_wrapper.dart';
 import '../player_shell.dart' show openWatch, rootNavigatorKey;
 import '../widgets/artist_panel_card.dart';
 import '../widgets/feed_view.dart';
+import 'channel.dart' show openChannelPage;
 import 'playlist.dart' show openPlaylistPage;
 
 const String searchRouteName = 'search';
@@ -47,6 +48,12 @@ void openSearchOrVideo(WidgetRef ref, String text) {
   final playlistId = playlistIdFromLink(text);
   if (playlistId != null) {
     openPlaylistPage(playlistId);
+    return;
+  }
+  // A channel link opens the channel page (Task 42 §5), as a playlist link opens its own.
+  final channel = channelTargetFromLink(text);
+  if (channel != null) {
+    openChannelPage(channel);
     return;
   }
   openSearch(ref, text);

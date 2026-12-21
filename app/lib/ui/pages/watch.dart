@@ -37,6 +37,7 @@ import '../widgets/channel_badge.dart';
 import '../widgets/media_tile.dart';
 import '../widgets/queue_panel.dart';
 import '../account_actions.dart';
+import 'channel.dart' show openChannelPage;
 import '../format.dart';
 import '../widgets/save_dialog.dart';
 import '../widgets/share_dialog.dart';
@@ -756,14 +757,23 @@ class _Meta extends ConsumerWidget {
     // the re-fetch is still in flight (Task 31 §2).
     final signedIn = ref.watch(authIdentityProvider.select((identity) => identity.$1));
 
+    // The channel's page (Task 42 §5). With no id there is nothing to open: not clickable.
+    final channelId = detail?.channelId ?? item.channelId;
+    final VoidCallback? openChannel = channelId == null ? null : () => openChannelPage(channelId);
+
     final metaWidget = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        CircleAvatar(
-          radius: 18,
-          backgroundImage: avatar == null ? null : NetworkImage(avatar),
-          onBackgroundImageError: avatar == null ? null : (_, _) {},
-          child: avatar == null ? const Icon(Icons.person, size: 20) : null,
+        KeyboardTap(
+          onTap: openChannel,
+          label: channelId == null ? null : 'Go to channel $channel',
+          borderRadius: 18,
+          child: CircleAvatar(
+            radius: 18,
+            backgroundImage: avatar == null ? null : NetworkImage(avatar),
+            onBackgroundImageError: avatar == null ? null : (_, _) {},
+            child: avatar == null ? const Icon(Icons.person, size: 20) : null,
+          ),
         ),
         const SizedBox(width: 12),
         Column(
@@ -772,12 +782,22 @@ class _Meta extends ConsumerWidget {
             NoTabSelectionArea(
               child: Row(
                 children: [
-                  Text(
-                    channel,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: scheme.onSurface,
+                  // The avatar is the keyboard's way in; the name is a second target for the
+                  // pointer only, so Tab does not stop twice for one action.
+                  ExcludeFocus(
+                    child: MouseRegion(
+                      cursor: openChannel == null ? MouseCursor.defer : SystemMouseCursors.click,
+                      child: GestureDetector(
+                        onTap: openChannel,
+                        child: Text(
+                          channel,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: scheme.onSurface,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                   ChannelBadge(
@@ -813,8 +833,8 @@ class _Meta extends ConsumerWidget {
                 ?? false
               ),
           minHeight: 45,
-          onSubscribe: (channelId) => _setSubscribed(context, ref, channelId, subscribe: true),
-          onUnsubscribe: (channelId) => _setSubscribed(context, ref, channelId, subscribe: false),
+          onSubscribe: (channelId) => setSubscribedFromButton(context, ref, channelId, subscribe: true),
+          onUnsubscribe: (channelId) => setSubscribedFromButton(context, ref, channelId, subscribe: false),
         ),
       ],
     );
@@ -858,35 +878,6 @@ class _Meta extends ConsumerWidget {
 /// button to the page-load snapshot. The container is captured before the call:
 /// the button may well be rebuilt while the request is out, and the result
 /// still belongs in the store.
-Future<bool> _setSubscribed(
-  BuildContext context,
-  WidgetRef ref,
-  String channelId, {
-  required bool subscribe,
-}) async {
-  final messenger = ScaffoldMessenger.of(context);
-  final actions = ref.read(subscriptionActionsProvider.notifier);
-  try {
-    await RpcClient.instance.call(
-      subscribe ? 'action.subscribe' : 'action.unsubscribe',
-      {'channelId': channelId},
-    );
-    actions.set(channelId, subscribe);
-    return true;
-  } on RpcException catch (e) {
-    final signIn = subscribe
-        ? 'Sign in to subscribe'
-        : 'Sign in to unsubscribe';
-    messenger.showSnackBar(
-      SnackBar(content: Text(e.code == 'AUTH_REQUIRED' ? signIn : e.message)),
-    );
-    return false;
-  } on Object catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text('$e')));
-    return false;
-  }
-}
-
 /// `video.info` failed. The video may still be playing, so this is a strip
 /// rather than a page — losing the description is not losing the video.
 class _InfoError extends ConsumerWidget {

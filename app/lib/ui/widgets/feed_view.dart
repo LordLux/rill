@@ -21,6 +21,7 @@ import 'channel_badge.dart';
 import 'feed_grid_metrics.dart';
 import 'feed_skeleton.dart';
 import 'media_tile.dart';
+import '../pages/channel.dart' show openChannelPage;
 import 'shelf_row.dart';
 import 'subscribe_button.dart';
 
@@ -885,7 +886,7 @@ class ChannelTile extends StatelessWidget {
     return InkWell(
       mouseCursor: SystemMouseCursors.click,
       borderRadius: BorderRadius.circular(12),
-      onTap: () {},
+      onTap: () => openChannelPage(channel.id),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 16.0, horizontal: 8.0),
         child: Row(
@@ -989,7 +990,7 @@ class ChannelTile extends StatelessWidget {
     return InkWell(
       mouseCursor: SystemMouseCursors.click,
       borderRadius: BorderRadius.circular(28),
-      onTap: () {},
+      onTap: () => openChannelPage(channel.id),
       child: Padding(
         padding: const EdgeInsets.all(16.0),
         child: Column(
