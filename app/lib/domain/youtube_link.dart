@@ -58,14 +58,16 @@ String? playlistIdFromLink(String text) {
 
 final _channelId = RegExp(r'^UC[\w-]{22}$');
 const _channelPageTabs = {'featured', 'videos', 'streams', 'shorts', 'playlists', 'releases', 'podcasts', 'shows', 'posts', 'community', 'about', 'search', 'store'};
+/// Supported non-default channel tabs kept on the link so `channel.get` lands on that tab.
+const _honouredChannelTabs = {'videos', 'streams', 'playlists', 'releases', 'podcasts', 'shows', 'posts', 'community'};
 
-/// What `channel.get` should open for a pasted channel link: the `UC…` id of a
-/// `/channel/UC…` link, or the link itself for `/@handle`, `/c/…` and `/user/…`
-/// (the sidecar resolves those, Task 42). Null for anything else.
+/// What `channel.get` should open for a pasted channel link: the `UC…` id of a plain
+/// `/channel/UC…` link, or a normalised channel link for `/@handle`, `/c/…`, `/user/…`
+/// and any link naming a supported tab (`/@x/videos`, `/channel/UC…/playlists`, which the
+/// sidecar resolves with that tab's params, Task 42). Null for anything else.
 ///
-/// The same "a link and nothing else" rule and hosts as [videoIdFromLink]. A tab of a
-/// channel (`/@x/videos`) is the channel; a bare `/name` is not taken, because
-/// `youtube.com/feed` or `/results` look the same.
+/// The same "a link and nothing else" rule and hosts as [videoIdFromLink]. A bare `/name`
+/// is not taken, because `youtube.com/feed` or `/results` look the same.
 String? channelTargetFromLink(String text) {
   final uri = _webLink(text);
   if (uri == null || !_isYoutube(uri.host.toLowerCase()) || uri.host.toLowerCase().startsWith('music.')) return null;
@@ -73,13 +75,15 @@ String? channelTargetFromLink(String text) {
   if (segments.isEmpty) return null;
   final rest = segments.skip(segments.first.startsWith('@') ? 1 : 2).toList();
   if (rest.length > 1 || (rest.length == 1 && !_channelPageTabs.contains(rest.single))) return null;
+  final tab = rest.length == 1 && _honouredChannelTabs.contains(rest.single) ? '/${rest.single}' : '';
   final first = segments.first;
   if (first == 'channel') {
     final id = segments.length >= 2 ? segments[1] : null;
-    return id != null && _channelId.hasMatch(id) ? id : null;
+    if (id == null || !_channelId.hasMatch(id)) return null;
+    return tab.isEmpty ? id : 'https://www.youtube.com/channel/$id$tab';
   }
-  if (first.startsWith('@') && first.length > 1) return 'https://www.youtube.com/$first';
-  if ((first == 'c' || first == 'user') && segments.length >= 2) return 'https://www.youtube.com/$first/${segments[1]}';
+  if (first.startsWith('@') && first.length > 1) return 'https://www.youtube.com/$first$tab';
+  if ((first == 'c' || first == 'user') && segments.length >= 2) return 'https://www.youtube.com/$first/${segments[1]}$tab';
   return null;
 }
 

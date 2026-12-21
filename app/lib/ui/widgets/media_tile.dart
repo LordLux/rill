@@ -12,6 +12,7 @@ import '../focus_surface.dart';
 import '../hover_preview.dart';
 import 'channel_badge.dart';
 import '../open_video.dart';
+import '../pages/channel.dart' show openChannelPage;
 import '../spoken.dart';
 import 'shortcut_tooltip.dart';
 
@@ -38,6 +39,14 @@ enum DurationBadgeTone { normal, live, music, station, mix }
 
 /// The reminder CTA on a premiere tile.
 const Key tileNotifyKey = ValueKey('tile-notify');
+
+/// Finds a tile's clickable channel name (and Tab stop) in tests.
+@visibleForTesting
+const Key tileChannelKey = ValueKey('tile-channel');
+
+/// Finds a tile's clickable channel avatar in tests.
+@visibleForTesting
+const Key tileAvatarKey = ValueKey('tile-avatar');
 
 /// `Notify me` — with the date when the card is wide enough to carry it.
 ///
@@ -320,8 +329,9 @@ class _MediaTileState extends State<MediaTile> {
   bool isHovering = false;
 
   /// Keyboard focus on the tile itself, for the ring. `FocusableActionDetector`
-  /// reports it only for a keyboard-reached focus, so a click never draws one.
+  /// reports focus for descendants too, so this is gated on `_tileFocus.hasPrimaryFocus`.
   bool _showFocusRing = false;
+  bool _focusHighlight = false;
 
   /// Hover's visual lift — the growing animation and the highlighted background —
   /// for a pointer *or* keyboard focus. The hover-only buttons stay on
@@ -336,6 +346,40 @@ class _MediaTileState extends State<MediaTile> {
   /// app-wide `FocusRing` leaves it alone.
   final FocusNode _tileFocus = RinglessFocusNode(debugLabel: 'media tile');
   bool isHoveringThumbnail = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _tileFocus.addListener(_syncPrimaryFocus);
+  }
+
+  void _syncPrimaryFocus() {
+    if (!mounted) return;
+    final primary = _focusHighlight && _tileFocus.hasPrimaryFocus;
+    if (primary != _showFocusRing || primary != _focusPreview) {
+      setState(() => _showFocusRing = primary);
+      _focusPreview = primary;
+      _updatePreviewState();
+    }
+  }
+
+  String? get _channelId {
+    final id = widget.spec.channelId;
+    return id != null && id.isNotEmpty ? id : null;
+  }
+
+  String get _channelLabel {
+    final name = widget.spec.primaryLine.trim();
+    return name.isEmpty ? 'Go to channel' : 'Go to channel $name';
+  }
+
+  void _openChannel() {
+    final id = _channelId;
+    if (id == null) return;
+    _wantsPreview = false;
+    _stopPreview();
+    openChannelPage(id);
+  }
 
   /// This tile's preview slot. The shared [HoverPreview] writes to at most one across the grid,
   /// so a running preview rebuilds one builder rather than every tile on screen.
@@ -375,6 +419,7 @@ class _MediaTileState extends State<MediaTile> {
     _previewStateTimer?.cancel();
     _stopPreview();
     _slot.dispose();
+    _tileFocus.removeListener(_syncPrimaryFocus);
     _tileFocus.dispose();
     super.dispose();
   }
@@ -882,6 +927,7 @@ class _MediaTileState extends State<MediaTile> {
     // Metadata area
     Widget bottomArea({bool showAvatar = true}) {
       showAvatar = showAvatar && !widget.spec.isShort;
+      final canOpenChannel = _channelId != null;
       if (widget.size == MediaTileSize.large) {
         // The 3-dot button hangs off the *whole* text column, not off the title
         // row. A `Stack` hit-tests its children only inside its own bounds, and the
@@ -890,94 +936,133 @@ class _MediaTileState extends State<MediaTile> {
         // one-line title (measured 2026-09-20). Nothing showed it while the button
         // was disabled. The column is taller than the button, and the offsets are
         // the same, so nothing on screen moves.
-        return Stack(
-          clipBehavior: Clip.none,
+        Widget largeAvatar() => widget.spec.avatarUrl != null
+            ? CircleAvatar(
+                key: tileAvatarKey,
+                radius: 12,
+                backgroundImage: NetworkImage(widget.spec.avatarUrl!),
+                onBackgroundImageError: (error, stackTrace) {},
+              )
+            : const CircleAvatar(
+                key: tileAvatarKey,
+                radius: 12,
+                child: Icon(Icons.person, size: 16),
+              );
+
+        final largeName = Text(
+          widget.spec.primaryLine,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: scheme.onSurfaceVariant,
+            fontSize: 12,
+          ),
+        );
+
+        final largeChannelRow = Row(
           children: [
-            _quiet(Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.start,
-          children: [
-            // Title
-                SizedBox(
-                  width: double.infinity,
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: 28.0, top: 4.0),
-                    child: _TitleTip(
-                      title: widget.spec.title,
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w400,
-                        color: scheme.onSurface,
+            if (canOpenChannel)
+              Flexible(
+                child: Semantics(
+                  container: true,
+                  child: KeyboardTap(
+                    key: tileChannelKey,
+                    label: _channelLabel,
+                    borderRadius: 6,
+                    onTap: _openChannel,
+                    child: ExcludeSemantics(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (showAvatar) largeAvatar(),
+                          SizedBox(width: showAvatar ? 8 : 0),
+                          Flexible(child: largeName),
+                        ],
                       ),
                     ),
                   ),
                 ),
-            const SizedBox(height: 2),
-            // Views + date
-            if (widget.spec.secondaryLine != null &&
-                widget.spec.secondaryLine!.isNotEmpty)
-              Text(
-                widget.spec.secondaryLine!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+              )
+            else ...[
+              if (showAvatar) _quiet(largeAvatar()),
+              SizedBox(width: showAvatar ? 8 : 0),
+              Flexible(child: _quiet(largeName)),
+            ],
+            _quiet(
+              Transform.translate(
+                offset: const Offset(0, 1),
+                child: ChannelBadge(
+                  channelId: widget.spec.channelId,
+                  isArtistChannel: widget.spec.isArtistChannel,
+                  isVerified: widget.spec.isVerified,
+                  paddingLeft: 4,
+                ),
               ),
-            if (!widget.spec.isShort) ...[
-              const SizedBox(height: 12),
-              // Channel Avatar + Name
-              Row(
-                children: [
-                  if (widget.spec.avatarUrl != null && showAvatar)
-                    CircleAvatar(
-                      radius: 12,
-                      backgroundImage: NetworkImage(widget.spec.avatarUrl!),
-                      onBackgroundImageError: (error, stackTrace) {},
-                    )
-                  else if (showAvatar)
-                    const CircleAvatar(
-                      radius: 12,
-                      child: Icon(Icons.person, size: 16),
-                    ),
-                  SizedBox(width: showAvatar ? 8 : 0),
-                  Flexible(
-                    child: Text(
-                      widget.spec.primaryLine,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: scheme.onSurfaceVariant,
-                        fontSize: 12,
+            ),
+          ],
+        );
+
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.start,
+              children: [
+                // Title
+                _quiet(
+                  SizedBox(
+                    width: double.infinity,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 28.0, top: 4.0),
+                      child: _TitleTip(
+                        title: widget.spec.title,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w400,
+                          color: scheme.onSurface,
+                        ),
                       ),
                     ),
                   ),
-                  Transform.translate(
-                    offset: const Offset(0, 1),
-                    child: ChannelBadge(
-                      channelId: widget.spec.channelId,
-                      isArtistChannel: widget.spec.isArtistChannel,
-                      isVerified: widget.spec.isVerified,
-                      paddingLeft: 4,
+                ),
+                const SizedBox(height: 2),
+                // Views + date
+                if (widget.spec.secondaryLine != null &&
+                    widget.spec.secondaryLine!.isNotEmpty)
+                  _quiet(
+                    Text(
+                      widget.spec.secondaryLine!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
                     ),
                   ),
+                if (!widget.spec.isShort) ...[
+                  const SizedBox(height: 12),
+                  // Channel Avatar + Name
+                  largeChannelRow,
+                  const SizedBox(height: 12),
                 ],
-              ),
-              const SizedBox(height: 12),
-            ],
-            // Description snippet
-            if (widget.spec.descriptionSnippet != null &&
-                widget.spec.descriptionSnippet!.isNotEmpty)
-              Text(
-                widget.spec.descriptionSnippet!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
-              ),
-            TileBadges(
-              badges: widget.spec.badges,
-              isMembersOnly: widget.spec.isMembersOnly,
+                // Description snippet
+                if (widget.spec.descriptionSnippet != null &&
+                    widget.spec.descriptionSnippet!.isNotEmpty)
+                  _quiet(
+                    Text(
+                      widget.spec.descriptionSnippet!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+                    ),
+                  ),
+                _quiet(
+                  TileBadges(
+                    badges: widget.spec.badges,
+                    isMembersOnly: widget.spec.isMembersOnly,
+                  ),
+                ),
+              ],
             ),
-          ],
-            )),
             Positioned(
               top: -1,
               right: -2,
@@ -987,27 +1072,57 @@ class _MediaTileState extends State<MediaTile> {
         );
       }
 
+      Widget? standardAvatar;
+      if (widget.spec.avatarUrl != null && showAvatar) {
+        standardAvatar = Padding(
+          padding: const EdgeInsets.only(top: 4.0),
+          child: CircleAvatar(
+            radius: 18,
+            backgroundImage: NetworkImage(widget.spec.avatarUrl!),
+            onBackgroundImageError: (error, stackTrace) {},
+          ),
+        );
+      } else if (!widget.spec.isStackedCards && showAvatar) {
+        standardAvatar = const Padding(
+          padding: EdgeInsets.only(top: 4.0),
+          child: CircleAvatar(
+            radius: 18,
+            child: Icon(Icons.person, size: 20),
+          ),
+        );
+      }
+
+      final standardNameText = Text(
+        widget.spec.primaryLine,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: scheme.onSurfaceVariant,
+          fontSize: 12,
+        ),
+      );
+
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Channel avatar
-          if (widget.spec.avatarUrl != null && showAvatar)
-            Padding(
-              padding: const EdgeInsets.only(top: 4.0),
-              child: CircleAvatar(
-                radius: 18,
-                backgroundImage: NetworkImage(widget.spec.avatarUrl!),
-                onBackgroundImageError: (error, stackTrace) {},
-              ),
-            )
-          else if (!widget.spec.isStackedCards && showAvatar)
-            Padding(
-              padding: const EdgeInsets.only(top: 4.0),
-              child: const CircleAvatar(
-                radius: 18,
-                child: Icon(Icons.person, size: 20),
-              ),
-            ),
+          // Channel avatar: pointer-only duplicate so Tab stops once per tile's channel
+          // (on the name line below, which exists in every non-Short layout).
+          if (standardAvatar != null)
+            canOpenChannel
+                ? ExcludeSemantics(
+                    child: ExcludeFocus(
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(
+                          key: tileAvatarKey,
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _openChannel,
+                          child: standardAvatar,
+                        ),
+                      ),
+                    ),
+                  )
+                : _quiet(KeyedSubtree(key: tileAvatarKey, child: standardAvatar)),
 
           SizedBox(
             width: widget.spec.isStackedCards || !showAvatar ? 0 : 12,
@@ -1019,112 +1134,125 @@ class _MediaTileState extends State<MediaTile> {
             child: Stack(
               clipBehavior: Clip.none,
               children: [
-            _quiet(Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Title
-                    SizedBox(
-                      width: double.infinity,
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 28.0, top: 0.0),
-                        child: _TitleTip(
-                          title: widget.spec.title,
-                          style: TextStyle(
-                            fontSize: widget.spec.isShort ? 16 : 14,
-                            fontWeight: widget.spec.isShort
-                                ? FontWeight.w600
-                                : FontWeight.w500,
-                            color: scheme.onSurface,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Title
+                    _quiet(
+                      SizedBox(
+                        width: double.infinity,
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 28.0, top: 0.0),
+                          child: _TitleTip(
+                            title: widget.spec.title,
+                            style: TextStyle(
+                              fontSize: widget.spec.isShort ? 16 : 14,
+                              fontWeight: widget.spec.isShort
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                              color: scheme.onSurface,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                const SizedBox(height: 1.5),
-                // Channel name
-                if (!widget.spec.isShort)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          widget.spec.primaryLine,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: scheme.onSurfaceVariant,
-                            fontSize: 12,
+                    const SizedBox(height: 1.5),
+                    // Channel name
+                    if (!widget.spec.isShort)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: canOpenChannel
+                                ? Semantics(
+                                    container: true,
+                                    child: KeyboardTap(
+                                      key: tileChannelKey,
+                                      label: _channelLabel,
+                                      borderRadius: 4,
+                                      onTap: _openChannel,
+                                      child: ExcludeSemantics(child: standardNameText),
+                                    ),
+                                  )
+                                : _quiet(standardNameText),
+                          ),
+                          _quiet(
+                            ChannelBadge(
+                              channelId: widget.spec.channelId,
+                              isArtistChannel: widget.spec.isArtistChannel,
+                              isVerified: widget.spec.isVerified,
+                              paddingLeft: 4,
+                            ),
+                          ),
+                        ],
+                      ),
+                    // Secondary line (view count + published date)
+                    if (widget.spec.secondaryLine != null &&
+                        widget.spec.secondaryLine!.isNotEmpty)
+                      _quiet(
+                        Padding(
+                          padding: EdgeInsets.only(
+                            top: widget.spec.isShort ? 2.0 : 2.0,
+                          ),
+                          child: Text(
+                            widget.spec.secondaryLine!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: scheme.onSurfaceVariant,
+                              fontSize: widget.spec.isShort ? 13 : 12,
+                            ),
                           ),
                         ),
                       ),
-                      ChannelBadge(
-                        channelId: widget.spec.channelId,
-                        isArtistChannel: widget.spec.isArtistChannel,
-                        isVerified: widget.spec.isVerified,
-                        paddingLeft: 4,
-                      ),
-                    ],
-                  ),
-                // Secondary line (view count + published date)
-                if (widget.spec.secondaryLine != null &&
-                    widget.spec.secondaryLine!.isNotEmpty)
-                  Padding(
-                    padding: EdgeInsets.only(
-                      top: widget.spec.isShort ? 2.0 : 2.0,
-                    ),
-                    child: Text(
-                      widget.spec.secondaryLine!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: scheme.onSurfaceVariant,
-                        fontSize: widget.spec.isShort ? 13 : 12,
+                    _quiet(
+                      TileBadges(
+                        badges: widget.spec.badges,
+                        isMembersOnly: widget.spec.isMembersOnly,
+                        topPadding: 4.0,
                       ),
                     ),
-                  ),
-                TileBadges(
-                  badges: widget.spec.badges,
-                  isMembersOnly: widget.spec.isMembersOnly,
-                  topPadding: 4.0,
+                    // **The premiere CTA, at the foot of the card.**
+                    //
+                    // Disabled, like the watch page's: the affordance is real, the
+                    // reminder is not wired to YouTube yet, and a button that looks
+                    // like it worked and did nothing is the worse of the two.
+                    //
+                    // Full width rather than tucked beside the metadata, because it is
+                    // the only thing on this tile that is not describing the video —
+                    // and because the grid's tiles are narrow enough that a button
+                    // sharing a row with a channel name would truncate one of them.
+                    if (widget.spec.premiereAtMs != null)
+                      _quiet(
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              key: tileNotifyKey,
+                              onPressed: null,
+                              icon: const Icon(Icons.notifications_none, size: 16),
+                              label: Text(
+                                tilePremiereLabel(widget.spec.premiereAtMs!),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-                // **The premiere CTA, at the foot of the card.**
-                //
-                // Disabled, like the watch page's: the affordance is real, the
-                // reminder is not wired to YouTube yet, and a button that looks
-                // like it worked and did nothing is the worse of the two.
-                //
-                // Full width rather than tucked beside the metadata, because it is
-                // the only thing on this tile that is not describing the video —
-                // and because the grid's tiles are narrow enough that a button
-                // sharing a row with a channel name would truncate one of them.
-                if (widget.spec.premiereAtMs != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        key: tileNotifyKey,
-                        onPressed: null,
-                        icon: const Icon(Icons.notifications_none, size: 16),
-                        label: Text(
-                          tilePremiereLabel(widget.spec.premiereAtMs!),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            )),
                 Positioned(
                   top: -1,
                   right: -4,
@@ -1178,8 +1306,10 @@ class _MediaTileState extends State<MediaTile> {
               ),
             },
             onShowFocusHighlight: (show) {
-              setState(() => _showFocusRing = show);
-              _focusPreview = show;
+              _focusHighlight = show;
+              final primary = show && _tileFocus.hasPrimaryFocus;
+              setState(() => _showFocusRing = primary);
+              _focusPreview = primary;
               _updatePreviewState();
             },
             child: GestureDetector(

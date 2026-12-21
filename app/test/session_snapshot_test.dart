@@ -101,6 +101,11 @@ void main() {
       ..['page'] = 'playlist'
       ..['pageArgument'] = null;
     expect(SnapshotState.tryDecode(jsonEncode(json))!.page, SnapshotPage.home);
+    json['page'] = 'channel';
+    json['pageArgument'] = null;
+    expect(SnapshotState.tryDecode(jsonEncode(json))!.page, SnapshotPage.home);
+    json['pageArgument'] = 'UCsynthetic000000000000a';
+    expect(SnapshotState.tryDecode(jsonEncode(json))!.page, const SnapshotPage(SnapshotPageKind.channel, 'UCsynthetic000000000000a'));
     json['page'] = 'nonsense';
     expect(SnapshotState.tryDecode(jsonEncode(json))!.page, SnapshotPage.home);
   });

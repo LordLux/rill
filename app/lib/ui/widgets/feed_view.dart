@@ -882,11 +882,14 @@ class ChannelTile extends StatelessWidget {
 
   Widget _buildWide(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final canOpen = channel.id.isNotEmpty;
 
-    return InkWell(
-      mouseCursor: SystemMouseCursors.click,
-      borderRadius: BorderRadius.circular(12),
-      onTap: () => openChannelPage(channel.id),
+    return Semantics(
+      label: canOpen ? 'Go to channel ${channel.name}' : null,
+      child: InkWell(
+        mouseCursor: canOpen ? SystemMouseCursors.click : MouseCursor.defer,
+        borderRadius: BorderRadius.circular(12),
+        onTap: canOpen ? () => openChannelPage(channel.id) : null,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 16.0, horizontal: 8.0),
         child: Row(
@@ -981,16 +984,20 @@ class ChannelTile extends StatelessWidget {
           ],
         ),
       ),
+    ),
     );
   }
 
   Widget _buildSmall(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final canOpen = channel.id.isNotEmpty;
 
-    return InkWell(
-      mouseCursor: SystemMouseCursors.click,
-      borderRadius: BorderRadius.circular(28),
-      onTap: () => openChannelPage(channel.id),
+    return Semantics(
+      label: canOpen ? 'Go to channel ${channel.name}' : null,
+      child: InkWell(
+        mouseCursor: canOpen ? SystemMouseCursors.click : MouseCursor.defer,
+        borderRadius: BorderRadius.circular(28),
+        onTap: canOpen ? () => openChannelPage(channel.id) : null,
       child: Padding(
         padding: const EdgeInsets.all(16.0),
         child: Column(
@@ -1080,6 +1087,7 @@ class ChannelTile extends StatelessWidget {
           ],
         ),
       ),
+    ),
     );
   }
 }

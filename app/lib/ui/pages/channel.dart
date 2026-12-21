@@ -759,7 +759,7 @@ class _AboutDialog extends ConsumerWidget {
                       TextButton.icon(
                         icon: const Icon(Icons.link, size: 18),
                         label: Text(link.title),
-                        onPressed: () => openLink(link.url),
+                        onPressed: () => openLink(link.url, context: context),
                       ),
                   ],
                 ),

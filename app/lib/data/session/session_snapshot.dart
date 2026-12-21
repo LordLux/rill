@@ -181,7 +181,7 @@ class SnapshotQueue {
 }
 
 /// Where the viewer was.
-enum SnapshotPageKind { home, watch, playlist, search }
+enum SnapshotPageKind { home, watch, playlist, search, channel }
 
 class SnapshotPage {
   const SnapshotPage(this.kind, [this.argument]);
@@ -245,9 +245,10 @@ class SnapshotState {
       final kind = SnapshotPageKind.values.where((k) => k.name == json['page']).firstOrNull ?? SnapshotPageKind.home;
       final argument = json['pageArgument'] is String ? json['pageArgument'] as String : null;
       // A page that needs its argument and has none is the home page.
-      final page = (kind == SnapshotPageKind.playlist || kind == SnapshotPageKind.search) && (argument == null || argument.isEmpty)
-          ? SnapshotPage.home
-          : SnapshotPage(kind, argument);
+      final needsArg = kind == SnapshotPageKind.playlist || kind == SnapshotPageKind.search || kind == SnapshotPageKind.channel;
+      final page = needsArg
+          ? (argument == null || argument.isEmpty ? SnapshotPage.home : SnapshotPage(kind, argument))
+          : SnapshotPage(kind);
       final volume = json['volume'];
       final height = json['preferredHeight'];
       final track = json['audioTrackId'];

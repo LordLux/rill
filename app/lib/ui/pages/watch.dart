@@ -6,7 +6,7 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:async/async.dart' show StreamGroup;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
+import '../link_router.dart';
 import '../../data/rpc/client.dart';
 // `Chip` here is Material's. The domain's `Chip` is the feed's filter strip and
 // has no business on this page — hidden rather than aliased so a later edit that
@@ -403,17 +403,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                 text: ' Learn more',
                 style: TextStyle(color: scheme.primary),
                 recognizer: TapGestureRecognizer()
-                  ..onTap = () async {
-                    final url = Uri.parse(
-                      'https://support.google.com/youtube/answer/9706180',
-                    );
-                    if (await canLaunchUrl(url)) {
-                      await launchUrl(
-                        url,
-                        mode: LaunchMode.externalApplication,
-                      );
-                    }
-                  },
+                  ..onTap = () => openInBrowser('https://support.google.com/youtube/answer/9706180'),
               ),
             ],
           ),
@@ -1847,15 +1837,6 @@ class _Description extends StatelessWidget {
   }
 }
 
-/// Hands a URL to whatever the OS registered for it
-const Set<String> _launchableSchemes = {'http', 'https', 'mailto'};
-
-void _openInBrowser(String url) {
-  final uri = Uri.tryParse(url);
-  if (uri == null || !_launchableSchemes.contains(uri.scheme)) return;
-  unawaited(launchUrl(uri, mode: LaunchMode.externalApplication));
-}
-
 class LinkifiedText extends StatefulWidget {
   const LinkifiedText({
     super.key,
@@ -1864,6 +1845,7 @@ class LinkifiedText extends StatefulWidget {
     required this.linkStyle,
     this.maxLines,
     this.overflow,
+    this.onLinkTap,
   });
 
   final String text;
@@ -1871,6 +1853,9 @@ class LinkifiedText extends StatefulWidget {
   final TextStyle linkStyle;
   final int? maxLines;
   final TextOverflow? overflow;
+
+  /// Optional override for opening a link; defaults to [openLink].
+  final void Function(String url)? onLinkTap;
 
   @override
   State<LinkifiedText> createState() => LinkifiedTextState();
@@ -1956,7 +1941,7 @@ class LinkifiedTextState extends State<LinkifiedText> {
       }
       final url = match.group(0)!;
       _links.add((start: match.start, end: match.end, url: url));
-      final recognizer = TapGestureRecognizer()..onTap = () => _openInBrowser(url);
+      final recognizer = TapGestureRecognizer()..onTap = () => _open(url);
       _recognizers.add(recognizer);
       spans.add(
         TextSpan(
@@ -1974,6 +1959,15 @@ class LinkifiedTextState extends State<LinkifiedText> {
       );
     }
     _span = TextSpan(children: spans);
+  }
+
+  void _open(String url) {
+    final override = widget.onLinkTap;
+    if (override != null) {
+      override(url);
+      return;
+    }
+    openLink(url, context: context);
   }
 
   @override
@@ -2002,7 +1996,7 @@ class LinkifiedTextState extends State<LinkifiedText> {
             child: IgnorePointer(
               child: KeyboardTap(
                 label: target.url,
-                onTap: () => _openInBrowser(target.url),
+                onTap: () => _open(target.url),
                 child: const SizedBox.expand(),
               ),
             ),

@@ -9,16 +9,20 @@ import 'package:silky_scroll/silky_scroll.dart';
 
 import '../../domain/comment.dart';
 import '../../domain/feed_item.dart' as domain;
+import '../../domain/youtube_link.dart' show placeholderVideoItem;
 import '../../data/comments_source.dart';
 import '../../data/rpc/client.dart';
 import '../../theme/tokens.dart';
 import '../auth_controller.dart';
 import '../focus_ring.dart' show KeyboardNavigation;
 import '../focus_surface.dart';
+import '../link_router.dart' show openLink;
 import '../open_video.dart' show copyToClipboard;
+import '../pages/channel.dart' show openChannelPage;
 import '../playback_controller.dart';
 import '../player/action_feedback.dart';
 import '../player/controls.dart' show formatClock;
+import '../player_shell.dart' show openWatch;
 import 'channel_badge.dart';
 import 'comment_composer.dart';
 import 'shortcut_tooltip.dart';
@@ -744,6 +748,7 @@ class _CommentsSectionState extends ConsumerState<CommentsSection> {
         padding: EdgeInsets.only(bottom: endsBlock ? 16.0 : 0),
         child: CommentTile(
           comment: thread,
+          videoId: widget.videoId,
           deleting: _deleting.contains(thread.id),
           onDelete: () => _confirmDelete(thread),
           onReply: thread.replyParams != null && !replying ? () => _startReply(thread) : null,
@@ -864,6 +869,7 @@ class _CommentsSectionState extends ConsumerState<CommentsSection> {
         padding: EdgeInsets.only(left: _replyIndent * safeDepth, top: 12.0, bottom: endsBlock ? 32.0 : 16.0),
         child: CommentTile(
           comment: reply,
+          videoId: widget.videoId,
           deleting: deleting,
           onDelete: () => _confirmDelete(reply, parent: thread),
           onRate: _voteDisabledReason == null ? (target) => _rate(reply, target, parent: thread) : null,
@@ -1055,6 +1061,7 @@ class CommentTile extends ConsumerWidget {
   const CommentTile({
     super.key,
     required this.comment,
+    this.videoId,
     this.deleting = false,
     this.onDelete,
     this.onReply,
@@ -1068,6 +1075,7 @@ class CommentTile extends ConsumerWidget {
   });
 
   final Comment comment;
+  final String? videoId;
 
   /// A delete of this comment is in flight: the button is disabled.
   final bool deleting;
@@ -1118,7 +1126,25 @@ class CommentTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
-    // Each comment is its own Tab group — vote, reply, copy link, its replies
+    final channelId = comment.authorChannelId;
+    final VoidCallback? openChannel = channelId != null && channelId.isNotEmpty ? () => openChannelPage(channelId) : null;
+    final avatar = CircleAvatar(
+      // Empty for a comment just posted that the server has not echoed
+      // back (`_postComment`'s stand-in) — `NetworkImage('')` is an image
+      // error, not a blank, so it is left out instead.
+      backgroundImage: comment.authorAvatarUrl.isEmpty ? null : NetworkImage(comment.authorAvatarUrl),
+      onBackgroundImageError: comment.authorAvatarUrl.isEmpty ? null : (_, _) {},
+      radius: 16,
+    );
+    final authorText = Text(
+      comment.authorName,
+      style: TextStyle(
+        fontWeight: comment.isUploader ? FontWeight.bold : FontWeight.w500,
+        fontSize: 13,
+        color: scheme.onSurface,
+      ),
+    );
+    // Each comment is its own Tab group — author, vote, reply, copy link, its replies
     // toggle — so Tab finishes one comment before starting the next, instead of
     // sorting every button in the thread by where it sits on screen.
     return FocusSurface(child: _HoverScope(
@@ -1129,14 +1155,14 @@ class CommentTile extends ConsumerWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              CircleAvatar(
-                // Empty for a comment just posted that the server has not echoed
-                // back (`_postComment`'s stand-in) — `NetworkImage('')` is an image
-                // error, not a blank, so it is left out instead.
-                backgroundImage: comment.authorAvatarUrl.isEmpty ? null : NetworkImage(comment.authorAvatarUrl),
-                onBackgroundImageError: comment.authorAvatarUrl.isEmpty ? null : (_, _) {},
-                radius: 16,
-              ),
+              openChannel == null
+                  ? avatar
+                  : KeyboardTap(
+                      onTap: openChannel,
+                      label: 'Go to channel ${comment.authorName}',
+                      borderRadius: 16,
+                      child: ExcludeSemantics(child: avatar),
+                    ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -1144,14 +1170,20 @@ class CommentTile extends ConsumerWidget {
                   children: [
                     Row(
                       children: [
-                        Text(
-                          comment.authorName,
-                          style: TextStyle(
-                            fontWeight: comment.isUploader ? FontWeight.bold : FontWeight.w500,
-                            fontSize: 13,
-                            color: scheme.onSurface,
+                        if (openChannel == null)
+                          authorText
+                        else
+                          // The avatar is the keyboard's Tab stop; the name is a pointer-only
+                          // duplicate, matching the watch page's channel header.
+                          ExcludeFocus(
+                            child: MouseRegion(
+                              cursor: SystemMouseCursors.click,
+                              child: GestureDetector(
+                                onTap: openChannel,
+                                child: authorText,
+                              ),
+                            ),
                           ),
-                        ),
                         // The same badge, and tooltip, as everywhere else a channel is named.
                         ChannelBadge(
                           channelId: comment.authorChannelId,
@@ -1186,7 +1218,7 @@ class CommentTile extends ConsumerWidget {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    _CommentText(text: comment.text, expanded: textExpanded, onToggle: onToggleText),
+                    _CommentText(text: comment.text, videoId: videoId, expanded: textExpanded, onToggle: onToggleText),
                   ],
                 ),
               ),
@@ -1419,51 +1451,99 @@ class _HoverScopeState extends State<_HoverScope> {
   }
 }
 
-class _CommentText extends ConsumerWidget {
-  const _CommentText({required this.text, required this.expanded, required this.onToggle});
+class _CommentText extends ConsumerStatefulWidget {
+  const _CommentText({required this.text, this.videoId, required this.expanded, required this.onToggle});
 
   final CommentText text;
+  final String? videoId;
   final bool expanded;
   final VoidCallback? onToggle;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_CommentText> createState() => _CommentTextState();
+}
+
+class _CommentTextState extends ConsumerState<_CommentText> {
+  final List<TapGestureRecognizer> _recognizers = [];
+
+  @override
+  void dispose() {
+    _disposeRecognizers();
+    super.dispose();
+  }
+
+  void _disposeRecognizers() {
+    for (final recognizer in _recognizers) {
+      recognizer.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  TapGestureRecognizer? _recognizerFor(CommentCommandRun run) {
+    final isSameVideoTimestamp = run.startTimeSeconds != null && (run.videoId == null || run.videoId == widget.videoId);
+    if (isSameVideoTimestamp) {
+      final r = TapGestureRecognizer()
+        ..onTap = () {
+          final target = Duration(seconds: run.startTimeSeconds!);
+          final duration = ref.read(playbackProvider).hold?.duration ?? ref.read(playbackEngineProvider).duration;
+          ref.read(actionFeedbackProvider.notifier).seekTo(
+                formatClock(target),
+                fraction: duration > Duration.zero ? target.inMilliseconds / duration.inMilliseconds : null,
+              );
+          ref.read(playbackEngineProvider).seek(target);
+        };
+      _recognizers.add(r);
+      return r;
+    }
+    if (run.videoId != null && run.videoId!.isNotEmpty) {
+      final id = run.videoId!;
+      final r = TapGestureRecognizer()..onTap = () => openWatch(ref, placeholderVideoItem(id));
+      _recognizers.add(r);
+      return r;
+    }
+    if (run.url != null && run.url!.isNotEmpty) {
+      final url = run.url!;
+      final r = TapGestureRecognizer()..onTap = () => openLink(url, context: context);
+      _recognizers.add(r);
+      return r;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _disposeRecognizers();
+    final text = widget.text;
+    final content = text.content;
     InlineSpan contentSpan;
     if (text.commandRuns == null && text.styleRuns == null) {
-      contentSpan = TextSpan(text: text.content);
+      contentSpan = TextSpan(text: content);
     } else {
       final spans = <TextSpan>[];
       int currentOffset = 0;
       final commands = List.of(text.commandRuns ?? <CommentCommandRun>[])..sort((a, b) => a.startIndex.compareTo(b.startIndex));
 
       for (final run in commands) {
-        if (run.startIndex > currentOffset) {
-          spans.add(TextSpan(text: text.content.substring(currentOffset, run.startIndex)));
+        final start = run.startIndex.clamp(0, content.length);
+        final end = (run.startIndex + run.length).clamp(start, content.length);
+        if (start < currentOffset) continue;
+        if (start > currentOffset) {
+          spans.add(TextSpan(text: content.substring(currentOffset, start)));
         }
-        final runText = text.content.substring(run.startIndex, run.startIndex + run.length);
-        final isTimestamp = run.startTimeSeconds != null;
+        final runText = content.substring(start, end);
+        final recognizer = _recognizerFor(run);
         spans.add(
           TextSpan(
             text: runText,
             style: TextStyle(color: Theme.of(context).colorScheme.primary),
-            recognizer: isTimestamp
-                ? (TapGestureRecognizer()
-                    ..onTap = () {
-                      final target = Duration(seconds: run.startTimeSeconds!);
-                      final duration = ref.read(playbackProvider).hold?.duration ?? ref.read(playbackEngineProvider).duration;
-                      ref.read(actionFeedbackProvider.notifier).seekTo(
-                            formatClock(target),
-                            fraction: duration > Duration.zero ? target.inMilliseconds / duration.inMilliseconds : null,
-                          );
-                      ref.read(playbackEngineProvider).seek(target);
-                    })
-                : null,
+            recognizer: recognizer,
+            mouseCursor: recognizer != null ? SystemMouseCursors.click : null,
           ),
         );
-        currentOffset = run.startIndex + run.length;
+        currentOffset = end;
       }
-      if (currentOffset < text.content.length) {
-        spans.add(TextSpan(text: text.content.substring(currentOffset)));
+      if (currentOffset < content.length) {
+        spans.add(TextSpan(text: content.substring(currentOffset)));
       }
       contentSpan = TextSpan(children: spans);
     }
@@ -1480,6 +1560,7 @@ class _CommentText extends ConsumerWidget {
         )..layout(maxWidth: constraints.maxWidth);
 
         final isOverflowing = painter.didExceedMaxLines;
+        painter.dispose();
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1492,19 +1573,19 @@ class _CommentText extends ConsumerWidget {
             NoTabSelectionArea(
               child: RichText(
                 text: span,
-                maxLines: expanded ? null : 4,
-                overflow: expanded ? TextOverflow.visible : (isOverflowing ? TextOverflow.ellipsis : TextOverflow.clip),
+                maxLines: widget.expanded ? null : 4,
+                overflow: widget.expanded ? TextOverflow.visible : (isOverflowing ? TextOverflow.ellipsis : TextOverflow.clip),
               ),
             ),
             if (isOverflowing)
               MouseRegion(
                 cursor: SystemMouseCursors.click,
                 child: KeyboardTap(
-                  onTap: onToggle,
+                  onTap: widget.onToggle,
                   child: Padding(
                     padding: const EdgeInsets.only(top: 4.0, bottom: 4.0, right: 16.0),
                     child: Text(
-                      expanded ? 'Read less' : 'Read more',
+                      widget.expanded ? 'Read less' : 'Read more',
                       style: TextStyle(
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                         fontSize: 13,

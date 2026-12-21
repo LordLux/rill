@@ -76,6 +76,12 @@ export function tabSlugFromParams(params: string): string | null {
   }
 }
 
+/** Whether `params` decodes to a channel tab kind this app renders. */
+export function isSupportedTabParams(params: string): boolean {
+  const slug = tabSlugFromParams(params);
+  return slug !== null && slug in TAB_KINDS;
+}
+
 /** A chip token for a params reload (`channel.tab` decodes it). */
 export function paramsToken(params: string): string {
   return `${PARAMS_TOKEN}${params}`;

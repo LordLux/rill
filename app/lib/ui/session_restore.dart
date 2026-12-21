@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/session/session_snapshot.dart';
 import '../domain/feed_item.dart';
+import 'pages/channel.dart' show channelRouteName, openChannelPage;
 import 'pages/playlist.dart' show openPlaylistPage, playlistRouteName;
 import 'pages/search_results.dart' show openSearchIn, searchRouteName;
 import 'playback_controller.dart';
@@ -96,6 +97,7 @@ typedef SessionRead = T Function<T>(ProviderListenable<T> provider);
     watchRouteName => const SnapshotPage(SnapshotPageKind.watch),
     playlistRouteName when argument is String => SnapshotPage(SnapshotPageKind.playlist, argument),
     searchRouteName when argument is String => SnapshotPage(SnapshotPageKind.search, argument),
+    channelRouteName when argument is String => SnapshotPage(SnapshotPageKind.channel, argument),
     _ => SnapshotPage.home,
   };
 
@@ -359,6 +361,8 @@ void _openPage(ProviderContainer container, SnapshotPage page) {
       openPlaylistPage(page.argument!);
     case SnapshotPageKind.search:
       openSearchIn(container, page.argument!);
+    case SnapshotPageKind.channel:
+      openChannelPage(page.argument!, container: container);
     case SnapshotPageKind.home:
       break;
   }

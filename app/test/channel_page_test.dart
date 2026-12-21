@@ -356,12 +356,16 @@ void main() {
   });
 
   group('channel links', () {
-    test('a channel link names the channel; anything else is not one', () {
+    test('a channel link names the channel (preserving supported tabs); anything else is not one', () {
       expect(channelTargetFromLink('https://www.youtube.com/channel/UCsynthetic000000000000a'), 'UCsynthetic000000000000a');
+      expect(channelTargetFromLink('https://www.youtube.com/channel/UCsynthetic000000000000a/videos'), 'https://www.youtube.com/channel/UCsynthetic000000000000a/videos');
+      expect(channelTargetFromLink('https://www.youtube.com/channel/UCsynthetic000000000000a/shorts'), 'UCsynthetic000000000000a');
       expect(channelTargetFromLink('youtube.com/@synthetic'), 'https://www.youtube.com/@synthetic');
-      expect(channelTargetFromLink('https://m.youtube.com/@synthetic/videos'), 'https://www.youtube.com/@synthetic');
+      expect(channelTargetFromLink('https://m.youtube.com/@synthetic/videos'), 'https://www.youtube.com/@synthetic/videos');
+      expect(channelTargetFromLink('https://m.youtube.com/@synthetic/featured'), 'https://www.youtube.com/@synthetic');
+      expect(channelTargetFromLink('https://m.youtube.com/@synthetic/shorts'), 'https://www.youtube.com/@synthetic');
       expect(channelTargetFromLink('https://www.youtube.com/c/Synthetic'), 'https://www.youtube.com/c/Synthetic');
-      expect(channelTargetFromLink('https://www.youtube.com/user/synthetic/playlists'), 'https://www.youtube.com/user/synthetic');
+      expect(channelTargetFromLink('https://www.youtube.com/user/synthetic/playlists'), 'https://www.youtube.com/user/synthetic/playlists');
       expect(channelTargetFromLink('https://www.youtube.com/watch?v=abcdefghijk'), isNull);
       expect(channelTargetFromLink('https://www.youtube.com/@synthetic/videos/extra'), isNull);
       expect(channelTargetFromLink('https://www.youtube.com/feed/subscriptions'), isNull);

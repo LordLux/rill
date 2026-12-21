@@ -298,6 +298,63 @@ void main() {
       expect(await menuOf(tester, playlist), [('Copy link', true)]);
     });
 
+    testWidgets('Go to channel appears only on Shorts with a channelId', (tester) async {
+      const normalWithChannel = FeedItem.video(
+        kind: 'video',
+        id: 'bbbbbbbbbbb',
+        title: 'Normal video',
+        channelName: 'Channel',
+        channelId: 'UCsynthetic000000000000a',
+        thumbnailUrl: 'https://i.ytimg.com/vi/bbbbbbbbbbb/hq.jpg',
+        isLive: false,
+        canWatchLater: true,
+        canAddToQueue: true,
+      );
+      const shortWithChannel = FeedItem.video(
+        kind: 'video',
+        id: 'ccccccccccc',
+        title: 'A Short',
+        channelName: 'Channel',
+        channelId: 'UCsynthetic000000000000a',
+        thumbnailUrl: 'https://i.ytimg.com/vi/ccccccccccc/hq.jpg',
+        isLive: false,
+        isShort: true,
+        canWatchLater: true,
+        canAddToQueue: true,
+      );
+      const shortWithoutChannel = FeedItem.video(
+        kind: 'video',
+        id: 'ddddddddddd',
+        title: 'Anonymous Short',
+        channelName: 'Channel',
+        thumbnailUrl: 'https://i.ytimg.com/vi/ddddddddddd/hq.jpg',
+        isLive: false,
+        isShort: true,
+        canWatchLater: true,
+        canAddToQueue: true,
+      );
+
+      expect(await menuOf(tester, normalWithChannel), [
+        ('Add to queue', true),
+        ('Save to Watch Later', true),
+        ('Save to playlist…', true),
+        ('Share', true),
+      ]);
+      expect(await menuOf(tester, shortWithChannel), [
+        ('Add to queue', true),
+        ('Save to Watch Later', true),
+        ('Save to playlist…', true),
+        ('Go to channel', true),
+        ('Share', true),
+      ]);
+      expect(await menuOf(tester, shortWithoutChannel), [
+        ('Add to queue', true),
+        ('Save to Watch Later', true),
+        ('Save to playlist…', true),
+        ('Share', true),
+      ]);
+    });
+
     test('a kind with no link has no menu at all, so its button stays disabled', () {
       expect(tileLinkFor(channel), isNull);
       expect(tileLinkFor(const FeedItem.unknown(kind: 'unknown')), isNull);

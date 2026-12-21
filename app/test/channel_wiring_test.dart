@@ -1,0 +1,887 @@
+/// Channel wiring across every §5 surface, the unified link router, PostCard attachments,
+/// and Mutation 4 (a tile's avatar click must never start the video or its hover preview).
+///
+/// Layout-independent (§6): finds controls by keys and semantics labels, never tree
+/// positions or sizes.
+library;
+
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:rill/data/rpc/client.dart';
+import 'package:rill/domain/artist_panel.dart';
+import 'package:rill/domain/channel.dart';
+import 'package:rill/domain/comment.dart';
+import 'package:rill/domain/feed_item.dart';
+import 'package:rill/domain/playback_source.dart';
+import 'package:rill/domain/shelf.dart';
+import 'package:rill/domain/video_detail.dart';
+import 'package:rill/theme/accent.dart';
+import 'package:rill/theme/app_theme.dart';
+import 'package:rill/ui/auth_controller.dart';
+import 'package:rill/ui/channel_controller.dart';
+import 'package:rill/ui/hover_preview.dart';
+import 'package:rill/ui/link_router.dart';
+import 'package:rill/ui/pages/channel.dart';
+import 'package:rill/ui/pages/playlist.dart';
+import 'package:rill/ui/pages/search_results.dart' show openSearchOrVideo;
+import 'package:rill/ui/pages/watch.dart' show LinkifiedText, WatchPage;
+import 'package:rill/ui/playback_controller.dart';
+import 'package:rill/ui/player/view_mode.dart';
+import 'package:rill/ui/player/window_chrome.dart';
+import 'package:rill/ui/player_shell.dart';
+import 'package:rill/ui/queue_controller.dart';
+import 'package:rill/ui/video_info.dart';
+import 'package:rill/ui/widgets/artist_panel_card.dart';
+import 'package:rill/ui/widgets/comments_section.dart';
+import 'package:rill/ui/widgets/feed_view.dart' show ChannelTile;
+import 'package:rill/ui/widgets/media_tile.dart';
+import 'package:rill/ui/widgets/post_card.dart';
+import 'package:rill/ui/widgets/queue_panel.dart';
+
+import 'fake_engine.dart';
+
+const _chanId = 'UCsynthetic000000000000a';
+const _otherChanId = 'UCsynthetic000000000000b';
+
+class _StubChannelService implements ChannelService {
+  final opened = <String>[];
+
+  @override
+  Future<ChannelPage> get(String target) async {
+    opened.add(target);
+    return const ChannelPage(
+      header: ChannelHeader(channelId: _chanId, name: 'Synthetic Channel'),
+      tabs: [],
+      droppedTabs: [],
+      searchParams: null,
+      aboutToken: null,
+      firstTab: null,
+    );
+  }
+
+  @override
+  Future<ChannelTabResult> tab(String channelId, {String? params, String? continuation}) async =>
+      const ChannelTabResult(kind: null, items: [], shelves: [], chips: [], continuation: null);
+
+  @override
+  Future<ChannelAbout> about(String token) async => const ChannelAbout();
+
+  @override
+  Future<ChannelSearchResult> search(String channelId, {String? params, String? query, String? continuation}) async =>
+      const ChannelSearchResult(items: [], continuation: null);
+}
+
+class _StubMixService implements MixService {
+  _StubMixService({this.ownerChannelId});
+
+  final String? ownerChannelId;
+  final requestedPlaylists = <String>[];
+
+  @override
+  Future<PlaylistResult> getPlaylist(String playlistId, {String? continuation}) async {
+    requestedPlaylists.add(playlistId);
+    return PlaylistResult(
+      header: PlaylistHeader(
+        thumbnailUrl: null,
+        ownerName: 'Playlist Owner',
+        ownerChannelId: ownerChannelId,
+        ownerAvatarUrl: null,
+        viewCountText: null,
+        description: null,
+        visibility: 'public',
+        backgroundColor: null,
+        isOwnedByViewer: false,
+      ),
+      title: 'Synthetic Playlist',
+      videoCount: 1,
+      items: const [],
+    );
+  }
+
+  @override
+  Future<MixStart> start(String playlistId, {String? videoId, String? params}) async => throw UnimplementedError();
+
+  @override
+  Future<MixExtension> extend(String playlistId, String afterVideoId) async => throw UnimplementedError();
+}
+
+class _SilentPlayback extends PlaybackController {
+  @override
+  PlaybackState build() => const PlaybackState();
+}
+
+class _AnonymousAuth extends AuthController {
+  @override
+  AuthState build() => const AuthState(status: AuthStatus.anonymous);
+}
+
+VideoItem _video({
+  String id = 'vid00000001',
+  String title = 'Synthetic Video',
+  String channelName = 'Synthetic Creator',
+  String? channelId = _chanId,
+  bool isShort = false,
+}) =>
+    VideoItem(
+      kind: 'video',
+      id: id,
+      title: title,
+      channelName: channelName,
+      channelId: channelId,
+      thumbnailUrl: '',
+      isLive: false,
+      isShort: isShort,
+      canWatchLater: true,
+      canAddToQueue: true,
+    );
+
+/// Mounts [home] under `rootNavigatorKey` + `RouteTracker` so `openChannelPage`,
+/// `openPlaylistPage` and `openWatchIn` push real routes we can inspect directly.
+Future<({ProviderContainer container, _StubChannelService channels, _StubMixService playlists})> _mount(
+  WidgetTester tester,
+  Widget home, {
+  String? playlistOwnerChannelId,
+  List<dynamic> extraOverrides = const [],
+  Size size = const Size(1400, 1000),
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+
+  final channels = _StubChannelService();
+  final playlists = _StubMixService(ownerChannelId: playlistOwnerChannelId);
+  final engine = FakeEngine();
+  final container = ProviderContainer(
+    overrides: [
+      channelServiceProvider.overrideWithValue(channels),
+      mixServiceProvider.overrideWithValue(playlists),
+      playbackEngineProvider.overrideWithValue(engine),
+      windowChromeProvider.overrideWithValue(NoWindowChrome()),
+      authProvider.overrideWith(_AnonymousAuth.new),
+      playbackProvider.overrideWith(_SilentPlayback.new),
+      videoInfoProvider('abcdefghijk').overrideWith(
+        (_) async => const VideoDetail(
+          id: 'abcdefghijk',
+          title: 'Linked Video',
+          channelName: 'Linked Creator',
+          channelId: _chanId,
+          isLive: false,
+          myRating: VideoRating.none,
+          isSubscribed: false,
+        ),
+      ),
+      videoInfoProvider('attachedVid').overrideWith(
+        (_) async => const VideoDetail(
+          id: 'attachedVid',
+          title: 'Attached Clip',
+          channelName: 'Synthetic Creator',
+          channelId: _chanId,
+          isLive: false,
+          myRating: VideoRating.none,
+          isSubscribed: false,
+        ),
+      ),
+      ...extraOverrides.cast(),
+    ],
+  );
+  addTearDown(container.dispose);
+
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: Consumer(
+        builder: (context, ref, _) => MaterialApp(
+          theme: buildRillTheme(kDefaultAccent),
+          navigatorKey: rootNavigatorKey,
+          navigatorObservers: [ref.watch(routeTrackerProvider)],
+          home: Scaffold(body: home),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return (container: container, channels: channels, playlists: playlists);
+}
+
+List<(String?, Object?)> _routes(ProviderContainer container) => [
+      for (final route in container.read(routeTrackerProvider).pages.skip(1))
+        (route.settings.name, route.settings.arguments),
+    ];
+
+/// Presses Tab until the node with primary focus is inside the widget matching [target],
+/// then sends Enter. Asserts the control is reachable by keyboard.
+Future<void> _tabToAndActivate(WidgetTester tester, Finder target, {int maxTabs = 40}) async {
+  final targetElement = tester.element(target);
+  bool reached() {
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    if (focusContext == null) return false;
+    var hit = focusContext == targetElement;
+    if (!hit) {
+      focusContext.visitAncestorElements((ancestor) {
+        if (ancestor == targetElement) {
+          hit = true;
+          return false;
+        }
+        return true;
+      });
+    }
+    return hit;
+  }
+
+  for (var i = 0; i < maxTabs && !reached(); i++) {
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+  }
+  expect(reached(), isTrue, reason: 'Tab never reached $target');
+  await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  late List<String> browserUrls;
+
+  setUp(() {
+    browserUrls = [];
+    externalBrowserOpenerForTest = browserUrls.add;
+  });
+
+  tearDown(() {
+    externalBrowserOpenerForTest = null;
+  });
+
+  tearDownAll(() => RpcClient.instance.killForTestAndWait());
+
+  group('MediaTile avatar and channel name (including Mutation 4)', () {
+    HoverPreview makePreview(List<String> resolved) {
+      final preview = HoverPreview(
+        engineFactory: FakeEngine.new,
+        shell: FakeEngine(),
+        isAudioOnly: () => false,
+        delay: const Duration(milliseconds: 50),
+        resolve: (videoId) async {
+          resolved.add(videoId);
+          return const PlaybackSource(
+            sessionId: 'preview-1',
+            durationMs: 60000,
+            variants: [],
+          );
+        },
+        captionList: (_) async => const [],
+      );
+      addTearDown(preview.dispose);
+      return preview;
+    }
+
+    testWidgets('standard tile: avatar and name open channel without starting video or hover preview', (tester) async {
+      final semantics = tester.ensureSemantics();
+      var videoOpens = 0;
+      final previewResolved = <String>[];
+      final preview = makePreview(previewResolved);
+      final item = _video();
+
+      final env = await _mount(
+        tester,
+        HoverPreviewScope(
+          preview: preview,
+          child: SizedBox(
+            width: 320,
+            child: MediaTile(spec: specFor(item)!, onTap: () => videoOpens++),
+          ),
+        ),
+      );
+
+      // Hover avatar and click: opens channel, never starts video or hover preview (Mutation 4).
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.byKey(tileAvatarKey)));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(previewResolved, isEmpty, reason: 'hovering the avatar must not start a preview');
+
+      await tester.tap(find.byKey(tileAvatarKey));
+      await tester.pumpAndSettle();
+      expect(videoOpens, 0, reason: 'clicking the avatar must not start the video (Mutation 4)');
+      expect(previewResolved, isEmpty);
+      expect(_routes(env.container), [(channelRouteName, _chanId)]);
+
+      // Pop back and click the channel name line.
+      rootNavigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      await mouse.moveTo(tester.getCenter(find.byKey(tileChannelKey)));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(previewResolved, isEmpty, reason: 'hovering the channel name must not start a preview');
+
+      await tester.tap(find.byKey(tileChannelKey));
+      await tester.pumpAndSettle();
+      expect(videoOpens, 0, reason: 'clicking the channel name must not start the video');
+      expect(_routes(env.container), [(channelRouteName, _chanId)]);
+
+      // Pop back and reach the channel link by keyboard; label is "Go to channel <name>".
+      rootNavigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Go to channel Synthetic Creator'), findsOneWidget);
+      await _tabToAndActivate(tester, find.byKey(tileChannelKey));
+      expect(videoOpens, 0);
+      expect(previewResolved, isEmpty, reason: 'focusing the channel link must not trigger focus preview');
+      expect(_routes(env.container), [(channelRouteName, _chanId)]);
+      semantics.dispose();
+    });
+
+    testWidgets('wide-large tile: avatar and name open channel without starting video', (tester) async {
+      var videoOpens = 0;
+      final item = _video();
+      final env = await _mount(
+        tester,
+        SizedBox(
+          width: 800,
+          child: MediaTile.wide(spec: specFor(item)!, size: MediaTileSize.large, onTap: () => videoOpens++),
+        ),
+      );
+
+      await tester.tap(find.byKey(tileAvatarKey));
+      await tester.pumpAndSettle();
+      expect(videoOpens, 0);
+      expect(_routes(env.container), [(channelRouteName, _chanId)]);
+    });
+
+    testWidgets('tile with no channelId: avatar and name are not clickable channel links', (tester) async {
+      final semantics = tester.ensureSemantics();
+      var videoOpens = 0;
+      final item = _video(channelId: null);
+      final env = await _mount(
+        tester,
+        SizedBox(
+          width: 320,
+          child: MediaTile(spec: specFor(item)!, onTap: () => videoOpens++),
+        ),
+      );
+
+      expect(find.byKey(tileChannelKey), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('^Go to channel')), findsNothing);
+      await tester.tap(find.byKey(tileAvatarKey));
+      await tester.pumpAndSettle();
+      expect(videoOpens, 1, reason: 'with no channelId the avatar falls through to the tile');
+      expect(_routes(env.container), isEmpty);
+      semantics.dispose();
+    });
+  });
+
+  group('Shorts tile 3-dot menu', () {
+    testWidgets('Go to channel opens the channel page for a Short with channelId without starting it', (tester) async {
+      var videoOpens = 0;
+      final item = _video(isShort: true);
+      final env = await _mount(
+        tester,
+        Consumer(
+          builder: (context, ref, _) {
+            final spec = specFor(item)!;
+            return SizedBox(
+              width: 220,
+              child: MediaTile.shorts(
+                spec: spec,
+                onTap: () => videoOpens++,
+                menu: menuForTile(context, ref, item, spec),
+              ),
+            );
+          },
+        ),
+      );
+
+      await tester.tap(find.byKey(tileMoreButtonKey));
+      await tester.pumpAndSettle();
+      expect(find.text('Go to channel'), findsOneWidget);
+      await tester.tap(find.text('Go to channel'));
+      await tester.pumpAndSettle();
+      expect(videoOpens, 0);
+      expect(_routes(env.container), [(channelRouteName, _chanId)]);
+    });
+  });
+
+  group('Watch page channel avatar and name', () {
+    testWidgets('avatar (mouse + keyboard) and name open the channel; null channelId is inert', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final withChannel = _video();
+      final env = await _mount(
+        tester,
+        const WatchPage(),
+        extraOverrides: [
+          videoInfoProvider(withChannel.id).overrideWith(
+            (_) async => const VideoDetail(
+              id: 'vid00000001',
+              title: 'Synthetic Video',
+              channelName: 'Synthetic Creator',
+              channelId: _chanId,
+              isLive: false,
+              myRating: VideoRating.none,
+              isSubscribed: false,
+            ),
+          ),
+        ],
+      );
+      env.container.read(queueProvider.notifier).play(withChannel);
+      await tester.pumpAndSettle();
+
+      final target = find.bySemanticsLabel('Go to channel Synthetic Creator');
+      expect(target, findsOneWidget);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+      expect(_routes(env.container), [(channelRouteName, _chanId)]);
+
+      rootNavigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Synthetic Creator'));
+      await tester.pumpAndSettle();
+      expect(_routes(env.container), [(channelRouteName, _chanId)]);
+      semantics.dispose();
+    });
+  });
+
+  group('Comments author avatar, name, and text links', () {
+    testWidgets('avatar (mouse + keyboard) and name open channel; null authorChannelId is inert', (tester) async {
+      final semantics = tester.ensureSemantics();
+      const withId = Comment(
+        id: 'c1',
+        authorName: 'Commenter A',
+        authorAvatarUrl: '',
+        authorChannelId: _chanId,
+        text: CommentText(content: 'Hello'),
+        replyCount: 0,
+      );
+      const withoutId = Comment(
+        id: 'c2',
+        authorName: 'Commenter B',
+        authorAvatarUrl: '',
+        authorChannelId: null,
+        text: CommentText(content: 'No id'),
+        replyCount: 0,
+      );
+
+      final env = await _mount(
+        tester,
+        const Column(
+          children: [
+            CommentTile(comment: withId),
+            CommentTile(comment: withoutId),
+          ],
+        ),
+      );
+
+      final avatarBtn = find.bySemanticsLabel('Go to channel Commenter A');
+      expect(avatarBtn, findsOneWidget);
+      expect(find.bySemanticsLabel('Go to channel Commenter B'), findsNothing);
+
+      await tester.tap(avatarBtn);
+      await tester.pumpAndSettle();
+      expect(_routes(env.container), [(channelRouteName, _chanId)]);
+
+      rootNavigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Commenter A'));
+      await tester.pumpAndSettle();
+      expect(_routes(env.container), [(channelRouteName, _chanId)]);
+
+      rootNavigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      await _tabToAndActivate(tester, avatarBtn);
+      expect(_routes(env.container), [(channelRouteName, _chanId)]);
+
+      // Commenter B has no authorChannelId: tapping name does nothing.
+      rootNavigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Commenter B'));
+      await tester.pumpAndSettle();
+      expect(_routes(env.container), isEmpty);
+      semantics.dispose();
+    });
+
+    testWidgets('comment commandRuns route channel URLs, videoIds, and external URLs', (tester) async {
+      const comment = Comment(
+        id: 'c-links',
+        authorName: 'Linker',
+        authorAvatarUrl: '',
+        text: CommentText(
+          content: 'Check @synthetic and clip and site',
+          commandRuns: [
+            CommentCommandRun(startIndex: 6, length: 10, url: 'https://www.youtube.com/@synthetic'),
+            CommentCommandRun(startIndex: 21, length: 4, videoId: 'abcdefghijk'),
+            CommentCommandRun(startIndex: 30, length: 4, url: 'https://example.test/docs'),
+          ],
+        ),
+        replyCount: 0,
+      );
+
+      final env = await _mount(tester, const CommentTile(comment: comment, videoId: 'currentVid1'));
+
+      // Extract the TextSpan recognizers from the comment body's RichText.
+      final rich = tester.widget<RichText>(
+        find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().contains('@synthetic')),
+      );
+      final spans = <TextSpan>[];
+      rich.text.visitChildren((span) {
+        if (span is TextSpan && span.recognizer != null) spans.add(span);
+        return true;
+      });
+      expect(spans, hasLength(3));
+
+      (spans[0].recognizer! as dynamic).onTap();
+      await tester.pumpAndSettle();
+      expect(_routes(env.container), [(channelRouteName, 'https://www.youtube.com/@synthetic')]);
+
+      rootNavigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      (spans[1].recognizer! as dynamic).onTap();
+      await tester.pumpAndSettle();
+      expect(env.container.read(queueProvider).current?.id, 'abcdefghijk');
+      expect(env.container.read(currentRouteProvider), watchRouteName);
+
+      (spans[2].recognizer! as dynamic).onTap();
+      await tester.pumpAndSettle();
+      expect(browserUrls, ['https://example.test/docs']);
+    });
+  });
+
+  group('ChannelTile and ArtistPanelCard', () {
+    testWidgets('ChannelTile wide and small open channel and carry the label; empty id is inert', (tester) async {
+      final semantics = tester.ensureSemantics();
+      const channel = ChannelItem(kind: 'channel', id: _chanId, name: 'Listed Channel', avatarUrl: '');
+      const empty = ChannelItem(kind: 'channel', id: '', name: 'No Id Channel', avatarUrl: '');
+
+      final env = await _mount(
+        tester,
+        const Column(
+          children: [
+            ChannelTile(channel: channel),
+            SizedBox(width: 260, height: 220, child: ChannelTile.small(channel: channel)),
+            ChannelTile(channel: empty),
+          ],
+        ),
+      );
+
+      expect(find.bySemanticsLabel(RegExp('Go to channel Listed Channel')), findsNWidgets(2));
+      expect(find.bySemanticsLabel(RegExp('Go to channel No Id Channel')), findsNothing);
+
+      await tester.tap(find.text('Listed Channel').first);
+      await tester.pumpAndSettle();
+      expect(_routes(env.container), [(channelRouteName, _chanId)]);
+
+      rootNavigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Listed Channel').last);
+      await tester.pumpAndSettle();
+      expect(_routes(env.container), [(channelRouteName, _chanId)]);
+
+      rootNavigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('No Id Channel'));
+      await tester.pumpAndSettle();
+      expect(_routes(env.container), isEmpty);
+      semantics.dispose();
+    });
+
+    testWidgets('ArtistPanelCard avatar, name and View Channel open the channel; empty id is inert', (tester) async {
+      final semantics = tester.ensureSemantics();
+      const artist = ArtistPanel(
+        channelId: _chanId,
+        name: 'Official Artist',
+        handle: '@artist',
+        avatarUrl: '',
+        isSubscribed: false,
+      );
+      final env = await _mount(tester, const SingleChildScrollView(child: ArtistPanelCard(artist: artist)));
+
+      final avatarBtn = find.bySemanticsLabel('Go to channel Official Artist');
+      expect(avatarBtn, findsOneWidget);
+
+      await tester.tap(find.text('View Channel'));
+      await tester.pumpAndSettle();
+      expect(_routes(env.container), [(channelRouteName, _chanId)]);
+
+      rootNavigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Official Artist'));
+      await tester.pumpAndSettle();
+      expect(_routes(env.container), [(channelRouteName, _chanId)]);
+
+      rootNavigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      await _tabToAndActivate(tester, avatarBtn);
+      expect(_routes(env.container), [(channelRouteName, _chanId)]);
+      semantics.dispose();
+    });
+  });
+
+  group('Queue panel rows', () {
+    testWidgets('clicking or activating a row channel name opens channel without jumping the queue', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final env = await _mount(tester, const SizedBox(width: 420, child: EmbeddedQueuePanel()));
+      final queue = env.container.read(queueProvider.notifier);
+      queue.play(_video(id: 'q1', title: 'Track 1', channelName: 'First Artist', channelId: _chanId));
+      queue.addToQueue(_video(id: 'q2', title: 'Track 2', channelName: 'Second Artist', channelId: _otherChanId));
+      queue.addToQueue(_video(id: 'q3', title: 'Track 3', channelName: 'No Id Artist', channelId: null));
+      await tester.pumpAndSettle();
+
+      expect(env.container.read(queueProvider).currentIndex, 0);
+      expect(find.bySemanticsLabel('Go to channel Second Artist'), findsOneWidget);
+      expect(find.bySemanticsLabel('Go to channel No Id Artist'), findsNothing);
+
+      await tester.tap(find.bySemanticsLabel('Go to channel Second Artist'));
+      await tester.pumpAndSettle();
+      expect(_routes(env.container), [(channelRouteName, _otherChanId)]);
+      expect(env.container.read(queueProvider).currentIndex, 0, reason: 'clicking the channel name must not jump the queue');
+
+      rootNavigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      await _tabToAndActivate(tester, find.bySemanticsLabel('Go to channel Second Artist'));
+      expect(_routes(env.container), [(channelRouteName, _otherChanId)]);
+      expect(env.container.read(queueProvider).currentIndex, 0);
+      semantics.dispose();
+    });
+  });
+
+  group('Playlist page owner (todo 59)', () {
+    testWidgets('owner row opens channel by click and keyboard when ownerChannelId is set', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final env = await _mount(
+        tester,
+        const PlaylistPage(playlistId: 'PL_test'),
+        playlistOwnerChannelId: _chanId,
+      );
+
+      final ownerBtn = find.bySemanticsLabel('Go to channel Playlist Owner');
+      expect(ownerBtn, findsOneWidget);
+
+      await tester.tap(ownerBtn);
+      await tester.pumpAndSettle();
+      expect(_routes(env.container), [(channelRouteName, _chanId)]);
+
+      rootNavigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      await _tabToAndActivate(tester, ownerBtn);
+      expect(_routes(env.container), [(channelRouteName, _chanId)]);
+      semantics.dispose();
+    });
+
+    testWidgets('owner row is not clickable when ownerChannelId is null', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final env = await _mount(
+        tester,
+        const PlaylistPage(playlistId: 'PL_test_null'),
+        playlistOwnerChannelId: null,
+      );
+
+      expect(find.bySemanticsLabel('Go to channel Playlist Owner'), findsNothing);
+      await tester.tap(find.text('Playlist Owner'));
+      await tester.pumpAndSettle();
+      expect(_routes(env.container), isEmpty);
+      semantics.dispose();
+    });
+  });
+
+  group('PostCard author, text links, multi-image, and attached video', () {
+    testWidgets('author opens channel from resting card, keyboard, and expanded overlay without opening post URL', (tester) async {
+      final semantics = tester.ensureSemantics();
+      const post = PostItem(
+        id: 'p1',
+        authorName: 'Post Author',
+        authorChannelId: _chanId,
+        text: 'A post with multiple images',
+        images: [
+          PostImage(imageUrl: 'https://i.example.test/1.jpg'),
+          PostImage(imageUrl: 'https://i.example.test/2.jpg'),
+        ],
+        postUrl: 'https://www.youtube.com/post/p1',
+      );
+      final env = await _mount(tester, const SizedBox(width: 320, child: PostCard(post: post)));
+
+      // Multi-image badge on resting card.
+      expect(find.text('1/2'), findsOneWidget);
+
+      final authorBtn = find.bySemanticsLabel('Go to channel Post Author');
+      expect(authorBtn, findsOneWidget);
+
+      // Click author on resting card.
+      await tester.tap(authorBtn);
+      await tester.pumpAndSettle();
+      expect(_routes(env.container), [(channelRouteName, _chanId)]);
+      expect(browserUrls, isEmpty, reason: 'clicking author must not open the post in the browser');
+
+      // Keyboard activation on author.
+      rootNavigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      await _tabToAndActivate(tester, authorBtn);
+      expect(_routes(env.container), [(channelRouteName, _chanId)]);
+      expect(browserUrls, isEmpty);
+
+      // Hover to expand overlay, switch images 1/2 -> 2/2, then click author in overlay.
+      rootNavigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.byType(PostCard)));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('1 / 2'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.chevron_right));
+      await tester.pump();
+      expect(find.text('2 / 2'), findsOneWidget);
+
+      await tester.tap(find.text('Post Author').last);
+      await tester.pumpAndSettle();
+      expect(_routes(env.container), [(channelRouteName, _chanId)]);
+      expect(browserUrls, isEmpty);
+      semantics.dispose();
+    });
+
+    testWidgets('PostCard with null authorChannelId has no Go to channel target', (tester) async {
+      final semantics = tester.ensureSemantics();
+      const post = PostItem(id: 'p-null', authorName: 'No Id Author', authorChannelId: null, text: 'Hello');
+      await _mount(tester, const SizedBox(width: 320, child: PostCard(post: post)));
+      expect(find.bySemanticsLabel('Go to channel No Id Author'), findsNothing);
+      semantics.dispose();
+    });
+
+    testWidgets('PostCard attached video opens in-app without opening post URL', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final post = PostItem(
+        id: 'p-vid',
+        authorName: 'Post Author',
+        authorChannelId: _chanId,
+        text: 'Watch this',
+        video: _video(id: 'attachedVid', title: 'Attached Clip'),
+        postUrl: 'https://www.youtube.com/post/p-vid',
+      );
+      final env = await _mount(tester, SizedBox(width: 320, child: PostCard(post: post)));
+
+      final videoBtn = find.bySemanticsLabel('Play Attached Clip');
+      expect(videoBtn, findsOneWidget);
+      await tester.tap(videoBtn);
+      await tester.pumpAndSettle();
+      expect(env.container.read(queueProvider).current?.id, 'attachedVid');
+      expect(env.container.read(currentRouteProvider), watchRouteName);
+      expect(browserUrls, isEmpty);
+      semantics.dispose();
+    });
+
+    testWidgets('PostCard text links route channel URLs through openLink', (tester) async {
+      const post = PostItem(
+        id: 'p-link',
+        authorName: 'Post Author',
+        text: 'See https://www.youtube.com/@linkedchan for more',
+      );
+      final env = await _mount(tester, const SizedBox(width: 320, child: PostCard(post: post)));
+      await tester.pumpAndSettle();
+
+      final linkTarget = find.bySemanticsLabel('https://www.youtube.com/@linkedchan');
+      expect(linkTarget, findsOneWidget);
+      await _tabToAndActivate(tester, linkTarget);
+      expect(_routes(env.container), [(channelRouteName, 'https://www.youtube.com/@linkedchan')]);
+      expect(browserUrls, isEmpty);
+    });
+  });
+
+  group('Link router and LinkifiedText', () {
+    testWidgets('openLink sends channel, playlist, video, and external links to the right targets', (tester) async {
+      final env = await _mount(tester, const SizedBox.shrink());
+      final c = env.container;
+
+      openLink('https://www.youtube.com/@synthetic', container: c);
+      await tester.pumpAndSettle();
+      expect(_routes(c).last, (channelRouteName, 'https://www.youtube.com/@synthetic'));
+
+      openLink('https://www.youtube.com/@synthetic/videos', container: c);
+      await tester.pumpAndSettle();
+      expect(_routes(c).last, (channelRouteName, 'https://www.youtube.com/@synthetic/videos'));
+
+      openLink('https://www.youtube.com/channel/$_chanId', container: c);
+      await tester.pumpAndSettle();
+      expect(_routes(c).last, (channelRouteName, _chanId));
+
+      openLink('https://www.youtube.com/redirect?q=https%3A%2F%2Fwww.youtube.com%2Fc%2FSynthetic', container: c);
+      await tester.pumpAndSettle();
+      expect(_routes(c).last, (channelRouteName, 'https://www.youtube.com/c/Synthetic'));
+
+      openLink('/user/synthetic/playlists', container: c);
+      await tester.pumpAndSettle();
+      expect(_routes(c).last, (channelRouteName, 'https://www.youtube.com/user/synthetic/playlists'));
+
+      openLink('https://www.youtube.com/playlist?list=PL_router_test', container: c);
+      await tester.pumpAndSettle();
+      expect(_routes(c).last, (playlistRouteName, 'PL_router_test'));
+
+      openLink('https://youtu.be/abcdefghijk', container: c);
+      await tester.pumpAndSettle();
+      expect(c.read(queueProvider).current?.id, 'abcdefghijk');
+      expect(c.read(currentRouteProvider), watchRouteName);
+
+      openLink('https://example.test/article', container: c);
+      openLink('mailto:hello@example.test', container: c);
+      openLink('javascript:alert(1)', container: c);
+      expect(browserUrls, ['https://example.test/article', 'mailto:hello@example.test']);
+    });
+
+    testWidgets('LinkifiedText routes channel, playlist, video, and external links through openLink', (tester) async {
+      final env = await _mount(
+        tester,
+        const LinkifiedText(
+          text: 'Chan https://www.youtube.com/@synthetic '
+              'List https://www.youtube.com/playlist?list=PL_desc_1 '
+              'Vid https://youtu.be/abcdefghijk '
+              'Ext https://example.test/page',
+          baseStyle: TextStyle(fontSize: 14),
+          linkStyle: TextStyle(fontSize: 14),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // KeyboardTap targets sit over each visible link.
+      final chanTarget = find.bySemanticsLabel('https://www.youtube.com/@synthetic');
+      final listTarget = find.bySemanticsLabel('https://www.youtube.com/playlist?list=PL_desc_1');
+      final vidTarget = find.bySemanticsLabel('https://youtu.be/abcdefghijk');
+      final extTarget = find.bySemanticsLabel('https://example.test/page');
+      expect(chanTarget, findsOneWidget);
+      expect(listTarget, findsOneWidget);
+      expect(vidTarget, findsOneWidget);
+      expect(extTarget, findsOneWidget);
+
+      await _tabToAndActivate(tester, chanTarget);
+      expect(_routes(env.container).last, (channelRouteName, 'https://www.youtube.com/@synthetic'));
+
+      rootNavigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      await _tabToAndActivate(tester, listTarget);
+      expect(_routes(env.container).last, (playlistRouteName, 'PL_desc_1'));
+
+      rootNavigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      await _tabToAndActivate(tester, vidTarget);
+      expect(env.container.read(queueProvider).current?.id, 'abcdefghijk');
+
+      rootNavigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      await _tabToAndActivate(tester, extTarget);
+      expect(browserUrls, ['https://example.test/page']);
+    });
+
+    testWidgets('pasting a channel tab link into the search box opens the channel page with the tab preserved', (tester) async {
+      final env = await _mount(
+        tester,
+        Consumer(
+          builder: (context, ref, _) => ElevatedButton(
+            onPressed: () => openSearchOrVideo(ref, 'https://www.youtube.com/@synthetic/videos'),
+            child: const Text('Submit'),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Submit'));
+      await tester.pumpAndSettle();
+      expect(_routes(env.container), [(channelRouteName, 'https://www.youtube.com/@synthetic/videos')]);
+    });
+  });
+}

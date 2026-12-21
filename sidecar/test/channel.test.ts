@@ -13,8 +13,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import * as readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { getChannel } from '../src/channel/service.ts';
+import type { Session } from '../src/innertube/session.ts';
 import {
   fillOwner,
+  isSupportedTabParams,
   paramsFromToken,
   parseChannelAbout,
   parseChannelPage,
@@ -148,6 +151,37 @@ describe('tabs are named by their params', () => {
     const parsed = parseChannelPage(page([tab('videos', true, grid([tile('vid00000001')])), searchTab]), CHANNEL);
     expect(parsed.firstTab?.kind).toBe('videos');
     expect(parsed.firstTab?.items).toHaveLength(1);
+  });
+
+  test('a pasted tab link forwards supported tab params to /browse and ignores dropped ones', async () => {
+    expect(isSupportedTabParams(params('videos'))).toBe(true);
+    expect(isSupportedTabParams(params('shorts'))).toBe(false);
+    expect(isSupportedTabParams(params('store'))).toBe(false);
+
+    const calls: { endpoint: string; body: Record<string, unknown> }[] = [];
+    const fakeSession = (resolvedParams: string | null) =>
+      ({
+        execute: async (endpoint: string, body: Record<string, unknown>) => {
+          calls.push({ endpoint, body });
+          if (endpoint === '/navigation/resolve_url') {
+            return { endpoint: { browseEndpoint: { browseId: CHANNEL, ...(resolvedParams ? { params: resolvedParams } : {}) } } };
+          }
+          const videosSelected = body['params'] === params('videos');
+          return page([
+            tab('featured', !videosSelected, { sectionListRenderer: { contents: [] } }, 'Home'),
+            tab('videos', videosSelected, grid([tile('vid00000001')]), 'Videos'),
+          ]);
+        },
+      }) as unknown as Session;
+
+    const videosPage = await getChannel(fakeSession(params('videos')), { channelId: null, url: 'https://www.youtube.com/@synthetic/videos' });
+    expect(calls[1]).toEqual({ endpoint: '/browse', body: { browseId: CHANNEL, params: params('videos') } });
+    expect(videosPage.firstTab?.kind).toBe('videos');
+
+    calls.length = 0;
+    const shortsPage = await getChannel(fakeSession(params('shorts')), { channelId: null, url: 'https://www.youtube.com/@synthetic/shorts' });
+    expect(calls[1]).toEqual({ endpoint: '/browse', body: { browseId: CHANNEL } });
+    expect(shortsPage.firstTab?.kind).toBe('home');
   });
 });
 

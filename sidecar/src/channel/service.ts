@@ -9,6 +9,7 @@
 import { RpcError } from '../errors.ts';
 import type { Session } from '../innertube/session.ts';
 import {
+  isSupportedTabParams,
   paramsFromToken,
   parseChannelAbout,
   parseChannelPage,
@@ -46,8 +47,8 @@ function isNotFound(error: unknown): boolean {
   return error instanceof Error && /status code 404\b/.test(error.message);
 }
 
-/** A channel link → its channel id (F67: `/@x`, `/channel/UC…`, `/c/…`, `/user/…`, a bare `/x`). */
-async function resolveUrl(session: Session, url: string): Promise<string> {
+/** A channel link → its channel id and optional tab params (F67: `/@x`, `/@x/videos`, `/channel/UC…`, `/c/…`, `/user/…`). */
+async function resolveUrl(session: Session, url: string): Promise<{ channelId: string; params: string | null }> {
   let resolved: Json;
   try {
     resolved = (await session.execute('/navigation/resolve_url', { url })) as Json;
@@ -59,13 +60,16 @@ async function resolveUrl(session: Session, url: string): Promise<string> {
   if (browseId === null || !CHANNEL_ID.test(browseId)) {
     throw new RpcError('BAD_REQUEST', 'channel.get: that link is not a channel');
   }
-  return browseId;
+  const params = str(get(resolved, 'endpoint', 'browseEndpoint', 'params'));
+  return { channelId: browseId, params };
 }
 
 export async function getChannel(session: Session, input: { channelId: string | null; url: string | null }): Promise<ChannelPage> {
-  const channelId = input.channelId !== null ? input.channelId : await resolveUrl(session, input.url!);
-  const raw = (await session.execute('/browse', { browseId: channelId })) as Json;
-  return parseChannelPage(raw, channelId);
+  const resolved = input.channelId !== null ? { channelId: input.channelId, params: null } : await resolveUrl(session, input.url!);
+  const params = resolved.params !== null && isSupportedTabParams(resolved.params) ? resolved.params : null;
+  const body = params !== null ? { browseId: resolved.channelId, params } : { browseId: resolved.channelId };
+  const raw = (await session.execute('/browse', body)) as Json;
+  return parseChannelPage(raw, resolved.channelId);
 }
 
 export async function getChannelTab(

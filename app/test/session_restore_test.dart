@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rill/data/rpc/client.dart';
 import 'package:rill/data/session/session_snapshot.dart';
 import 'package:rill/domain/feed_item.dart';
+import 'package:rill/ui/pages/channel.dart' show channelRouteName;
 import 'package:rill/ui/pages/playlist.dart' show playlistRouteName;
 import 'package:rill/ui/pages/search_results.dart' show searchRouteName;
 import 'package:rill/ui/playback_controller.dart';
@@ -245,7 +246,7 @@ void main() {
       expect(container.read(queueProvider).items.map((i) => i.id), ['mine']);
     });
 
-    test('puts back a playlist page and a search page', () async {
+    test('puts back a playlist page, a search page, and a channel page', () async {
       await boot(setting: true);
       leaveSession(page: const SnapshotPage(SnapshotPageKind.playlist, 'PL42'));
       expect(await start(), [const SnapshotPage(SnapshotPageKind.playlist, 'PL42')]);
@@ -254,6 +255,11 @@ void main() {
       await boot(setting: true);
       leaveSession(page: const SnapshotPage(SnapshotPageKind.search, 'lofi beats'));
       expect(await start(), [const SnapshotPage(SnapshotPageKind.search, 'lofi beats')]);
+
+      container.dispose();
+      await boot(setting: true);
+      leaveSession(page: const SnapshotPage(SnapshotPageKind.channel, 'UCsynthetic000000000000a'));
+      expect(await start(), [const SnapshotPage(SnapshotPageKind.channel, 'UCsynthetic000000000000a')]);
     });
 
     test('opens the next video it is not about playing, not paused', () async {
@@ -343,6 +349,8 @@ void main() {
       expect(await pageFor(watchRouteName, null), const SnapshotPage(SnapshotPageKind.watch));
       expect(await pageFor(playlistRouteName, 'PL1'), const SnapshotPage(SnapshotPageKind.playlist, 'PL1'));
       expect(await pageFor(playlistRouteName, null), SnapshotPage.home, reason: 'no id, nothing to open');
+      expect(await pageFor(channelRouteName, 'UCsynthetic000000000000a'), const SnapshotPage(SnapshotPageKind.channel, 'UCsynthetic000000000000a'));
+      expect(await pageFor(channelRouteName, null), SnapshotPage.home, reason: 'no target, nothing to open');
       expect(await pageFor('subscriptions', null), SnapshotPage.home);
       expect(await pageFor('/', null), SnapshotPage.home);
     });

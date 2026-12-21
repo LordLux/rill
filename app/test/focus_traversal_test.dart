@@ -275,19 +275,19 @@ void main() {
       await tester.pump();
 
       expect(
-        await tabThrough(tester, 20),
+        await tabThrough(tester, 24),
         [
           'Toggle menu', 'home', 'subscriptions', 'playlists', 'history', 'settings', 'field', 'Search', 'Log in',
           'All', 'Music', // the filter chips
-          // Each tile is a group: the tile, then its 3-dot menu — not every
-          // button in a row of the grid, which is what one flat reading order did.
-          // The hover-only Watch Later / Add to queue buttons are not stops: the
-          // menu has the same actions, and a stop on a button that is only drawn
-          // under the pointer is a ghost.
-          'Video 0', 'Video 0/tile-more',
-          'Video 1', 'Video 1/tile-more',
-          'Video 2', 'Video 2/tile-more',
-          'Video 3', 'Video 3/tile-more',
+          // Each tile is a group: the tile, its channel link (when it has a channelId),
+          // then its 3-dot menu — not every button in a row of the grid, which is what
+          // one flat reading order did. The hover-only Watch Later / Add to queue buttons
+          // are not stops: the menu has the same actions, and a stop on a button that is
+          // only drawn under the pointer is a ghost.
+          'Video 0', 'Video 0/tile-channel', 'Video 0/tile-more',
+          'Video 1', 'Video 1/tile-channel', 'Video 1/tile-more',
+          'Video 2', 'Video 2/tile-channel', 'Video 2/tile-more',
+          'Video 3', 'Video 3/tile-channel', 'Video 3/tile-more',
           'Toggle menu', // and round again
         ],
       );
@@ -319,7 +319,7 @@ void main() {
 
       expect(
         await tabThrough(tester, 4, shift: true),
-        ['Video 3/tile-more', 'Video 3', 'Video 2/tile-more', 'Video 2'],
+        ['Video 3/tile-more', 'Video 3/tile-channel', 'Video 3', 'Video 2/tile-more'],
       );
     });
 

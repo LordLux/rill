@@ -20,6 +20,7 @@ import '../spoken.dart';
 import 'channel_badge.dart';
 import 'shortcut_tooltip.dart';
 import 'media_tile.dart' show DurationBadgeTone, durationToneFor, formatVideoDuration;
+import '../pages/channel.dart' show openChannelPage;
 import '../pages/playlist.dart' show openPlaylistPage;
 
 /// A row's exit when its own X is pressed: the clear sweep's slide, then the
@@ -1454,27 +1455,46 @@ class _QueueItemTileState extends State<_QueueItemTile> {
                     ),
                   ),
                 ),
-                subtitle: ExcludeSemantics(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          widget.item.channelName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12, color: widget.scheme.onSurfaceVariant),
-                        ),
-                      ),
-                      ChannelBadge(
+                subtitle: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: !inert && widget.item.channelId != null && widget.item.channelId!.isNotEmpty
+                          ? Semantics(
+                              container: true,
+                              child: KeyboardTap(
+                                label: 'Go to channel ${widget.item.channelName}',
+                                borderRadius: 4,
+                                onTap: () => openChannelPage(widget.item.channelId!),
+                                child: ExcludeSemantics(
+                                  child: Text(
+                                    widget.item.channelName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 12, color: widget.scheme.onSurfaceVariant),
+                                  ),
+                                ),
+                              ),
+                            )
+                          : ExcludeSemantics(
+                              child: Text(
+                                widget.item.channelName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12, color: widget.scheme.onSurfaceVariant),
+                              ),
+                            ),
+                    ),
+                    ExcludeSemantics(
+                      child: ChannelBadge(
                         channelId: widget.item.channelId,
                         isArtistChannel: widget.item.isArtistChannel,
                         isVerified: widget.item.isVerified,
                         size: 12,
                         paddingLeft: 4,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,

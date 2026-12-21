@@ -3,13 +3,20 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widget_previews.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/feed_item.dart' show VideoItem;
 import '../../domain/shelf.dart';
 import '../../theme/accent.dart';
 import '../../theme/app_theme.dart';
+import '../../theme/tokens.dart';
 import '../focus_ring.dart';
 import '../focus_surface.dart';
+import '../link_router.dart' show openInBrowser, openLink;
+import '../pages/channel.dart' show openChannelPage;
+import '../pages/watch.dart' show LinkifiedText;
+import '../player_shell.dart' show openWatchIn;
+import 'media_tile.dart' show formatVideoDuration;
 
 abstract final class PostCardMetrics {
   /// The card as it sits in a shelf row.
@@ -28,23 +35,17 @@ abstract final class PostCardMetrics {
   static const double textHeightWithImage = 160;
 }
 
-const Set<String> _launchableSchemes = {'http', 'https'};
+final RegExp _postUrlPattern = RegExp(r'https?:\/\/[^\s)]+');
 
-void _openPost(String url) {
-  final uri = Uri.tryParse(url);
-  if (uri == null || !_launchableSchemes.contains(uri.scheme)) return;
-  unawaited(launchUrl(uri, mode: LaunchMode.externalApplication));
-}
-
-/// A community post: author, text, picture, likes. Opens the post in the system browser
-/// — there is no post page in this app, and nothing renders a browser inside it.
+/// A community post: author, text, pictures or attached video, likes. Opens the post in the
+/// system browser — there is no post page in this app, and nothing renders a browser inside it.
 ///
 /// **It expands where it is when the pointer or the keyboard rests on it** (`architecture.md`
 /// §2.8, "A post expands over the page"): after [PostCardMetrics.expandDelay] a larger copy
 /// floats over the page, centred on the card, with the whole text and the picture at its own
-/// size, capped to the page. Only a card with something cut off expands: a picture, or text
-/// past its lines. The copy is an `OverlayEntry`, not an `OverlayPortal`, and draws no
-/// semantics: the card already names everything in it.
+/// size, capped to the page. Only a card with something cut off expands: a picture, an
+/// attached video, or text past its lines. The copy is an `OverlayEntry`, not an
+/// `OverlayPortal`, and draws no semantics: the card already names everything in it.
 class PostCard extends StatefulWidget {
   const PostCard({super.key, required this.post});
 
@@ -67,14 +68,26 @@ class _PostCardState extends State<PostCard> {
   final List<ScrollPosition> _positions = [];
 
   PostItem get post => widget.post;
-  bool get _hasImage => post.firstImage?.imageUrl.isNotEmpty ?? false;
-  bool get _expandable => _hasImage || _textOverflows;
+  bool get _hasImage => post.images.any((img) => img.imageUrl.isNotEmpty);
+  VideoItem? get _video => switch (post.video) {
+        final VideoItem v => v,
+        _ => null,
+      };
+  bool get _hasVideo => _video != null;
+  bool get _expandable => _hasImage || _hasVideo || _textOverflows;
+
+  String? get _authorChannelId {
+    final id = post.authorChannelId;
+    return id != null && id.isNotEmpty ? id : null;
+  }
 
   String get _narration {
+    final video = _video;
     final parts = <String>[
       'Post by ${post.authorName}',
       if (post.publishedText != null) post.publishedText!,
       if (post.text != null) post.text!,
+      if (video != null) 'Video: ${video.title}',
       if (post.likeCountText != null) '${post.likeCountText} likes',
     ];
     return parts.join(', ');
@@ -90,6 +103,30 @@ class _PostCardState extends State<PostCard> {
   void dispose() {
     _collapse();
     super.dispose();
+  }
+
+  void _openAuthor() {
+    final id = _authorChannelId;
+    if (id == null) return;
+    _collapse();
+    openChannelPage(id);
+  }
+
+  void _openVideo() {
+    final video = _video;
+    if (video == null) return;
+    _collapse();
+    try {
+      final container = ProviderScope.containerOf(context, listen: false);
+      openWatchIn(container, video);
+    } on StateError {
+      // Bare harness without ProviderScope.
+    }
+  }
+
+  void _openInlineLink(String url) {
+    _collapse();
+    openLink(url, context: context);
   }
 
   void _arm() {
@@ -139,8 +176,11 @@ class _PostCardState extends State<PostCard> {
             ? null
             : () {
                 _collapse();
-                _openPost(url);
+                openInBrowser(url);
               },
+        onAuthorTap: _authorChannelId == null ? null : _openAuthor,
+        onVideoTap: post.video == null ? null : _openVideo,
+        onLinkTap: _openInlineLink,
         onDismiss: _collapse,
       ),
     );
@@ -192,45 +232,50 @@ class _PostCardState extends State<PostCard> {
       post: post,
       expanded: false,
       onTextOverflow: (overflows) => _textOverflows = overflows,
+      onAuthorTap: _authorChannelId == null ? null : _openAuthor,
+      onVideoTap: post.video == null ? null : _openVideo,
+      onLinkTap: _openInlineLink,
     );
 
-    return Focus(
-      // Only watches: whether the card's own Tab stop has keyboard focus.
-      canRequestFocus: false,
-      skipTraversal: true,
-      includeSemantics: false,
-      onKeyEvent: _onKey,
-      onFocusChange: (hasFocus) {
-        _keyboardFocused = hasFocus && KeyboardNavigation.active;
-        if (_keyboardFocused) {
-          _arm();
-        } else {
-          _scheduleCollapseCheck();
-          if (!_hovered) {
-            _timer?.cancel();
-            _timer = null;
-          }
-        }
-      },
-      child: MouseRegion(
-        onEnter: (_) {
-          _hovered = true;
-          _arm();
-        },
-        onExit: (_) {
-          _hovered = false;
-          if (_entry == null && !_keyboardFocused) {
-            _timer?.cancel();
-            _timer = null;
+    return FocusSurface(
+      child: Focus(
+        // Only watches: whether the card's own Tab stop has keyboard focus.
+        canRequestFocus: false,
+        skipTraversal: true,
+        includeSemantics: false,
+        onKeyEvent: _onKey,
+        onFocusChange: (hasFocus) {
+          _keyboardFocused = hasFocus && KeyboardNavigation.active;
+          if (_keyboardFocused) {
+            _arm();
           } else {
             _scheduleCollapseCheck();
+            if (!_hovered) {
+              _timer?.cancel();
+              _timer = null;
+            }
           }
         },
-        child: KeyboardTap(
-          onTap: url == null ? null : () => _openPost(url),
-          label: _narration,
-          borderRadius: 12,
-          child: ExcludeSemantics(child: card),
+        child: MouseRegion(
+          onEnter: (_) {
+            _hovered = true;
+            _arm();
+          },
+          onExit: (_) {
+            _hovered = false;
+            if (_entry == null && !_keyboardFocused) {
+              _timer?.cancel();
+              _timer = null;
+            } else {
+              _scheduleCollapseCheck();
+            }
+          },
+          child: KeyboardTap(
+            onTap: url == null ? null : () => openInBrowser(url),
+            label: _narration,
+            borderRadius: 12,
+            child: card,
+          ),
         ),
       ),
     );
@@ -238,13 +283,16 @@ class _PostCardState extends State<PostCard> {
 }
 
 /// The overlay's whole content: the expanded copy, placed over the card it came from.
-class _ExpandedPostLayer extends StatelessWidget {
+class _ExpandedPostLayer extends StatefulWidget {
   const _ExpandedPostLayer({
     required this.post,
     required this.anchor,
     required this.bounds,
     required this.onHover,
     required this.onOpen,
+    required this.onAuthorTap,
+    required this.onVideoTap,
+    required this.onLinkTap,
     required this.onDismiss,
   });
 
@@ -253,23 +301,46 @@ class _ExpandedPostLayer extends StatelessWidget {
   final Rect bounds;
   final ValueChanged<bool> onHover;
   final VoidCallback? onOpen;
+  final VoidCallback? onAuthorTap;
+  final VoidCallback? onVideoTap;
+  final void Function(String url) onLinkTap;
   final VoidCallback onDismiss;
+
+  @override
+  State<_ExpandedPostLayer> createState() => _ExpandedPostLayerState();
+}
+
+class _ExpandedPostLayerState extends State<_ExpandedPostLayer> {
+  int _imageIndex = 0;
 
   @override
   Widget build(BuildContext context) {
     final animate = !MediaQuery.disableAnimationsOf(context);
+    final images = [for (final img in widget.post.images) if (img.imageUrl.isNotEmpty) img];
+    final clampedIndex = images.isEmpty ? 0 : _imageIndex.clamp(0, images.length - 1);
+
     final copy = MouseRegion(
-      cursor: onOpen == null ? MouseCursor.defer : SystemMouseCursors.click,
-      onEnter: (_) => onHover(true),
-      onExit: (_) => onHover(false),
+      cursor: widget.onOpen == null ? MouseCursor.defer : SystemMouseCursors.click,
+      onEnter: (_) => widget.onHover(true),
+      onExit: (_) => widget.onHover(false),
       // A wheel over the copy would otherwise scroll nothing: close it, and the next notch
       // scrolls the page.
       child: Listener(
-        onPointerSignal: (_) => onDismiss(),
+        onPointerSignal: (_) => widget.onDismiss(),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: onOpen,
-          child: _PostBody(post: post, expanded: true, minWidth: anchor.width, minHeight: anchor.height),
+          onTap: widget.onOpen,
+          child: _PostBody(
+            post: widget.post,
+            expanded: true,
+            minWidth: widget.anchor.width,
+            minHeight: widget.anchor.height,
+            imageIndex: clampedIndex,
+            onImageIndexChanged: images.length > 1 ? (next) => setState(() => _imageIndex = next) : null,
+            onAuthorTap: widget.onAuthorTap,
+            onVideoTap: widget.onVideoTap,
+            onLinkTap: widget.onLinkTap,
+          ),
         ),
       ),
     );
@@ -277,7 +348,7 @@ class _ExpandedPostLayer extends StatelessWidget {
     return ExcludeSemantics(
       child: ExcludeFocus(
         child: CustomSingleChildLayout(
-          delegate: _ExpandedPostLayout(anchor: anchor, bounds: bounds),
+          delegate: _ExpandedPostLayout(anchor: widget.anchor, bounds: widget.bounds),
           child: animate
               ? TweenAnimationBuilder<double>(
                   tween: Tween(begin: 0, end: 1),
@@ -344,6 +415,11 @@ class _PostBody extends StatelessWidget {
     required this.post,
     required this.expanded,
     this.onTextOverflow,
+    this.onAuthorTap,
+    this.onVideoTap,
+    this.onLinkTap,
+    this.imageIndex = 0,
+    this.onImageIndexChanged,
     this.minWidth = 0,
     this.minHeight = 0,
   });
@@ -351,20 +427,36 @@ class _PostBody extends StatelessWidget {
   final PostItem post;
   final bool expanded;
   final ValueChanged<bool>? onTextOverflow;
+  final VoidCallback? onAuthorTap;
+  final VoidCallback? onVideoTap;
+  final void Function(String url)? onLinkTap;
+  final int imageIndex;
+  final ValueChanged<int>? onImageIndexChanged;
   final double minWidth;
   final double minHeight;
 
+  Widget _quiet(Widget child) => ExcludeSemantics(child: child);
+
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    final image = post.firstImage?.imageUrl;
-    final hasImage = image != null && image.isNotEmpty;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final tokens = theme.tokens;
+    final textTheme = theme.textTheme;
+    final images = [for (final img in post.images) if (img.imageUrl.isNotEmpty) img];
+    final hasImage = images.isNotEmpty;
+    final currentImage = hasImage ? images[imageIndex.clamp(0, images.length - 1)] : null;
+    final video = switch (post.video) {
+      final VideoItem v => v,
+      _ => null,
+    };
+    final hasAttachment = hasImage || video != null;
     final avatar = post.authorAvatarUrl;
     final text = post.text;
-    final textMaxLines = hasImage ? 3 : 7;
+    final hasLinks = text != null && _postUrlPattern.hasMatch(text);
+    final textMaxLines = hasAttachment ? 3 : 7;
 
-    final header = Row(
+    final authorContent = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         CircleAvatar(
@@ -397,16 +489,130 @@ class _PostBody extends StatelessWidget {
       ],
     );
 
+    final Widget header;
+    if (onAuthorTap == null) {
+      header = _quiet(authorContent);
+    } else if (expanded) {
+      header = MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onAuthorTap,
+          child: authorContent,
+        ),
+      );
+    } else {
+      header = Semantics(
+        container: true,
+        child: KeyboardTap(
+          label: 'Go to channel ${post.authorName}',
+          borderRadius: 8,
+          onTap: onAuthorTap,
+          child: _quiet(authorContent),
+        ),
+      );
+    }
+
     final likes = post.likeCountText == null
         ? null
-        : Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.thumb_up_outlined, size: 14, color: scheme.onSurfaceVariant),
-              const SizedBox(width: 6),
-              Text(post.likeCountText!, style: textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
-            ],
+        : _quiet(
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.thumb_up_outlined, size: 14, color: scheme.onSurfaceVariant),
+                const SizedBox(width: 6),
+                Text(post.likeCountText!, style: textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+              ],
+            ),
           );
+
+    Widget? attachedVideoWidget() {
+      if (video == null) return null;
+      final duration = formatVideoDuration(video);
+      final strip = Container(
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: SizedBox(
+                width: 96,
+                height: 54,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (video.thumbnailUrl.isNotEmpty)
+                      Image.network(
+                        video.thumbnailUrl,
+                        fit: BoxFit.cover,
+                        excludeFromSemantics: true,
+                        errorBuilder: (_, _, _) => ColoredBox(color: scheme.surfaceContainer),
+                      )
+                    else
+                      ColoredBox(color: scheme.surfaceContainer),
+                    if (duration != null)
+                      Positioned(
+                        right: 4,
+                        bottom: 4,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: tokens.scrim.withValues(alpha: 0.8),
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                          child: Text(duration, style: TextStyle(color: tokens.onScrim, fontSize: 10, fontWeight: FontWeight.w500)),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    video.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600, color: scheme.onSurface),
+                  ),
+                  if (video.channelName.isNotEmpty)
+                    Text(
+                      video.channelName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+      if (onVideoTap == null) return _quiet(strip);
+      if (expanded) {
+        return MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onVideoTap, child: strip),
+        );
+      }
+      return Semantics(
+        container: true,
+        child: KeyboardTap(
+          label: 'Play ${video.title}',
+          borderRadius: 8,
+          onTap: onVideoTap,
+          child: _quiet(strip),
+        ),
+      );
+    }
 
     final decoration = BoxDecoration(
       color: scheme.surfaceContainerHigh,
@@ -416,7 +622,23 @@ class _PostBody extends StatelessWidget {
           : null,
     );
 
+    Widget textWidget({required TextStyle style, int? maxLines, TextOverflow? overflow}) {
+      if (!hasLinks) {
+        return _quiet(Text(text ?? '', maxLines: maxLines, overflow: overflow, style: style));
+      }
+      return LinkifiedText(
+        text: text,
+        baseStyle: style,
+        linkStyle: style.copyWith(color: scheme.primary),
+        maxLines: maxLines,
+        overflow: overflow,
+        onLinkTap: onLinkTap,
+      );
+    }
+
     if (!expanded) {
+      final attachedVideo = attachedVideoWidget();
+      final bodyStyle = textTheme.bodyMedium ?? const TextStyle();
       return Container(
         height: PostCardMetrics.height,
         padding: const EdgeInsets.all(12),
@@ -431,7 +653,7 @@ class _PostBody extends StatelessWidget {
                 child: ClipRect(
                   child: LayoutBuilder(
                     builder: (context, constraints) {
-                      final style = DefaultTextStyle.of(context).style.merge(textTheme.bodyMedium);
+                      final style = DefaultTextStyle.of(context).style.merge(bodyStyle);
                       final painter = TextPainter(
                         text: TextSpan(text: text, style: style),
                         maxLines: textMaxLines,
@@ -441,7 +663,7 @@ class _PostBody extends StatelessWidget {
                       // Cut by its lines, or by the room left for it.
                       onTextOverflow?.call(painter.didExceedMaxLines || painter.height > constraints.maxHeight + 0.5);
                       painter.dispose();
-                      return Text(text, maxLines: textMaxLines, overflow: TextOverflow.ellipsis, style: textTheme.bodyMedium);
+                      return textWidget(style: bodyStyle, maxLines: textMaxLines, overflow: TextOverflow.ellipsis);
                     },
                   ),
                 ),
@@ -450,19 +672,45 @@ class _PostBody extends StatelessWidget {
               const Spacer(),
             if (hasImage) ...[
               const SizedBox(height: 8),
-              SizedBox(
-                height: 96,
-                width: double.infinity,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: Image.network(
-                    image,
-                    fit: BoxFit.cover,
-                    excludeFromSemantics: true,
-                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              _quiet(
+                SizedBox(
+                  height: 96,
+                  width: double.infinity,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image.network(
+                          currentImage!.imageUrl,
+                          fit: BoxFit.cover,
+                          excludeFromSemantics: true,
+                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                        ),
+                        if (images.length > 1)
+                          Positioned(
+                            right: 6,
+                            bottom: 6,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: tokens.scrim.withValues(alpha: 0.78),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                '1/${images.length}',
+                                style: TextStyle(color: tokens.onScrim, fontSize: 11, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
+            ] else if (attachedVideo != null) ...[
+              const SizedBox(height: 8),
+              attachedVideo,
             ],
             if (likes != null) ...[const SizedBox(height: 8), likes],
           ],
@@ -471,7 +719,10 @@ class _PostBody extends StatelessWidget {
     }
 
     // The whole picture, sized by the sidecar; the row's is a small square crop.
-    final fullImage = post.firstImage?.imageFullUrl ?? image;
+    final image = currentImage?.imageUrl;
+    final fullImage = currentImage?.imageFullUrl ?? image;
+    final attachedVideo = attachedVideoWidget();
+    final bodyStyle = textTheme.bodyMedium ?? const TextStyle();
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -483,7 +734,8 @@ class _PostBody extends StatelessWidget {
         // at its own aspect ratio, shrunk to the height there is.
         final width = hasImage ? minWidth : (minWidth * PostCardMetrics.textOnlyWidthFactor).clamp(minWidth, cap);
         final imageWidth = width - 24;
-        final body = Text(text ?? '', style: textTheme.bodyMedium, overflow: TextOverflow.fade);
+        final body = textWidget(style: bodyStyle, overflow: TextOverflow.fade);
+        final safeIndex = images.isEmpty ? 0 : imageIndex.clamp(0, images.length - 1);
         return ConstrainedBox(
           constraints: BoxConstraints(minHeight: minHeight.clamp(0.0, constraints.maxHeight)),
           child: Container(
@@ -519,14 +771,14 @@ class _PostBody extends StatelessWidget {
                         frameBuilder: (context, child, frame, _) => frame != null
                             ? child
                             : Image.network(
-                                image,
+                                image!,
                                 width: imageWidth,
                                 fit: BoxFit.contain,
                                 excludeFromSemantics: true,
                                 errorBuilder: (_, _, _) => const SizedBox.shrink(),
                               ),
                         errorBuilder: (_, _, _) => Image.network(
-                          image,
+                          image!,
                           width: imageWidth,
                           fit: BoxFit.contain,
                           excludeFromSemantics: true,
@@ -535,6 +787,32 @@ class _PostBody extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (images.length > 1) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.chevron_left, size: 18, semanticLabel: 'Previous image'),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: safeIndex > 0 ? () => onImageIndexChanged?.call(safeIndex - 1) : null,
+                        ),
+                        Text(
+                          '${safeIndex + 1} / ${images.length}',
+                          style: textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.chevron_right, size: 18, semanticLabel: 'Next image'),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: safeIndex < images.length - 1 ? () => onImageIndexChanged?.call(safeIndex + 1) : null,
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+                if (attachedVideo != null) ...[
+                  const SizedBox(height: 8),
+                  attachedVideo,
                 ],
                 if (likes != null) ...[const SizedBox(height: 8), likes],
               ],

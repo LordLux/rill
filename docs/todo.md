@@ -12,7 +12,7 @@ item leaves it when the work lands.
 **Numbers are permanent.** Other files cite items by number, so a finished item
 is deleted and its number is not reused; gaps are expected.
 
-**Next number: 124.** A new item takes it, and the same edit bumps this line.
+**Next number: 125.** A new item takes it, and the same edit bumps this line.
 The highest number still in the file is not a substitute — once that item is
 finished and deleted, it would hand the same number out twice.
 
@@ -407,8 +407,8 @@ Share through `share_dialog.dart`. A playlist tile's title opens it, and so does
 - **Editing the viewer's own playlist** (title, visibility, removing a video):
   `action.removeFromPlaylist`, `playlist.create` and `playlist.delete` exist,
   anything else is measured first.
-- **The owner is text, not a link.** `ownerChannelId` is carried and unused until
-  channel pages exist (item 61).
+- ~~**The owner is text, not a link.**~~ **Done** (Task 42 §5): `ownerChannelId`
+  opens the channel page by mouse and keyboard when present.
 - **Unavailable entries** are omitted by YouTube anonymously and need parameters
   not yet sent, so they have no signal besides not arriving.
 - **No continuation response has been captured.** `corpus/playlist-get-continuation.json`
@@ -444,19 +444,6 @@ page has a search box, but whether the `FEhistory` browse takes a query from the
 **Done when:** a history page reachable from the rail pages back through real
 history, search works or the page says it is unavailable, and the protocol
 marking is gone.
-
-### 61. Channel (profile) pages
-
-Nothing opens a channel. Clicking a channel's name or avatar should open its
-page: banner, avatar, name, handle, subscribers, subscribe button, and tabs
-(Home, Videos, Live, Playlists, …) — **never Shorts**, as everywhere. Needs a
-sidecar method, measured first: the `/browse {browseId: UC…}` response and each
-tab's `params`. Reuse `SubscribeButton` and what the artist panel
-(`artist_panel_card.dart`) already draws.
-
-**Done when:** every channel name and avatar (feed, search, watch page, comments)
-opens the page, the Videos tab pages, and subscribing follows the identity rules
-(Task 31).
 
 ### 62. The artist badge is missing on queue items and tiles
 
@@ -1784,6 +1771,23 @@ on by default, that insets only the controls to the video's own rectangle in the
 
 **Done when:** in theatre with the switch on, the control bar and scrubber are as wide as the picture on any video
 shape, with the player full width and crops unchanged; with it off they span the player.
+
+### 124. Channel page: remaining post kinds and dropped tabs
+
+Task 42 built the channel page (`ui/pages/channel.dart`, `sidecar/src/parser/channel.ts`)
+with Home, Videos, Live, Playlists, Releases, Podcasts, Shows and Posts, plus text,
+single/multi-image and attached-video posts. Left out by scope (logged and reported):
+
+- **Post kinds not shown yet:** polls (`pollRenderer` — 1 of 50 captured posts in F67)
+  and any quiz / image-poll attachments, plus voting on them and post comments. Today
+  `mapPost` drops posts carrying an unsupported attachment and logs the renderer name.
+- **Channel tabs left out:** Store (`store`), Courses (`courses`), Membership, and any
+  other tab path outside `TAB_KINDS`. Today `parseChannelPage` drops them into
+  `droppedTabs` (logged and shown once in a snackbar) so there is never a dead tab.
+
+**Done when:** poll posts render (read-only or votable, after measuring the vote endpoint),
+and any tab promoted into scope is measured, mapped in `TAB_KINDS`, and rendered instead
+of listed in `droppedTabs`.
 
 ## Triggered — read when one of these fires
 

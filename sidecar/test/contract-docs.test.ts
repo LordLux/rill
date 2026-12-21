@@ -417,8 +417,8 @@ function scanServerHandlers(text: string): Set<string> {
 
 const DYNAMIC_ALLOWLIST = [
   { file: 'account_actions.dart', expression: 'method', reason: 'Dispatches like/dislike/removeRating from an enum' },
+  { file: 'account_actions.dart', expression: 'subscribe', reason: 'Ternary between action.subscribe and action.unsubscribe' },
   { file: 'feed_controller.dart', expression: 'config.method', reason: 'Dispatches feed types (feed.home, subscriptions, etc.)' },
-  { file: 'watch.dart', expression: 'subscribe', reason: 'Ternary between action.subscribe and action.unsubscribe' },
 ];
 
 function scanDartCalls(files: Array<{name: string, content: string}>, namespaces: Set<string>): Set<string> {
