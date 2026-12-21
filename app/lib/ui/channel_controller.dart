@@ -196,6 +196,7 @@ class ChannelViewState {
     this.about,
     this.error,
     this.errorRetry,
+    this.notFound = false,
     this.droppedTabsShown = false,
   });
 
@@ -212,6 +213,9 @@ class ChannelViewState {
   /// The page would not load at all. `NOT_FOUND` carries YouTube's sentence and no retry.
   final String? error;
   final RpcRetryMode? errorRetry;
+
+  /// True when `channel.get` answered `NOT_FOUND` (the channel or handle does not exist).
+  final bool notFound;
 
   /// Whether the "tabs not shown" snackbar has been shown for this page.
   final bool droppedTabsShown;
@@ -235,6 +239,7 @@ class ChannelViewState {
       about: identical(about, _unchanged) ? this.about : about as AsyncValue<ChannelAbout>?,
       error: error,
       errorRetry: errorRetry,
+      notFound: notFound,
       droppedTabsShown: droppedTabsShown ?? this.droppedTabsShown,
     );
   }
@@ -271,7 +276,11 @@ class ChannelController extends AsyncNotifier<ChannelViewState> {
       );
     } catch (e) {
       final (message, retry) = _failure(e);
-      return ChannelViewState(error: message, errorRetry: retry);
+      return ChannelViewState(
+        error: message,
+        errorRetry: retry,
+        notFound: e is RpcException && e.code == 'NOT_FOUND',
+      );
     }
   }
 

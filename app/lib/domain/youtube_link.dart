@@ -87,6 +87,20 @@ String? channelTargetFromLink(String text) {
   return null;
 }
 
+final _bareHandle = RegExp(r'^@([^\s/?#&@]+)(?:/([a-z]+))?$');
+
+/// What `channel.get` should open for a bare `@handle` (or `@handle/videos`) typed into the
+/// search box, or null for anything else.
+String? channelTargetFromHandle(String text) {
+  final match = _bareHandle.firstMatch(text.trim());
+  if (match == null) return null;
+  final handle = Uri.encodeComponent(match.group(1)!);
+  final rawTab = match.group(2);
+  if (rawTab != null && !_channelPageTabs.contains(rawTab)) return null;
+  final tab = rawTab != null && _honouredChannelTabs.contains(rawTab) ? '/$rawTab' : '';
+  return 'https://www.youtube.com/@$handle$tab';
+}
+
 bool _isYoutube(String host) => host == 'youtube.com' || host.endsWith('.youtube.com');
 
 /// [text] as a web address, when it is one and nothing else.

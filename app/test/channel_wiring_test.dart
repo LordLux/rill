@@ -27,7 +27,7 @@ import 'package:rill/ui/hover_preview.dart';
 import 'package:rill/ui/link_router.dart';
 import 'package:rill/ui/pages/channel.dart';
 import 'package:rill/ui/pages/playlist.dart';
-import 'package:rill/ui/pages/search_results.dart' show openSearchOrVideo;
+import 'package:rill/ui/pages/search_results.dart' show currentSearchQueryProvider, openSearchOrVideo, searchRouteName;
 import 'package:rill/ui/pages/watch.dart' show LinkifiedText, WatchPage;
 import 'package:rill/ui/playback_controller.dart';
 import 'package:rill/ui/player/view_mode.dart';
@@ -48,11 +48,16 @@ const _chanId = 'UCsynthetic000000000000a';
 const _otherChanId = 'UCsynthetic000000000000b';
 
 class _StubChannelService implements ChannelService {
+  _StubChannelService({this.failFor = const {}});
+
+  final Map<String, Object> failFor;
   final opened = <String>[];
 
   @override
   Future<ChannelPage> get(String target) async {
     opened.add(target);
+    final error = failFor[target];
+    if (error != null) throw error;
     return const ChannelPage(
       header: ChannelHeader(channelId: _chanId, name: 'Synthetic Channel'),
       tabs: [],
@@ -145,6 +150,7 @@ Future<({ProviderContainer container, _StubChannelService channels, _StubMixServ
   WidgetTester tester,
   Widget home, {
   String? playlistOwnerChannelId,
+  Map<String, Object> channelErrors = const {},
   List<dynamic> extraOverrides = const [],
   Size size = const Size(1400, 1000),
 }) async {
@@ -152,7 +158,7 @@ Future<({ProviderContainer container, _StubChannelService channels, _StubMixServ
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
-  final channels = _StubChannelService();
+  final channels = _StubChannelService(failFor: channelErrors);
   final playlists = _StubMixService(ownerChannelId: playlistOwnerChannelId);
   final engine = FakeEngine();
   final container = ProviderContainer(
@@ -882,6 +888,47 @@ void main() {
       await tester.tap(find.text('Submit'));
       await tester.pumpAndSettle();
       expect(_routes(env.container), [(channelRouteName, 'https://www.youtube.com/@synthetic/videos')]);
+    });
+
+    testWidgets('typing @handle in the search box opens the channel when it exists, and falls back to search on NOT_FOUND', (tester) async {
+      final env = await _mount(
+        tester,
+        Consumer(
+          builder: (context, ref, _) => Column(
+            children: [
+              ElevatedButton(onPressed: () => openSearchOrVideo(ref, '@synthetic'), child: const Text('Existing')),
+              ElevatedButton(onPressed: () => openSearchOrVideo(ref, '@missing'), child: const Text('Missing')),
+              ElevatedButton(onPressed: () => openSearchOrVideo(ref, '@offline'), child: const Text('Offline')),
+            ],
+          ),
+        ),
+        channelErrors: {
+          'https://www.youtube.com/@missing': RpcException('NOT_FOUND', 'This channel does not exist.', RpcRetryMode.no),
+          'https://www.youtube.com/@offline': RpcException('UPSTREAM_ERROR', 'Network down', RpcRetryMode.user),
+        },
+      );
+
+      await tester.tap(find.text('Existing'));
+      await tester.pumpAndSettle();
+      expect(_routes(env.container), [(channelRouteName, 'https://www.youtube.com/@synthetic')]);
+
+      rootNavigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Missing'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(_routes(env.container), [(searchRouteName, '@missing')], reason: 'NOT_FOUND replaces the channel route with search');
+      expect(env.container.read(currentSearchQueryProvider), '@missing');
+
+      rootNavigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Offline'));
+      await tester.pumpAndSettle();
+      expect(_routes(env.container), [(channelRouteName, 'https://www.youtube.com/@offline')], reason: 'a network failure stays on the channel page with retry');
+      expect(find.text('Try again'), findsOneWidget);
     });
   });
 }

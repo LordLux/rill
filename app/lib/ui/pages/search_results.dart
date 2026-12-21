@@ -56,7 +56,27 @@ void openSearchOrVideo(WidgetRef ref, String text) {
     openChannelPage(channel);
     return;
   }
+  // A bare `@handle` tries the channel page first and falls back to search if it does not exist.
+  final handle = channelTargetFromHandle(text);
+  if (handle != null) {
+    openChannelPage(handle, fallbackSearchQuery: text.trim());
+    return;
+  }
   openSearch(ref, text);
+}
+
+/// Replaces the current route with search results — used when a bare `@handle` typed in
+/// the search box resolves to `NOT_FOUND`.
+void replaceWithSearch(WidgetRef ref, String query) {
+  final trimmed = query.trim();
+  if (trimmed.isEmpty) return;
+  ref.read(currentSearchQueryProvider.notifier).set(trimmed);
+  rootNavigatorKey.currentState?.pushReplacement(
+    MaterialPageRoute<void>(
+      settings: RouteSettings(name: searchRouteName, arguments: trimmed),
+      builder: (_) => SearchResultsPage(query: trimmed),
+    ),
+  );
 }
 
 /// Pushes the results page, the same way `openWatch` pushes the watch page —

@@ -372,5 +372,18 @@ void main() {
       expect(channelTargetFromLink('https://example.test/@synthetic'), isNull);
       expect(channelTargetFromLink('look at youtube.com/@synthetic'), isNull);
     });
+
+    test('a bare @handle in the search bar targets that handle (and optional supported tab)', () {
+      expect(channelTargetFromHandle('@synthetic'), 'https://www.youtube.com/@synthetic');
+      expect(channelTargetFromHandle('  @synthetic_1.2  '), 'https://www.youtube.com/@synthetic_1.2');
+      expect(channelTargetFromHandle('@synthetic/videos'), 'https://www.youtube.com/@synthetic/videos');
+      expect(channelTargetFromHandle('@synthetic/shorts'), 'https://www.youtube.com/@synthetic');
+      expect(channelTargetFromHandle('@日本語'), 'https://www.youtube.com/@%E6%97%A5%E6%9C%AC%E8%AA%9E');
+      expect(channelTargetFromHandle('@'), isNull);
+      expect(channelTargetFromHandle('@@double'), isNull);
+      expect(channelTargetFromHandle('@synthetic review'), isNull);
+      expect(channelTargetFromHandle('user@example.test'), isNull);
+      expect(channelTargetFromHandle('@synthetic/notatab'), isNull);
+    });
   });
 }

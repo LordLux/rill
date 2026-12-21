@@ -25,6 +25,7 @@ import '../widgets/post_card.dart';
 import '../widgets/shelf_row.dart';
 import '../widgets/subscribe_button.dart';
 import 'playlist.dart' show openPlaylistPage;
+import 'search_results.dart' show replaceWithSearch;
 import 'watch.dart' show LinkifiedText;
 
 /// The channel page — Task 42 §3. **A plain layout over `channel_controller.dart`**, which
@@ -41,7 +42,7 @@ const String channelRouteName = 'channel';
 /// **One page per channel in a row** (Task 42 §3, the watch page's rule from Task 36):
 /// opening the channel whose page is directly under the watch page goes back to it, tab
 /// and scroll position kept, instead of stacking a second copy.
-void openChannelPage(String target, {ProviderContainer? container}) {
+void openChannelPage(String target, {ProviderContainer? container, String? fallbackSearchQuery}) {
   final navigator = rootNavigatorKey.currentState;
   if (navigator == null) return;
   final tracker = container?.read(routeTrackerProvider) ?? _tracker;
@@ -60,7 +61,7 @@ void openChannelPage(String target, {ProviderContainer? container}) {
   navigator.push(
     MaterialPageRoute<void>(
       settings: RouteSettings(name: channelRouteName, arguments: target),
-      builder: (_) => ChannelScreen(target: target),
+      builder: (_) => ChannelScreen(target: target, fallbackSearchQuery: fallbackSearchQuery),
     ),
   );
 }
@@ -89,10 +90,14 @@ abstract final class ChannelKeys {
 }
 
 class ChannelScreen extends ConsumerStatefulWidget {
-  const ChannelScreen({super.key, required this.target});
+  const ChannelScreen({super.key, required this.target, this.fallbackSearchQuery});
 
   /// A `UC…` id or a channel link.
   final String target;
+
+  /// When set (a bare `@handle` typed in the search bar), a `NOT_FOUND` answer replaces
+  /// this page with search results for [fallbackSearchQuery] instead of an error slate.
+  final String? fallbackSearchQuery;
 
   @override
   ConsumerState<ChannelScreen> createState() => _ChannelScreenState();
@@ -100,6 +105,19 @@ class ChannelScreen extends ConsumerStatefulWidget {
 
 class _ChannelScreenState extends ConsumerState<ChannelScreen> {
   final _scroll = ScrollController();
+  bool _fellBackToSearch = false;
+
+  void _maybeFallbackToSearch(ChannelViewState? state) {
+    final fallback = widget.fallbackSearchQuery;
+    if (_fellBackToSearch || fallback == null || state == null || !state.notFound || state.page != null) return;
+    _fellBackToSearch = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final route = ModalRoute.of(context);
+      if (route == null || !route.isCurrent) return;
+      replaceWithSearch(ref, fallback);
+    });
+  }
 
   @override
   void initState() {
@@ -131,6 +149,7 @@ class _ChannelScreenState extends ConsumerState<ChannelScreen> {
     // A page that landed short of the viewport cannot be scrolled to ask for more.
     ref.listen(provider, (previous, next) {
       final now = next.value;
+      _maybeFallbackToSearch(now);
       if (now == null || now.content.loading) return;
       WidgetsBinding.instance.addPostFrameCallback((_) => _onScroll());
       // The tabs this app leaves out, said once per page (Task 42 §2).
@@ -142,6 +161,7 @@ class _ChannelScreenState extends ConsumerState<ChannelScreen> {
         );
       }
     });
+    _maybeFallbackToSearch(async.value);
     final signedIn = ref.watch(authIdentityProvider.select((identity) => identity.$1));
     final route = ModalRoute.of(context);
     final resolved = async.value?.header?.channelId;
@@ -155,6 +175,7 @@ class _ChannelScreenState extends ConsumerState<ChannelScreen> {
         error: (error, _) => _Failure(message: '$error', onRetry: null),
         data: (state) {
           if (state.page == null) {
+            if (state.notFound && widget.fallbackSearchQuery != null) return const _Loading();
             // NOT_FOUND carries YouTube's own sentence and offers no retry (§4).
             return _Failure(
               message: state.error ?? 'This channel could not be opened.',
