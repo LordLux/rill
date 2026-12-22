@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:silky_scroll/silky_scroll.dart';
 
 import '../feed_controller.dart';
+import '../focus_ring.dart';
 import '../focus_surface.dart';
 import '../open_video.dart';
 import '../../data/connectivity.dart';
@@ -844,7 +845,7 @@ class _FeedFooter extends ConsumerWidget {
 
 enum ChannelTileSize { wide, small }
 
-class ChannelTile extends StatelessWidget {
+class ChannelTile extends StatefulWidget {
   final ChannelItem channel;
   final ChannelTileSize size;
 
@@ -869,11 +870,112 @@ class ChannelTile extends StatelessWidget {
   });
 
   @override
+  State<ChannelTile> createState() => _ChannelTileState();
+}
+
+class _ChannelTileState extends State<ChannelTile> {
+  bool _hovered = false;
+  bool _showFocusRing = false;
+  bool _focusHighlight = false;
+  final FocusNode _tileFocus = RinglessFocusNode(debugLabel: 'channel tile');
+
+  bool get _lifted => _hovered || _showFocusRing;
+
+  @override
+  void initState() {
+    super.initState();
+    _tileFocus.addListener(_syncPrimaryFocus);
+  }
+
+  @override
+  void dispose() {
+    _tileFocus.removeListener(_syncPrimaryFocus);
+    _tileFocus.dispose();
+    super.dispose();
+  }
+
+  void _syncPrimaryFocus() {
+    if (!mounted) return;
+    final primary = _focusHighlight && _tileFocus.hasPrimaryFocus;
+    if (primary != _showFocusRing) {
+      setState(() => _showFocusRing = primary);
+    }
+  }
+
+  Widget _wrapCard({
+    required BuildContext context,
+    required double radius,
+    required EdgeInsets expansion,
+    required Widget child,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final channel = widget.channel;
+    final canOpen = channel.id.isNotEmpty;
+    if (!canOpen) return child;
+
+    final insets = _lifted ? expansion : EdgeInsets.zero;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      cursor: SystemMouseCursors.click,
+      child: FocusableActionDetector(
+        focusNode: _tileFocus,
+        enabled: true,
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              openChannelPage(channel.id);
+              return null;
+            },
+          ),
+        },
+        onShowFocusHighlight: (show) {
+          _focusHighlight = show;
+          final primary = show && _tileFocus.hasPrimaryFocus;
+          if (primary != _showFocusRing) setState(() => _showFocusRing = primary);
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => openChannelPage(channel.id),
+          child: Semantics(
+            label: 'Go to channel ${channel.name}',
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 100),
+                  curve: Curves.easeInOut,
+                  top: insets.top,
+                  bottom: insets.bottom,
+                  left: insets.left,
+                  right: insets.right,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 100),
+                    curve: Curves.easeInOut,
+                    decoration: BoxDecoration(
+                      color: _lifted
+                          ? scheme.surfaceContainerHighest.withValues(alpha: 0.75)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(radius),
+                      border: _showFocusRing ? Border.all(color: scheme.primary, width: 2) : null,
+                    ),
+                  ),
+                ),
+                child,
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     // A group of its own — the tile, then its Subscribe button — so Tab goes channel
     // by channel through a grid rather than across a row.
     return FocusSurface(
-      child: switch (size) {
+      child: switch (widget.size) {
         ChannelTileSize.small => _buildSmall(context),
         ChannelTileSize.wide => _buildWide(context),
       },
@@ -882,14 +984,12 @@ class ChannelTile extends StatelessWidget {
 
   Widget _buildWide(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final canOpen = channel.id.isNotEmpty;
+    final channel = widget.channel;
 
-    return Semantics(
-      label: canOpen ? 'Go to channel ${channel.name}' : null,
-      child: InkWell(
-        mouseCursor: canOpen ? SystemMouseCursors.click : MouseCursor.defer,
-        borderRadius: BorderRadius.circular(12),
-        onTap: canOpen ? () => openChannelPage(channel.id) : null,
+    return _wrapCard(
+      context: context,
+      radius: 16,
+      expansion: const EdgeInsets.all(-4.0),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 16.0, horizontal: 8.0),
         child: Row(
@@ -975,7 +1075,7 @@ class ChannelTile extends StatelessWidget {
                   SubscribeButton(
                     key: ValueKey(channel.id),
                     channelId: channel.id,
-                    initiallySubscribed: assumeSubscribed,
+                    initiallySubscribed: widget.assumeSubscribed,
                   ),
                   const SizedBox(width: 24),
                 ],
@@ -984,20 +1084,17 @@ class ChannelTile extends StatelessWidget {
           ],
         ),
       ),
-    ),
     );
   }
 
   Widget _buildSmall(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final canOpen = channel.id.isNotEmpty;
+    final channel = widget.channel;
 
-    return Semantics(
-      label: canOpen ? 'Go to channel ${channel.name}' : null,
-      child: InkWell(
-        mouseCursor: canOpen ? SystemMouseCursors.click : MouseCursor.defer,
-        borderRadius: BorderRadius.circular(28),
-        onTap: canOpen ? () => openChannelPage(channel.id) : null,
+    return _wrapCard(
+      context: context,
+      radius: 28,
+      expansion: const EdgeInsets.symmetric(horizontal: -6.0, vertical: -4.0),
       child: Padding(
         padding: const EdgeInsets.all(16.0),
         child: Column(
@@ -1081,13 +1178,12 @@ class ChannelTile extends StatelessWidget {
               child: SubscribeButton(
                 key: ValueKey(channel.id),
                 channelId: channel.id,
-                initiallySubscribed: assumeSubscribed,
+                initiallySubscribed: widget.assumeSubscribed,
               ),
             ),
           ],
         ),
       ),
-    ),
     );
   }
 }

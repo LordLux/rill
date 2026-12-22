@@ -751,82 +751,96 @@ class _Meta extends ConsumerWidget {
     final channelId = detail?.channelId ?? item.channelId;
     final VoidCallback? openChannel = channelId == null ? null : () => openChannelPage(channelId);
 
-    final metaWidget = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        KeyboardTap(
-          onTap: openChannel,
-          label: channelId == null ? null : 'Go to channel $channel',
-          borderRadius: 18,
-          child: CircleAvatar(
-            radius: 18,
-            backgroundImage: avatar == null ? null : NetworkImage(avatar),
-            onBackgroundImageError: avatar == null ? null : (_, _) {},
-            child: avatar == null ? const Icon(Icons.person, size: 20) : null,
+    final metaWidget = HoverFlag(
+      builder: (context, channelHovered, setChannelHovered) {
+        final nameText = AnimatedStyledText(
+          channel,
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: openChannel != null && channelHovered ? FontWeight.w800 : FontWeight.w600,
+            color: scheme.onSurface,
           ),
-        ),
-        const SizedBox(width: 12),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        );
+        final nameRow = Row(
           children: [
-            NoTabSelectionArea(
-              child: Row(
-                children: [
-                  // The avatar is the keyboard's way in; the name is a second target for the
-                  // pointer only, so Tab does not stop twice for one action.
-                  ExcludeFocus(
-                    child: MouseRegion(
-                      cursor: openChannel == null ? MouseCursor.defer : SystemMouseCursors.click,
-                      child: GestureDetector(
-                        onTap: openChannel,
-                        child: Text(
-                          channel,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: scheme.onSurface,
-                          ),
-                        ),
-                      ),
-                    ),
+            // The avatar is the keyboard's way in; the name is a second target for the
+            // pointer only, so Tab does not stop twice for one action. Omit
+            // `NoTabSelectionArea` when clickable: `SelectionArea` overrides the click
+            // cursor with the I-beam text cursor.
+            if (openChannel != null)
+              ExcludeFocus(
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  onEnter: (_) => setChannelHovered(true),
+                  onExit: (_) => setChannelHovered(false),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: openChannel,
+                    child: nameText,
                   ),
-                  ChannelBadge(
-                    channelId: detail?.channelId ?? item.channelId,
-                    isArtistChannel: detail?.isArtistChannel ?? item.isArtistChannel,
-                    isVerified: detail?.isVerified ?? item.isVerified,
-                    size: 14,
-                    paddingLeft: 4,
-                  ),
-                ],
+                ),
+              )
+            else
+              nameText,
+            ChannelBadge(
+              channelId: detail?.channelId ?? item.channelId,
+              isArtistChannel: detail?.isArtistChannel ?? item.isArtistChannel,
+              isVerified: detail?.isVerified ?? item.isVerified,
+              size: 14,
+              paddingLeft: 4,
+            ),
+          ],
+        );
+
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            KeyboardTap(
+              onTap: openChannel,
+              onHoverChanged: openChannel == null ? null : setChannelHovered,
+              label: channelId == null ? null : 'Go to channel $channel',
+              borderRadius: 18,
+              child: CircleAvatar(
+                radius: 18,
+                backgroundImage: avatar == null ? null : NetworkImage(avatar),
+                onBackgroundImageError: avatar == null ? null : (_, _) {},
+                child: avatar == null ? const Icon(Icons.person, size: 20) : null,
               ),
             ),
-            if (detail?.subscriberText != null)
-              NoTabSelectionArea(
-                child: Text(
-                  detail!.subscriberText!,
-                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-                ),
-              ),
+            const SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                openChannel == null ? NoTabSelectionArea(child: nameRow) : nameRow,
+                if (detail?.subscriberText != null)
+                  NoTabSelectionArea(
+                    child: Text(
+                      detail!.subscriberText!,
+                      style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(width: 16),
+            SubscribeButton(
+              key: ValueKey(detail?.channelId ?? item.channelId),
+              channelId: detail?.channelId ?? item.channelId,
+              // What the user last did wins over the `/next` snapshot, which is as
+              // old as the page — see `account_actions.dart`.
+              initiallySubscribed:
+                  signedIn &&
+                  (
+                    ref.watch(subscriptionActionsProvider.select((actions) => actions[detail?.channelId ?? item.channelId]))
+                    ?? detail?.isSubscribed
+                    ?? false
+                  ),
+              minHeight: 45,
+              onSubscribe: (channelId) => setSubscribedFromButton(context, ref, channelId, subscribe: true),
+              onUnsubscribe: (channelId) => setSubscribedFromButton(context, ref, channelId, subscribe: false),
+            ),
           ],
-        ),
-        const SizedBox(width: 16),
-        SubscribeButton(
-          key: ValueKey(detail?.channelId ?? item.channelId),
-          channelId: detail?.channelId ?? item.channelId,
-          // What the user last did wins over the `/next` snapshot, which is as
-          // old as the page — see `account_actions.dart`.
-          initiallySubscribed:
-              signedIn &&
-              (
-                ref.watch(subscriptionActionsProvider.select((actions) => actions[detail?.channelId ?? item.channelId]))
-                ?? detail?.isSubscribed
-                ?? false
-              ),
-          minHeight: 45,
-          onSubscribe: (channelId) => setSubscribedFromButton(context, ref, channelId, subscribe: true),
-          onUnsubscribe: (channelId) => setSubscribedFromButton(context, ref, channelId, subscribe: false),
-        ),
-      ],
+        );
+      },
     );
 
     return Column(

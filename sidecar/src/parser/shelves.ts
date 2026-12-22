@@ -47,9 +47,10 @@ export function shelfTitle(payload: Json): string | null {
 
 /**
  * `shortsLockupViewModel` → a `VideoItem` with `isShort: true`, so the app's own
- * Short tile and the "open as a video" path already apply. It has no channel, no
- * duration and no badges of its own — `channelName` is `''` and the rest `null` /
- * `false`, which is what a missing value is on this DTO.
+ * Short tile and the "open as a video" path already apply. YouTube ships no channel,
+ * duration, or badges on `shortsLockupViewModel` — `channelName` is `''` and `channelId`
+ * is `null`. Adding to the local queue and Watch Later only need `videoId`, so both
+ * actions stay enabled.
  *
  * The id comes from the tile's own `reelWatchEndpoint`, never from `entityId`
  * (a store key whose spelling is not a contract).
@@ -82,8 +83,8 @@ export function mapShortsLockup(node: Json): VideoItem | null {
     isVerified: false,
     isArtistChannel: false,
     premiereAtMs: null,
-    canWatchLater: false,
-    canAddToQueue: false,
+    canWatchLater: true,
+    canAddToQueue: true,
   };
 }
 

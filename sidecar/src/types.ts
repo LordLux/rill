@@ -147,6 +147,7 @@ export interface PlaylistItem {
   thumbnailUrl: string;
   videoCount: number | null;
   channelName: string | null;
+  channelId: string | null;
 }
 
 export interface ChannelItem {

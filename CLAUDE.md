@@ -124,7 +124,8 @@ interface MixItem {
 }
 
 interface PlaylistItem { kind: 'playlist'; id: string; title: string;
-  thumbnailUrl: string; videoCount: number | null; channelName: string | null; }
+  thumbnailUrl: string; videoCount: number | null; channelName: string | null;
+  channelId: string | null; }
 
 interface ChannelItem { kind: 'channel'; id: string; name: string;
   avatarUrl: string; subscriberText: string | null;

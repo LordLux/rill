@@ -12,13 +12,42 @@ item leaves it when the work lands.
 **Numbers are permanent.** Other files cite items by number, so a finished item
 is deleted and its number is not reused; gaps are expected.
 
-**Next number: 125.** A new item takes it, and the same edit bumps this line.
+**Next number: 127.** A new item takes it, and the same edit bumps this line.
 The highest number still in the file is not a substitute — once that item is
 finished and deleted, it would hand the same number out twice.
 
 ---
 
 ## Now
+
+### 125. Signed-in sessions expire after 10–20 minutes, and degraded-session handling misses three cases
+
+Reported 2026-12-22 during Task 42 hand-off: a fresh WebView2 sign-in succeeds immediately (home
+returns 90+ tiles; likes, Watch Later, subscribe and comment votes all land), then degrades within
+~10–23 minutes (`loggedOut=true` and `backgroundPromoRenderer` on Home, HTTP `401` on `/like/like`
+and `/subscription/unsubscribe`, `STATUS_FAILED` on `/browse/edit_playlist`) — repeating after every
+fresh sign-in.
+
+**Likely root cause:** every captured WebView2 jar includes Google's short-lived rotating cookies
+(`__Secure-1PSIDTS`, `__Secure-3PSIDTS`). Browsers keep them alive via `Set-Cookie` responses and
+`accounts.google.com/RotateCookies`, whereas `youtubei.js`'s `HTTPClient` holds the initial cookie
+string statically forever and ignores `Set-Cookie`. Measure against a live session whether updating
+cookies from `Set-Cookie`, calling `RotateCookies`, or omitting `*PSIDTS` keeps the session valid.
+
+**Three degraded-session handling gaps found in the same run:**
+1. `FeedController` (`app/lib/ui/feed_controller.dart`) only runs `auth.verify` on an empty feed
+   when `chipToken == null` — selecting any chip including **"All"** (`chipToken == ""`) skips
+   `auth.verify` and shows *"Nothing here yet."* instead of *"Your session expired"*.
+2. `/subscription/subscribe` (`sidecar/src/actions/interaction.ts`) answers HTTP 200 with a sign-in
+   modal and no top-level `status` field when degraded; `assertSucceeded`
+   (`sidecar/src/actions/shared.ts`) treats missing `status` as success, logging `subscribed` and
+   flipping the UI to *Subscribed* until *Unsubscribe* throws HTTP `401`.
+3. HTTP `401` on write actions (`interaction.ts`) neither logs `error.info` (response body) nor
+   triggers `auth.verify`, leaving the top bar showing the viewer as signed in after writes fail.
+
+**Done when:** a fresh WebView2 login stays valid past the 20-minute rotation window, empty home on
+any chip (including `"All"`) triggers `auth.verify`, degraded `/subscription/subscribe` is rejected
+instead of reporting success, and write `401`s log their body and re-verify auth.
 
 ### 44. Leaving audio-only can wedge: "playing", and nothing moves
 
@@ -628,6 +657,13 @@ video.
 ---
 
 ## Low priority
+
+### 126. Queue panel rows: right-click context menu
+
+Raised during Task 42 §7 hand-off (2026-12-22): add a right-click (and keyboard menu) context menu
+on rows in `QueuePanel` (`app/lib/ui/widgets/queue_panel.dart`) with actions such as *Go to
+channel*, *Copy link*, *Save to Watch Later*, *Save to playlist…*, and *Remove from queue*. Once
+that menu exists, decide whether to keep or remove the inline clickable channel name on queue rows.
 
 ### 45. Covers for the songs YouTube does not credit — try YouTube Music search
 

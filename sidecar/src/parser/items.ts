@@ -132,6 +132,7 @@ export function mapLockup(node: JsonObject): FeedItem | null {
       thumbnailUrl: thumbnailUrl ?? '',
       videoCount,
       channelName: subtitle,
+      channelId: channelIdFrom(node),
     } satisfies PlaylistItem;
   }
 
@@ -312,6 +313,7 @@ export function mapClassicPlaylist(node: JsonObject): MixItem | PlaylistItem | n
     thumbnailUrl,
     videoCount,
     channelName: text(node['longBylineText'] ?? node['shortBylineText'] ?? node['ownerText']),
+    channelId: channelIdFrom(node),
   } satisfies PlaylistItem;
 }
 
@@ -335,6 +337,7 @@ export function mapClassicShow(node: JsonObject): PlaylistItem | null {
     thumbnailUrl: bestImageUrl(thumbnail) ?? '',
     videoCount: overlayCount ?? null,
     channelName: text(node['shortBylineText']) ?? text(node['longBylineText']) ?? null,
+    channelId: channelIdFrom(node),
   };
 }
 

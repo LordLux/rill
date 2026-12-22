@@ -456,7 +456,7 @@ class _PostBody extends StatelessWidget {
     final hasLinks = text != null && _postUrlPattern.hasMatch(text);
     final textMaxLines = hasAttachment ? 3 : 7;
 
-    final authorContent = Row(
+    Widget buildAuthorContent({required bool hovered}) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         CircleAvatar(
@@ -470,11 +470,13 @@ class _PostBody extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
+              AnimatedStyledText(
                 post.authorName,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                style: (textTheme.bodyMedium ?? const TextStyle()).copyWith(
+                  fontWeight: hovered ? FontWeight.w800 : FontWeight.w600,
+                ),
               ),
               if (post.publishedText != null)
                 Text(
@@ -491,24 +493,31 @@ class _PostBody extends StatelessWidget {
 
     final Widget header;
     if (onAuthorTap == null) {
-      header = _quiet(authorContent);
+      header = _quiet(buildAuthorContent(hovered: false));
     } else if (expanded) {
-      header = MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onAuthorTap,
-          child: authorContent,
+      header = HoverFlag(
+        builder: (context, authorHovered, setAuthorHovered) => MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) => setAuthorHovered(true),
+          onExit: (_) => setAuthorHovered(false),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onAuthorTap,
+            child: buildAuthorContent(hovered: authorHovered),
+          ),
         ),
       );
     } else {
-      header = Semantics(
-        container: true,
-        child: KeyboardTap(
-          label: 'Go to channel ${post.authorName}',
-          borderRadius: 8,
-          onTap: onAuthorTap,
-          child: _quiet(authorContent),
+      header = HoverFlag(
+        builder: (context, authorHovered, setAuthorHovered) => Semantics(
+          container: true,
+          child: KeyboardTap(
+            label: 'Go to channel ${post.authorName}',
+            borderRadius: 8,
+            onTap: onAuthorTap,
+            onHoverChanged: setAuthorHovered,
+            child: _quiet(buildAuthorContent(hovered: authorHovered)),
+          ),
         ),
       );
     }

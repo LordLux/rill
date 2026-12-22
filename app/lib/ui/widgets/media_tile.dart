@@ -110,9 +110,8 @@ class TileSpec {
   final bool isArtistChannel;
 
   /// The uploading channel's id, where the item has one — the key
-  /// `ChannelBadge` caches the verified observation under. Null for mix and
-  /// playlist tiles, whose `primaryLine` is a subtitle or an owner name with
-  /// no id attached.
+  /// `ChannelBadge` caches the verified observation under. Null for mix tiles,
+  /// or playlist tiles without an owner channel id attached.
   final String? channelId;
 
   const TileSpec({
@@ -229,6 +228,7 @@ TileSpec? specFor(FeedItem item) {
       avatarUrl: null,
       primaryLine: p.channelName ?? '',
       secondaryLine: null,
+      channelId: p.channelId,
     ),
     channel: (c) => null,
     unknown: (u) => null,
@@ -346,6 +346,13 @@ class _MediaTileState extends State<MediaTile> {
   /// app-wide `FocusRing` leaves it alone.
   final FocusNode _tileFocus = RinglessFocusNode(debugLabel: 'media tile');
   bool isHoveringThumbnail = false;
+  bool _isHoveringChannel = false;
+
+  void _setChannelHover(bool hovered) {
+    if (mounted && _isHoveringChannel != hovered) {
+      setState(() => _isHoveringChannel = hovered);
+    }
+  }
 
   @override
   void initState() {
@@ -949,13 +956,18 @@ class _MediaTileState extends State<MediaTile> {
                 child: Icon(Icons.person, size: 16),
               );
 
-        final largeName = Text(
+        final largeName = AnimatedStyledText(
           widget.spec.primaryLine,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            color: scheme.onSurfaceVariant,
+            color: canOpenChannel && _isHoveringChannel
+                ? scheme.onSurface
+                : scheme.onSurfaceVariant,
             fontSize: 12,
+            fontWeight: canOpenChannel && _isHoveringChannel
+                ? FontWeight.w700
+                : FontWeight.w400,
           ),
         );
 
@@ -970,6 +982,7 @@ class _MediaTileState extends State<MediaTile> {
                     label: _channelLabel,
                     borderRadius: 6,
                     onTap: _openChannel,
+                    onHoverChanged: _setChannelHover,
                     child: ExcludeSemantics(
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -1092,13 +1105,18 @@ class _MediaTileState extends State<MediaTile> {
         );
       }
 
-      final standardNameText = Text(
+      final standardNameText = AnimatedStyledText(
         widget.spec.primaryLine,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          color: scheme.onSurfaceVariant,
+          color: canOpenChannel && _isHoveringChannel
+              ? scheme.onSurface
+              : scheme.onSurfaceVariant,
           fontSize: 12,
+          fontWeight: canOpenChannel && _isHoveringChannel
+              ? FontWeight.w700
+              : FontWeight.w400,
         ),
       );
 
@@ -1113,6 +1131,8 @@ class _MediaTileState extends State<MediaTile> {
                     child: ExcludeFocus(
                       child: MouseRegion(
                         cursor: SystemMouseCursors.click,
+                        onEnter: (_) => _setChannelHover(true),
+                        onExit: (_) => _setChannelHover(false),
                         child: GestureDetector(
                           key: tileAvatarKey,
                           behavior: HitTestBehavior.opaque,
@@ -1173,6 +1193,7 @@ class _MediaTileState extends State<MediaTile> {
                                       label: _channelLabel,
                                       borderRadius: 4,
                                       onTap: _openChannel,
+                                      onHoverChanged: _setChannelHover,
                                       child: ExcludeSemantics(child: standardNameText),
                                     ),
                                   )

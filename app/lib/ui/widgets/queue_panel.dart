@@ -1460,18 +1460,27 @@ class _QueueItemTileState extends State<_QueueItemTile> {
                   children: [
                     Flexible(
                       child: !inert && widget.item.channelId != null && widget.item.channelId!.isNotEmpty
-                          ? Semantics(
-                              container: true,
-                              child: KeyboardTap(
-                                label: 'Go to channel ${widget.item.channelName}',
-                                borderRadius: 4,
-                                onTap: () => openChannelPage(widget.item.channelId!),
-                                child: ExcludeSemantics(
-                                  child: Text(
-                                    widget.item.channelName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(fontSize: 12, color: widget.scheme.onSurfaceVariant),
+                          ? HoverFlag(
+                              builder: (context, channelHovered, setChannelHovered) => Semantics(
+                                container: true,
+                                child: KeyboardTap(
+                                  label: 'Go to channel ${widget.item.channelName}',
+                                  borderRadius: 4,
+                                  onTap: () => openChannelPage(widget.item.channelId!),
+                                  onHoverChanged: setChannelHovered,
+                                  child: ExcludeSemantics(
+                                    child: AnimatedStyledText(
+                                      widget.item.channelName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: channelHovered
+                                            ? widget.scheme.onSurface
+                                            : widget.scheme.onSurfaceVariant,
+                                        fontWeight: channelHovered ? FontWeight.w700 : FontWeight.w400,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),

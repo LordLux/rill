@@ -1136,54 +1136,61 @@ class CommentTile extends ConsumerWidget {
       onBackgroundImageError: comment.authorAvatarUrl.isEmpty ? null : (_, _) {},
       radius: 16,
     );
-    final authorText = Text(
-      comment.authorName,
-      style: TextStyle(
-        fontWeight: comment.isUploader ? FontWeight.bold : FontWeight.w500,
-        fontSize: 13,
-        color: scheme.onSurface,
-      ),
-    );
     // Each comment is its own Tab group — author, vote, reply, copy link, its replies
     // toggle — so Tab finishes one comment before starting the next, instead of
     // sorting every button in the thread by where it sits on screen.
     return FocusSurface(child: _HoverScope(
-      builder: (hovering) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
+      builder: (hovering) => HoverFlag(
+        builder: (context, authorHovered, setAuthorHovered) {
+          final authorText = AnimatedStyledText(
+            comment.authorName,
+            style: TextStyle(
+              fontWeight: openChannel != null && authorHovered
+                  ? (comment.isUploader ? FontWeight.w800 : FontWeight.w700)
+                  : (comment.isUploader ? FontWeight.bold : FontWeight.w500),
+              fontSize: 13,
+              color: scheme.onSurface,
+            ),
+          );
+          return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              openChannel == null
-                  ? avatar
-                  : KeyboardTap(
-                      onTap: openChannel,
-                      label: 'Go to channel ${comment.authorName}',
-                      borderRadius: 16,
-                      child: ExcludeSemantics(child: avatar),
-                    ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  openChannel == null
+                      ? avatar
+                      : KeyboardTap(
+                          onTap: openChannel,
+                          onHoverChanged: setAuthorHovered,
+                          label: 'Go to channel ${comment.authorName}',
+                          borderRadius: 16,
+                          child: ExcludeSemantics(child: avatar),
+                        ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (openChannel == null)
-                          authorText
-                        else
-                          // The avatar is the keyboard's Tab stop; the name is a pointer-only
-                          // duplicate, matching the watch page's channel header.
-                          ExcludeFocus(
-                            child: MouseRegion(
-                              cursor: SystemMouseCursors.click,
-                              child: GestureDetector(
-                                onTap: openChannel,
-                                child: authorText,
+                        Row(
+                          children: [
+                            if (openChannel == null)
+                              authorText
+                            else
+                              // The avatar is the keyboard's Tab stop; the name is a pointer-only
+                              // duplicate, matching the watch page's channel header.
+                              ExcludeFocus(
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.click,
+                                  onEnter: (_) => setAuthorHovered(true),
+                                  onExit: (_) => setAuthorHovered(false),
+                                  child: GestureDetector(
+                                    onTap: openChannel,
+                                    child: authorText,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
                         // The same badge, and tooltip, as everywhere else a channel is named.
                         ChannelBadge(
                           channelId: comment.authorChannelId,
@@ -1303,7 +1310,9 @@ class CommentTile extends ConsumerWidget {
             ),
           ),
         ],
-      ),
+      );
+      },
+    ),
     ));
   }
 }

@@ -477,25 +477,30 @@ class _PlaylistHeaderWidget extends ConsumerWidget {
                 ],
               );
             }
-            return KeyboardTap(
-              label: 'Go to channel $owner',
-              borderRadius: 6,
-              onTap: () => openChannelPage(ownerChannelId),
-              child: ExcludeSemantics(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (ownerAvatar != null) ...[ownerAvatar, const SizedBox(width: 8)],
-                    Text('by ', style: ownerStyle),
-                    Flexible(
-                      child: Text(
-                        owner,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: ownerStyle,
+            return HoverFlag(
+              builder: (context, ownerHovered, setOwnerHovered) => KeyboardTap(
+                label: 'Go to channel $owner',
+                borderRadius: 6,
+                onTap: () => openChannelPage(ownerChannelId),
+                onHoverChanged: setOwnerHovered,
+                child: ExcludeSemantics(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (ownerAvatar != null) ...[ownerAvatar, const SizedBox(width: 8)],
+                      Text('by ', style: ownerStyle),
+                      Flexible(
+                        child: AnimatedStyledText(
+                          owner,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: ownerStyle.copyWith(
+                            fontWeight: ownerHovered ? FontWeight.w800 : ownerStyle.fontWeight,
+                          ),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             );

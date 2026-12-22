@@ -154,6 +154,8 @@ describe('shelves', () => {
       thumbnailUrl: 'https://i.example.test/abcdefghijk.jpg',
       isShort: true,
       durationSeconds: null,
+      canAddToQueue: true,
+      canWatchLater: true,
     });
   });
 

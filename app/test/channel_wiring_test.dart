@@ -931,4 +931,107 @@ void main() {
       expect(find.text('Try again'), findsOneWidget);
     });
   });
+
+  group('Hand-off polish regressions', () {
+    testWidgets('PlaylistItem tile channel name opens the channel page instead of the playlist', (tester) async {
+      const playlist = PlaylistItem(
+        kind: 'playlist',
+        id: 'PL_tile_1',
+        title: 'Synthetic Playlist',
+        thumbnailUrl: '',
+        videoCount: 5,
+        channelName: 'Playlist Owner',
+        channelId: _chanId,
+      );
+      var tileTaps = 0;
+      final env = await _mount(
+        tester,
+        SizedBox(
+          width: 320,
+          child: MediaTile(
+            spec: specFor(playlist)!,
+            onTap: () => tileTaps++,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(tileChannelKey));
+      await tester.pumpAndSettle();
+      expect(tileTaps, 0);
+      expect(_routes(env.container), [(channelRouteName, _chanId)]);
+    });
+
+    testWidgets('MediaTile channel name bolds on hover and resets on exit', (tester) async {
+      final item = _video();
+      await _mount(
+        tester,
+        SizedBox(
+          width: 320,
+          child: MediaTile(spec: specFor(item)!, onTap: () {}),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      FontWeight? nameWeight() => tester.widget<Text>(find.text('Synthetic Creator')).style?.fontWeight;
+
+      expect(nameWeight(), FontWeight.w400);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.byKey(tileChannelKey)));
+      await tester.pumpAndSettle();
+      expect(nameWeight(), FontWeight.w700);
+
+      await mouse.moveTo(Offset.zero);
+      await tester.pumpAndSettle();
+      expect(nameWeight(), FontWeight.w400);
+    });
+
+    testWidgets('Watch page clickable channel name uses click cursor without SelectionArea override and bolds on hover', (tester) async {
+      final item = _video();
+      final env = await _mount(
+        tester,
+        const WatchPage(),
+        extraOverrides: [
+          videoInfoProvider(item.id).overrideWith(
+            (_) async => const VideoDetail(
+              id: 'vid00000001',
+              title: 'Synthetic Video',
+              channelName: 'Synthetic Creator',
+              channelId: _chanId,
+              isLive: false,
+              myRating: VideoRating.none,
+              isSubscribed: false,
+            ),
+          ),
+        ],
+      );
+      env.container.read(queueProvider.notifier).play(item);
+      await tester.pumpAndSettle();
+
+      final nameFinder = find.text('Synthetic Creator');
+      expect(nameFinder, findsOneWidget);
+      expect(
+        find.ancestor(of: nameFinder, matching: find.byType(SelectionArea)),
+        findsNothing,
+        reason: 'SelectionArea overrides SystemMouseCursors.click with the text cursor',
+      );
+      final regions = tester.widgetList<MouseRegion>(
+        find.ancestor(of: nameFinder, matching: find.byType(MouseRegion)),
+      );
+      expect(regions.any((r) => r.cursor == SystemMouseCursors.click), isTrue);
+
+      FontWeight? nameWeight() => tester.widget<Text>(nameFinder).style?.fontWeight;
+      expect(nameWeight(), FontWeight.w600);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(nameFinder));
+      await tester.pumpAndSettle();
+      expect(nameWeight(), FontWeight.w800);
+    });
+  });
 }
