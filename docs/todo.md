@@ -12,7 +12,7 @@ item leaves it when the work lands.
 **Numbers are permanent.** Other files cite items by number, so a finished item
 is deleted and its number is not reused; gaps are expected.
 
-**Next number: 127.** A new item takes it, and the same edit bumps this line.
+**Next number: 128.** A new item takes it, and the same edit bumps this line.
 The highest number still in the file is not a substitute — once that item is
 finished and deleted, it would hand the same number out twice.
 
@@ -23,10 +23,11 @@ finished and deleted, it would hand the same number out twice.
 ### 125. Signed-in sessions expire after 10–20 minutes, and degraded-session handling misses three cases
 
 Reported 2026-12-22 during Task 42 hand-off: a fresh WebView2 sign-in succeeds immediately (home
-returns 90+ tiles; likes, Watch Later, subscribe and comment votes all land), then degrades within
-~10–23 minutes (`loggedOut=true` and `backgroundPromoRenderer` on Home, HTTP `401` on `/like/like`
-and `/subscription/unsubscribe`, `STATUS_FAILED` on `/browse/edit_playlist`) — repeating after every
-fresh sign-in.
+returns 90+ tiles; likes, Watch Later, subscribe and comment votes all land), then degrades — twice
+within ~10–23 minutes, and in a later run surviving ~3 hours (a like landed nearly 3 hours after
+sign-in) before `/like/like` answered HTTP `401` ~48 minutes later (`loggedOut=true` and
+`backgroundPromoRenderer` on Home, HTTP `401` on `/like/like` and `/subscription/unsubscribe`,
+`STATUS_FAILED` on `/browse/edit_playlist`).
 
 **Likely root cause:** every captured WebView2 jar includes Google's short-lived rotating cookies
 (`__Secure-1PSIDTS`, `__Secure-3PSIDTS`). Browsers keep them alive via `Set-Cookie` responses and
@@ -664,6 +665,31 @@ Raised during Task 42 §7 hand-off (2026-12-22): add a right-click (and keyboard
 on rows in `QueuePanel` (`app/lib/ui/widgets/queue_panel.dart`) with actions such as *Go to
 channel*, *Copy link*, *Save to Watch Later*, *Save to playlist…*, and *Remove from queue*. Once
 that menu exists, decide whether to keep or remove the inline clickable channel name on queue rows.
+
+### 127. Watch Later: seamless overflow continuation playlists past YouTube's 5,000-video cap
+
+Proposed 2026-12-22: YouTube hard-caps Watch Later (`WL`) at 5,000 videos and refuses further adds
+once full (unlike Liked Videos `LL`, which rolls old entries off server-side). Because Watch Later
+entries are explicitly saved by the viewer, Rill must not drop old entries. Instead, when `WL` (or
+the latest continuation bucket) hits 5,000 videos, create a hidden private continuation playlist on
+the viewer's account and stitch the chain (`WL` + continuation buckets) behind one unified Watch
+Later surface in Rill — surviving reinstalls and multiple machines without any separate sync server,
+and degrading to ordinary private playlists on youtube.com.
+
+**Key details to get right:**
+- **Full vs degraded:** distinguish YouTube's "playlist is full" refusal from an auth
+  `STATUS_FAILED` (verify the exact InnerTube response first) so a degraded session never spawns
+  empty overflow playlists.
+- **Hidden from ordinary playlist lists:** recognise Rill's continuation playlists (e.g. a stable
+  naming/marker convention) so Library and the *Save to playlist…* dialog hide them and show one
+  Watch Later.
+- **Membership & removal:** route *Save to Watch Later*, *Remove from Watch Later*, and "already
+  saved" checks to whichever bucket (`WL` or overflow `#N`) holds the video, and page seamlessly
+  across buckets in one list.
+
+**Done when:** saving past 5,000 Watch Later items transparently rolls into a private continuation
+playlist, Watch Later reads and removes across `WL` and all overflow buckets as one list, and
+overflow buckets stay hidden from ordinary playlist lists.
 
 ### 45. Covers for the songs YouTube does not credit — try YouTube Music search
 
