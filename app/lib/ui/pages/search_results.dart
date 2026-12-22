@@ -67,14 +67,15 @@ void openSearchOrVideo(WidgetRef ref, String text) {
   openSearch(ref, text);
 }
 
-/// Replaces the current route with search results — used when a bare `@handle` typed in
-/// the search box resolves to `NOT_FOUND`.
-void replaceWithSearch(WidgetRef ref, String query) {
+/// Puts search results where [route] is in the stack — used when a bare `@handle` typed in
+/// the search box turns out not to be a channel.
+void replaceWithSearch(WidgetRef ref, String query, Route<dynamic> route) {
   final trimmed = query.trim();
   if (trimmed.isEmpty) return;
   ref.read(currentSearchQueryProvider.notifier).set(trimmed);
-  rootNavigatorKey.currentState?.pushReplacement(
-    MaterialPageRoute<void>(
+  rootNavigatorKey.currentState?.replace(
+    oldRoute: route,
+    newRoute: MaterialPageRoute<void>(
       settings: RouteSettings(name: searchRouteName, arguments: trimmed),
       builder: (_) => SearchResultsPage(query: trimmed),
     ),

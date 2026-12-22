@@ -6,6 +6,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -73,6 +74,17 @@ class FakeBackend {
   }
 
   Future<void> close(String sessionId) async => closed.add(sessionId);
+}
+
+/// What the controller writes to stderr inside a zone; it only ever `writeln`s.
+class _CapturedStderr implements Stdout {
+  final lines = <String>[];
+
+  @override
+  void writeln([Object? object = '']) => lines.add('$object');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class Harness {
@@ -944,6 +956,25 @@ void main() {
   // -------------------------------------------------------------------------
 
   group('failure and absence', () {
+    testWidgets('a stream that would not open is logged without the viewer\'s address', (tester) async {
+      final h = Harness();
+      addTearDown(h.dispose);
+      h.engine.openErrors.add(StateError(
+        'mpv could not open the stream: Failed to open https://r1.googlevideo.com/videoplayback?expire=1&ip=203.0.113.7&itag=401',
+      ));
+      final log = _CapturedStderr();
+      await IOOverrides.runZoned(() async {
+        final gesture = await pumpTiles(tester, h);
+        await gesture.moveTo(tester.getCenter(tileThumbnail(find.byType(MediaTile))));
+        await tester.pump(HoverPreview.hoverDelay + kHoverSettleBuffer);
+        await settle(tester);
+      }, stderr: () => log);
+
+      final line = log.lines.singleWhere((l) => l.contains('would not open'));
+      expect(line, isNot(contains('203.0.113.7')));
+      expect(line, allOf(contains('ip=<redacted>'), contains('itag=401')), reason: 'the rest is the diagnostic');
+    });
+
     testWidgets('an unresolvable video leaves the thumbnail and no error UI', (tester) async {
       final h = Harness(resolveError: Exception('STREAM_UNAVAILABLE'));
       addTearDown(h.dispose);

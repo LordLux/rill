@@ -252,7 +252,9 @@ interface Shelf {
   come before the shelf; the client adds its own running total when it appends a
   continuation. Several shelves can share an index; array order is page order.
 - **A Short is a `VideoItem` with `isShort: true`** (`channelName: ''`, no duration), so
-  the app's Short tile and open-as-video path apply unchanged. A post is a `PostItem`,
+  the app's Short tile and open-as-video path apply unchanged. `canWatchLater` and
+  `canAddToQueue` are `true`: both need only the video id, although YouTube's own tile
+  offers neither. A post is a `PostItem`,
   which exists only inside a `Shelf` and on a channel's Posts tab (§3.3b): a post
   anywhere else is still ignored.
 - **The sidecar ships every shelf and the app filters** by category; the sidecar does
@@ -321,6 +323,13 @@ both generations. The metadata rows of a `lockupViewModel` hold the owner's name
 and the first two videos' titles, and until 2026-10-06 the parser took the first
 number it found in them: `8Click` shipped as 8 videos, and `[1 HOUR] · 1:00:02`
 as 110002. A tile with no badge has `videoCount: null`.
+
+**A playlist tile's `channelId` is its owner's**, read off the link on its name, so the name opens
+the channel (Task 42 §5). Measured 2026-12-22 on the F67 captures: 22 of 22 playlists in search
+name their owner. **The same line holds something else on a channel's own pages:** the localised
+type label ("Playlist"), linked to the channel; for a show, a video's title; for a podcast, "View
+full podcast". There the sidecar puts the channel's own id and name (§3.3b). A line naming several
+channels (an album by six artists) has `channelId: null`: it has no single channel to open.
 
 **`feed.watchLater` and `feed.history` are specified and do not exist.** Watch Later and history are reachable today only as writes (`action.addToWatchLater` / `action.removeFromPlaylist`); the feed surfaces are intended but not built.
 
@@ -1000,7 +1009,9 @@ measurements behind every rule below.
   the message is the alert's own sentence when there is one.
 - **The response already holds the default tab**, so `ChannelPage.firstTab` carries it and
   opening a channel is one request. The default is Home where a channel has one and the
-  first tab otherwise (a small channel opens on Videos).
+  first tab otherwise (a small channel opens on Videos). **A link that names a tab this app
+  shows** (`/@x/videos`) opens on it: `resolve_url` answers that tab's params and the browse
+  is sent with them. A link to one it does not show (`/@x/shorts`) opens the default tab.
 - **Tabs are named by what they open, never by their title.** A tab's `params` is a
   protobuf whose first field is the tab's path (`featured`, `videos`, `streams`,
   `playlists`, `releases`, `podcasts`, `shows`, `posts`); `kind` is read from that.
@@ -1026,7 +1037,8 @@ measurements behind every rule below.
 - **`channel.search` needs `ChannelPage.searchParams`** and a `query` on the first page;
   later pages pass `continuation` alone.
 - **A continuation page has no header**, so on one only the tiles' `channelId` is filled
-  (from the request); `channelName` stays `''` and the page shows its own header's name.
+  (from the request). `channelName` stays `''` on a video, and on a playlist the type label
+  or `null`; the client puts its own header's name there.
 - **Every parameter is checked before a request is made:** `channel.get` takes exactly
   one of `channelId` (a `UC…` id) and `url` (on youtube.com); `channel.tab` needs `params`
   or `continuation`; `channel.search` needs `params` and `query`, or a `continuation`.

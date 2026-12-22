@@ -116,9 +116,20 @@ it; `… retry failed` means it was not the sidecar and the player is where to l
 still starts with the capture: the log around the failure, whether the same URL comes back on
 *Try again*, and what the stream answers when fetched directly.
 
+**The experiment answered, 2026-12-21: the sidecar was the stuck half.** The first real
+occurrence since (a release build, one video, right after launch) logged
+`rill: open failed; sidecar restarted; retry ok`, and the video played about four seconds after the
+restart. In the same seconds VISIONOS was answering `LOGIN_REQUIRED` ("not a bot") even after a
+fresh visitor id, and mpv was refusing the URLs of two *different* videos, a hover preview's
+included. So it is not one cached answer for one video; it points at the resolution session or its
+visitor id (one occurrence, so a lead and not a finding). **Next:** on `mpv could not open the
+stream`, try replacing only the resolution session before restarting the whole sidecar, and log
+which one was enough.
+
 **Done, 2026-12-15 (Task 42 Part A):** the slate no longer prints the signed URL — it says plain
 words, the detail goes to the log only, and every place that can log a stream URL strikes the
-`ip=` value through one helper (`app/lib/data/redact.dart`, `redactStreamIp`).
+`ip=` value through one helper (`app/lib/data/redact.dart`, `redactStreamIp`). The hover preview's
+"would not open" line had been missed and still printed the address; fixed 2026-12-22.
 `app/test/open_failure_test.dart` holds both halves.
 
 **Done when** the cause is known, and the error clears without restarting Rill.

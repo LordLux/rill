@@ -11,6 +11,7 @@ import type { ArtistPanel, ChannelItem, FeedItem, MixItem, PlaylistItem, ThemedC
 import { premiereStartMs } from './premiere.ts';
 import {
   asArray,
+  deepCollect,
   deepFind,
   get,
   isObject,
@@ -77,6 +78,39 @@ function isMixId(id: string): boolean {
  * are stripped upstream, but the guard stays here so a stray one cannot ship as
  * a title-less video.
  */
+/**
+ * The one channel `node` links to; null for none, and null for several: an album by six
+ * artists has no single channel its name line could open, and opening the first under a
+ * label naming all six would be a wrong link.
+ */
+function singleChannelId(node: Json): string | null {
+  const ids = new Set(
+    deepCollect(node, (n) => /^UC[\w-]{20,}$/.test(str(get(n, 'browseEndpoint', 'browseId')) ?? '')).map((n) =>
+      str(get(n, 'browseEndpoint', 'browseId')),
+    ),
+  );
+  return ids.size === 1 ? [...ids][0]! : null;
+}
+
+/**
+ * Who a playlist lockup is by: the first part of its metadata, when that part is a name.
+ *
+ * It is one on search (`[owner → UC…, "Playlist" → UC…]`). A channel's own `SHOW` puts a video's
+ * title there and its `PODCAST` a "View full podcast" link (measured 2026-12-22 on the F67
+ * captures), so for those two only a part linked to a channel counts, and a part linked to
+ * something that is not a channel never does. On a channel's own Playlists tab the part is the
+ * bare type label, linked to the channel; `parser/channel.ts` puts the channel's name there.
+ */
+function lockupOwner(metadata: Json, contentType: string): { channelName: string | null; channelId: string | null } {
+  const part = asArray(get(metadata, 'metadata', 'contentMetadataViewModel', 'metadataRows'))
+    .flatMap((row) => asArray(get(row, 'metadataParts')))
+    .find((entry) => text(get(entry, 'text')) !== null);
+  const linked = asArray(get(part, 'text', 'commandRuns')).length > 0;
+  const linksChannel = channelIdFrom(part) !== null;
+  const isName = linksChannel || (!linked && !/SHOW|PODCAST/i.test(contentType));
+  return { channelName: isName ? text(get(part, 'text')) : null, channelId: singleChannelId(part) };
+}
+
 export function mapLockup(node: JsonObject): FeedItem | null {
   const id = tileId(node) ?? deepTileId(node);
   if (!id) return null;
@@ -131,8 +165,7 @@ export function mapLockup(node: JsonObject): FeedItem | null {
       title,
       thumbnailUrl: thumbnailUrl ?? '',
       videoCount,
-      channelName: subtitle,
-      channelId: channelIdFrom(node),
+      ...lockupOwner(metadata, contentType),
     } satisfies PlaylistItem;
   }
 
@@ -313,7 +346,7 @@ export function mapClassicPlaylist(node: JsonObject): MixItem | PlaylistItem | n
     thumbnailUrl,
     videoCount,
     channelName: text(node['longBylineText'] ?? node['shortBylineText'] ?? node['ownerText']),
-    channelId: channelIdFrom(node),
+    channelId: singleChannelId([node['longBylineText'], node['shortBylineText'], node['ownerText']]),
   } satisfies PlaylistItem;
 }
 
@@ -337,7 +370,7 @@ export function mapClassicShow(node: JsonObject): PlaylistItem | null {
     thumbnailUrl: bestImageUrl(thumbnail) ?? '',
     videoCount: overlayCount ?? null,
     channelName: text(node['shortBylineText']) ?? text(node['longBylineText']) ?? null,
-    channelId: channelIdFrom(node),
+    channelId: singleChannelId([node['longBylineText'], node['shortBylineText']]),
   };
 }
 

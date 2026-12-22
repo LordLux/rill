@@ -214,7 +214,8 @@ class ChannelViewState {
   final String? error;
   final RpcRetryMode? errorRetry;
 
-  /// True when `channel.get` answered `NOT_FOUND` (the channel or handle does not exist).
+  /// The target is not a channel: it does not exist (`NOT_FOUND`), or it is a link to
+  /// something else (`BAD_REQUEST`, which `@a` in the search box answers).
   final bool notFound;
 
   /// Whether the "tabs not shown" snackbar has been shown for this page.
@@ -276,10 +277,12 @@ class ChannelController extends AsyncNotifier<ChannelViewState> {
       );
     } catch (e) {
       final (message, retry) = _failure(e);
+      final code = e is RpcException ? e.code : null;
       return ChannelViewState(
-        error: message,
+        // The sidecar's `BAD_REQUEST` text is for a log, not for the page.
+        error: code == 'BAD_REQUEST' ? 'This link does not lead to a channel.' : message,
         errorRetry: retry,
-        notFound: e is RpcException && e.code == 'NOT_FOUND',
+        notFound: code == 'NOT_FOUND' || code == 'BAD_REQUEST',
       );
     }
   }
@@ -288,6 +291,7 @@ class ChannelController extends AsyncNotifier<ChannelViewState> {
 
   /// A tile of this channel's own that came without its name or avatar: a sort, a next page
   /// or search results carry no header (`protocol.md` §3.3b), so the page's own fills them.
+  /// A playlist's name line then holds the type label ("Playlist") instead of nothing.
   List<ShelfItem> _withOwner(List<ShelfItem> items) {
     final header = _current?.header;
     if (header == null) return items;
@@ -296,6 +300,9 @@ class ChannelController extends AsyncNotifier<ChannelViewState> {
         switch (item) {
           ShelfTile(item: final VideoItem video) when video.channelId == header.channelId && video.channelName.isEmpty =>
             ShelfTile(video.copyWith(channelName: header.name, channelAvatarUrl: video.channelAvatarUrl ?? header.avatarUrl)),
+          ShelfTile(item: final PlaylistItem playlist)
+              when playlist.channelId == header.channelId && !(playlist.channelName?.contains(header.name) ?? false) =>
+            ShelfTile(playlist.copyWith(channelName: header.name)),
           _ => item,
         },
     ];
@@ -430,8 +437,9 @@ class ChannelController extends AsyncNotifier<ChannelViewState> {
     if (token != null) await _append(token);
   }
 
-  /// Search inside the channel. An empty query does nothing.
-  Future<void> search(String query) async {
+  /// Search inside the channel. An empty query does nothing. [returnTo] is the tab closing
+  /// the search goes back to, when it is not the one on screen (the session restore).
+  Future<void> search(String query, {ChannelTabKind? returnTo}) async {
     final current = _current;
     final channelId = _channelId;
     final params = current?.page?.searchParams;
@@ -439,7 +447,7 @@ class ChannelController extends AsyncNotifier<ChannelViewState> {
     if (current == null || channelId == null || params == null || trimmed.isEmpty) return;
     final generation = ++_generation;
     final loading = ChannelContentState(query: trimmed, loading: true);
-    _set(current.copyWith(content: loading));
+    _set(current.copyWith(tab: returnTo ?? current.tab, content: loading));
     final ref = this.ref;
     try {
       final result = await _service.search(channelId, params: params, query: trimmed);

@@ -366,6 +366,48 @@ describe('a tab', () => {
     expect(kept).toMatchObject({ channelId: 'UCsomeoneelse00000000000', channelName: 'Someone' });
   });
 
+  // The metadata rows measured 2026-12-22 on the F67 captures: what a playlist tile's first
+  // part says and links to is different on a channel's own tabs and on search.
+  const linkTo = (content: string, browseId: string, startIndex = 0) => ({ startIndex, length: content.length, onTap: { innertubeCommand: { browseEndpoint: { browseId } } } });
+  const playlistTile = (parts: { content: string; commandRuns?: unknown[] }[], type = 'PLAYLIST') => ({
+    richItemRenderer: {
+      content: {
+        lockupViewModel: {
+          contentId: 'PLsynthetic01',
+          contentType: `LOCKUP_CONTENT_TYPE_${type}`,
+          metadata: { lockupMetadataViewModel: { title: { content: 'Synthetic list' }, metadata: { contentMetadataViewModel: { metadataRows: [{ metadataParts: parts.map((part) => ({ text: part })) }] } } } },
+        },
+      },
+    },
+  });
+  const listOn = (slug: string, node: unknown) => parseChannelTab(page([tab(slug, true, grid([node]))]), { channelId: CHANNEL, continuation: false }).items[0];
+
+  test('a channel’s own playlist is by the channel, not by the type label its tile links', () => {
+    const item = listOn('playlists', playlistTile([{ content: 'Playlist', commandRuns: [linkTo('Playlist', CHANNEL)] }]));
+    expect(item).toMatchObject({ kind: 'playlist', channelId: CHANNEL, channelName: 'Synthetic Channel' });
+  });
+
+  test('a show or a podcast is by the channel, never by a video title or "View full podcast"', () => {
+    const show = listOn('playlists', playlistTile([{ content: 'Title of its first video' }], 'SHOW'));
+    const podcast = listOn('podcasts', playlistTile([{ content: 'View full podcast', commandRuns: [linkTo('View full podcast', 'VLPLsynthetic01')] }], 'PODCAST'));
+    for (const item of [show, podcast]) expect(item).toMatchObject({ channelId: CHANNEL, channelName: 'Synthetic Channel' });
+  });
+
+  test('a playlist by another channel, or by several, is not claimed', () => {
+    const other = 'UCsomeoneelse00000000000';
+    const theirs = listOn('playlists', playlistTile([{ content: 'Someone', commandRuns: [linkTo('Someone', other)] }]));
+    expect(theirs).toMatchObject({ channelId: other, channelName: 'Someone' });
+    const album = listOn('releases', playlistTile([{ content: 'Someone, Synthetic Channel', commandRuns: [linkTo('Someone', other), linkTo('Synthetic Channel', CHANNEL, 9)] }], 'ALBUM'));
+    expect(album).toMatchObject({ channelId: null, channelName: 'Someone, Synthetic Channel' });
+  });
+
+  test('a tab path that is also a property of every object is not a tab', () => {
+    expect(isSupportedTabParams(params('constructor'))).toBe(false);
+    const parsed = parseChannelPage(page([tab('videos', true, grid([])), tab('constructor', false, null, 'Odd')]), CHANNEL);
+    expect(parsed.tabs.map((t) => t.kind)).toEqual(['videos']);
+    expect(parsed.droppedTabs).toEqual(['Odd']);
+  });
+
   test('Home’s rows link to a playlist, to another tab of this channel, or nowhere', () => {
     const shelf = (title: string, endpoint: unknown) => ({
       itemSectionRenderer: { contents: [{ shelfRenderer: { title: { runs: [{ text: title }] }, endpoint, content: { horizontalListRenderer: { items: [tile(`v${title.padEnd(10, '0')}`).richItemRenderer.content] } } } }] },

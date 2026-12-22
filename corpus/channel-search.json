@@ -58,7 +58,8 @@
       "title": "Sanitised Title 303",
       "thumbnailUrl": "https://fake.url/img303.jpg",
       "videoCount": 110,
-      "channelName": "Sanitised Channel 303"
+      "channelName": "Sanitised Channel 303",
+      "channelId": "chan_303"
     },
     {
       "kind": "video",

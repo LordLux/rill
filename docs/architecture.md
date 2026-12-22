@@ -1191,6 +1191,22 @@ then logged `RenderStack was mutated in performLayout` and `Duplicate GlobalKey`
 (2026-10-07). `openPlaylistPage` (`pages/playlist.dart`) pushes a real route
 named `playlistRouteName`, the way `openSearch` does.
 
+**A channel's page is a named route too, with one copy per channel in a row** (Task 42,
+`openChannelPage`, `pages/channel.dart`). Opening the channel already on top does nothing;
+opening the one directly under the watch page goes back to it, tab, sort and scroll kept. A
+page can be opened by a `UC…` id or by a link, so each open page also remembers the id its
+link resolved to and is matched by either. Different channels stack. **A bare `@handle` typed
+in the search box** tries the channel first; when it is not one, the search results take that
+page's place in the stack, so Back does not pass through a dead page.
+
+**A tile has one Tab stop for its channel, and the avatar is not it.** Avatar and name both
+open the channel for the pointer, but two stops for one action double the walk through a grid,
+so one is a `KeyboardTap` ("Go to channel …") and the other an `ExcludeFocus` pointer target:
+the name on a tile, where a layout may draw no avatar; the avatar on the watch page, comments
+and the artist panel. The link sits *inside* the tile's own gesture and focus targets, so the
+tile's focus ring and keyboard preview follow its **primary** focus only; following any focus
+inside it started the preview when Tab reached the channel name.
+
 **The title bar and the rail take their colour from one place (`PageChrome`),
 because every page builds its own.** A playlist tints them with its own colour
 (F56), and three things made that cut instead of fade. Routes swap with no
@@ -2623,8 +2639,8 @@ Updates panel until Task 40). A launch with the setting off is a fresh start, an
 
 - **What is kept** (`data/session/session_snapshot.dart`): the queue (each row's id, title, channel, thumbnail, length and
   live flags, the playing index, the mix or playlist with its id, title, exhausted flag and page token), the position, the
-  page on top (watch, a playlist's page with its id, a search with its text; anything else is home), the volume and the
-  quality last chosen. **No cookie, no stream URL, no response** (`playback.open` resolves again). It is more than the ids
+  page on top (watch, a playlist's page with its id, a search with its text, a channel's page with its target, tab, search
+  inside the channel and whether About was open; anything else is home), the volume and the quality last chosen. **No cookie, no stream URL, no response** (`playback.open` resolves again). It is more than the ids
   the todo asked for: a queue row with no title reads as a broken one until something fetches it, and the strings are public
   display text. Audio-only is not in it: it already survives a restart on its own (`audio_only_mode`).
 - **Two parts, stored apart** (`SharedPreferences`: `session_queue`, `session_state`). The queue is large and changes rarely;

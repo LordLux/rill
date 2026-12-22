@@ -48,7 +48,10 @@ const _header = ChannelHeader(
 );
 
 class FakeChannelService implements ChannelService {
-  FakeChannelService({this.failGet});
+  FakeChannelService({this.failGet, this.nextPage});
+
+  /// What the next page holds, instead of one nameless video.
+  final List<FeedItem>? nextPage;
 
   /// When set, `channel.get` throws this.
   final Object? failGet;
@@ -86,7 +89,7 @@ class FakeChannelService implements ChannelService {
   Future<ChannelTabResult> tab(String channelId, {String? params, String? continuation}) async {
     calls.add('tab params=$params continuation=$continuation');
     // A continuation page has no header, so the sidecar sends the channel's own tiles nameless.
-    if (continuation == 'NEXT') return _tab(null, [_video('v3', channelName: '')]);
+    if (continuation == 'NEXT') return _tab(null, nextPage ?? [_video('v3', channelName: '')]);
     if (continuation == 'POPULAR') {
       return _tab(null, [_video('p1', channelName: '')], chips: const [
         ChannelChip(label: 'Latest', token: 'LATEST', role: 'sort'),
@@ -174,6 +177,24 @@ void main() {
       expect(last().channelName, 'Synthetic Channel');
       await channel.selectChip(container.read(channelProvider(_channelId)).value!.content.sorts.firstWhere((c) => c.label == 'Popular'));
       expect(last().channelName, 'Synthetic Channel');
+    });
+
+    test('a playlist on a next page is by the channel, not by its type label; another channel\'s keeps its name', () async {
+      final container = _container(FakeChannelService(nextPage: const [
+        PlaylistItem(kind: 'playlist', id: 'PL1', title: 'Own', thumbnailUrl: '', channelName: 'Playlist', channelId: _channelId),
+        PlaylistItem(kind: 'playlist', id: 'PL2', title: 'Own show', thumbnailUrl: '', channelId: _channelId),
+        PlaylistItem(kind: 'playlist', id: 'PL3', title: 'Album', thumbnailUrl: '', channelName: 'Synthetic Channel · Album', channelId: _channelId),
+        PlaylistItem(kind: 'playlist', id: 'PL4', title: 'Theirs', thumbnailUrl: '', channelName: 'Someone', channelId: 'UCsomeoneelse00000000000'),
+      ]));
+      await _loaded(container);
+      final channel = container.read(channelProvider(_channelId).notifier);
+      await channel.selectTab(ChannelTabKind.videos);
+      await channel.loadMore();
+      final names = [
+        for (final item in container.read(channelProvider(_channelId)).value!.content.items)
+          if (item case ShelfTile(item: final PlaylistItem playlist)) playlist.channelName,
+      ];
+      expect(names, ['Synthetic Channel', 'Synthetic Channel', 'Synthetic Channel · Album', 'Someone']);
     });
 
     test('a Home row\'s "View all" opens the tab it names', () async {

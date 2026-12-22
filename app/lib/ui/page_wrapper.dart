@@ -119,8 +119,10 @@ class _PageWrapperState extends ConsumerState<PageWrapper> with SingleTickerProv
   static const Duration _chromeFadeDuration = Duration(milliseconds: 300);
 
   late final PageChrome _chrome = ref.read(pageChromeProvider);
-  late final AnimationController _chromeFade = AnimationController(vsync: this, duration: _chromeFadeDuration)
-    ..addListener(_paintChrome);
+
+  /// Made in [initState], not on first use: a page that never comes to the top (replaced
+  /// under an open dialog) would otherwise make it in [dispose], which throws.
+  late final AnimationController _chromeFade;
   ColorTween? _chromeTween;
 
   void _paintChrome() {
@@ -157,6 +159,7 @@ class _PageWrapperState extends ConsumerState<PageWrapper> with SingleTickerProv
   @override
   void initState() {
     super.initState();
+    _chromeFade = AnimationController(vsync: this, duration: _chromeFadeDuration)..addListener(_paintChrome);
     // Reached from the keyboard, a new page starts with focus on its own content —
     // not back at the title bar, which is three groups of Tab away. Not the first
     // page (nothing opened it) and not after a pointer (focus is not shown).

@@ -5,6 +5,8 @@
 /// positions or sizes.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
@@ -25,6 +27,7 @@ import 'package:rill/ui/auth_controller.dart';
 import 'package:rill/ui/channel_controller.dart';
 import 'package:rill/ui/hover_preview.dart';
 import 'package:rill/ui/link_router.dart';
+import 'package:rill/ui/focus_surface.dart' show KeyboardTap;
 import 'package:rill/ui/pages/channel.dart';
 import 'package:rill/ui/pages/playlist.dart';
 import 'package:rill/ui/pages/search_results.dart' show currentSearchQueryProvider, openSearchOrVideo, searchRouteName;
@@ -48,7 +51,10 @@ const _chanId = 'UCsynthetic000000000000a';
 const _otherChanId = 'UCsynthetic000000000000b';
 
 class _StubChannelService implements ChannelService {
-  _StubChannelService({this.failFor = const {}});
+  _StubChannelService({this.failFor = const {}, this.gate});
+
+  /// Holds `channel.get` open until it completes.
+  final Future<void>? gate;
 
   final Map<String, Object> failFor;
   final opened = <String>[];
@@ -56,6 +62,7 @@ class _StubChannelService implements ChannelService {
   @override
   Future<ChannelPage> get(String target) async {
     opened.add(target);
+    if (gate != null) await gate;
     final error = failFor[target];
     if (error != null) throw error;
     return const ChannelPage(
@@ -155,13 +162,14 @@ Future<({ProviderContainer container, _StubChannelService channels, _StubMixServ
   String? playlistOwnerChannelId,
   Map<String, Object> channelErrors = const {},
   List<dynamic> extraOverrides = const [],
+  Future<void>? gate,
   Size size = const Size(1400, 1000),
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
-  final channels = _StubChannelService(failFor: channelErrors);
+  final channels = _StubChannelService(failFor: channelErrors, gate: gate);
   final playlists = _StubMixService(ownerChannelId: playlistOwnerChannelId);
   final engine = FakeEngine();
   final container = ProviderContainer(
@@ -1073,6 +1081,89 @@ void main() {
       Navigator.of(tester.element(find.byKey(ChannelKeys.about))).pop();
       await tester.pumpAndSettle();
       expect(env.container.read(activeChannelSessionProvider)?.aboutOpen, isFalse);
+    });
+
+    testWidgets('a restored search keeps the tab it was made from, for when it is closed', (tester) async {
+      final env = await _mount(tester, const SizedBox.shrink());
+      openChannelPage(_chanId, container: env.container, initialTab: ChannelTabKind.videos, initialSearchQuery: 'drums');
+      await tester.pumpAndSettle();
+      final state = env.container.read(channelProvider(_chanId)).value!;
+      expect((state.content.query, state.tab), ('drums', ChannelTabKind.videos));
+    });
+
+    testWidgets('Back to a channel page under another still knows its tab for the session copy', (tester) async {
+      final env = await _mount(tester, const SizedBox.shrink());
+      openChannelPage(_chanId, container: env.container);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ChannelKeys.tab(ChannelTabKind.videos)));
+      await tester.pumpAndSettle();
+      const other = 'UCanother000000000000000';
+      openChannelPage(other, container: env.container);
+      await tester.pumpAndSettle();
+      rootNavigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(_routes(env.container), [(channelRouteName, _chanId)]);
+      expect(env.container.read(activeChannelSessionProvider), isA<ActiveChannelSession>().having((s) => (s.target, s.tab), 'target and tab', (_chanId, 'videos')));
+    });
+
+    testWidgets('@a, which YouTube resolves to something that is not a channel, falls back to search too', (tester) async {
+      final env = await _mount(
+        tester,
+        Consumer(builder: (context, ref, _) => ElevatedButton(onPressed: () => openSearchOrVideo(ref, '@a'), child: const Text('Go'))),
+        channelErrors: {
+          'https://www.youtube.com/@a': RpcException('BAD_REQUEST', 'channel.get: that link is not a channel', RpcRetryMode.no),
+        },
+      );
+      await tester.tap(find.text('Go'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(_routes(env.container), [(searchRouteName, '@a')]);
+    });
+
+    testWidgets('a pasted link that is not a channel says so in plain words', (tester) async {
+      const link = 'https://www.youtube.com/c/notachannel';
+      final env = await _mount(tester, const SizedBox.shrink(), channelErrors: {
+        link: RpcException('BAD_REQUEST', 'channel.get: that link is not a channel', RpcRetryMode.no),
+      });
+      openChannelPage(link, container: env.container);
+      await tester.pumpAndSettle();
+      expect(find.text('This link does not lead to a channel.'), findsOneWidget);
+      expect(find.text('Try again'), findsNothing);
+    });
+
+    testWidgets('the search fallback happens under an open menu, not only when the page is on top', (tester) async {
+      const target = 'https://www.youtube.com/@missing';
+      final answer = Completer<void>();
+      final env = await _mount(tester, const SizedBox.shrink(), channelErrors: {
+        target: RpcException('NOT_FOUND', 'This channel does not exist.', RpcRetryMode.no),
+      }, gate: answer.future);
+      openChannelPage(target, container: env.container, fallbackSearchQuery: '@missing');
+      await tester.pump(const Duration(milliseconds: 500));
+      unawaited(showDialog<void>(context: rootNavigatorKey.currentContext!, builder: (_) => const Dialog(child: Text('A menu'))));
+      await tester.pump(const Duration(milliseconds: 500));
+      answer.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(_routes(env.container), [(searchRouteName, '@missing')]);
+      expect(find.text('A menu'), findsOneWidget, reason: 'what was open over it stays open');
+    });
+
+    testWidgets('"Go to channel" is a node of its own for a screen reader, whatever it sits in', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await _mount(
+        tester,
+        Row(children: [
+          KeyboardTap(onTap: () {}, label: 'Go to channel Someone', child: const SizedBox(width: 30, height: 30)),
+          const Text('Someone'),
+          const Text('a comment, with its own text'),
+        ]),
+      );
+      final node = tester.getSemantics(find.byType(KeyboardTap));
+      expect(node.label, 'Go to channel Someone');
+      expect(node.getSemanticsData().flagsCollection.isButton, isTrue);
+      semantics.dispose();
     });
   });
 }

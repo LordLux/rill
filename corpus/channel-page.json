@@ -2067,7 +2067,8 @@
             "title": "Sanitised Title 155",
             "thumbnailUrl": "https://fake.url/img155.jpg",
             "videoCount": 5,
-            "channelName": "Sanitised Channel 155"
+            "channelName": "Sanitised Channel 155",
+            "channelId": "chan_155"
           },
           {
             "kind": "playlist",
@@ -2075,7 +2076,8 @@
             "title": "Sanitised Title 156",
             "thumbnailUrl": "https://fake.url/img156.jpg",
             "videoCount": 2,
-            "channelName": "Sanitised Channel 156"
+            "channelName": "Sanitised Channel 156",
+            "channelId": "chan_156"
           },
           {
             "kind": "playlist",
@@ -2083,7 +2085,8 @@
             "title": "Sanitised Title 157",
             "thumbnailUrl": "https://fake.url/img157.jpg",
             "videoCount": 3,
-            "channelName": "Sanitised Channel 157"
+            "channelName": "Sanitised Channel 157",
+            "channelId": "chan_157"
           },
           {
             "kind": "playlist",
@@ -2091,7 +2094,8 @@
             "title": "Sanitised Title 158",
             "thumbnailUrl": "https://fake.url/img158.jpg",
             "videoCount": 1,
-            "channelName": "Sanitised Channel 158"
+            "channelName": "Sanitised Channel 158",
+            "channelId": "chan_158"
           },
           {
             "kind": "playlist",
@@ -2099,7 +2103,8 @@
             "title": "Sanitised Title 159",
             "thumbnailUrl": "https://fake.url/img159.jpg",
             "videoCount": 3,
-            "channelName": "Sanitised Channel 159"
+            "channelName": "Sanitised Channel 159",
+            "channelId": "chan_159"
           },
           {
             "kind": "playlist",
@@ -2107,7 +2112,8 @@
             "title": "Sanitised Title 160",
             "thumbnailUrl": "https://fake.url/img160.jpg",
             "videoCount": 4,
-            "channelName": "Sanitised Channel 160"
+            "channelName": "Sanitised Channel 160",
+            "channelId": "chan_160"
           },
           {
             "kind": "playlist",
@@ -2115,7 +2121,8 @@
             "title": "Sanitised Title 161",
             "thumbnailUrl": "https://fake.url/img161.jpg",
             "videoCount": 3,
-            "channelName": "Sanitised Channel 161"
+            "channelName": "Sanitised Channel 161",
+            "channelId": "chan_161"
           },
           {
             "kind": "playlist",
@@ -2123,7 +2130,8 @@
             "title": "Sanitised Title 162",
             "thumbnailUrl": "https://fake.url/img162.jpg",
             "videoCount": 4,
-            "channelName": "Sanitised Channel 162"
+            "channelName": "Sanitised Channel 162",
+            "channelId": "chan_162"
           },
           {
             "kind": "playlist",
@@ -2131,7 +2139,8 @@
             "title": "Sanitised Title 163",
             "thumbnailUrl": "https://fake.url/img163.jpg",
             "videoCount": 10,
-            "channelName": "Sanitised Channel 163"
+            "channelName": "Sanitised Channel 163",
+            "channelId": "chan_163"
           },
           {
             "kind": "playlist",
@@ -2139,7 +2148,8 @@
             "title": "Sanitised Title 164",
             "thumbnailUrl": "https://fake.url/img164.jpg",
             "videoCount": 1,
-            "channelName": "Sanitised Channel 164"
+            "channelName": "Sanitised Channel 164",
+            "channelId": "chan_164"
           },
           {
             "kind": "playlist",
@@ -2147,7 +2157,8 @@
             "title": "Sanitised Title 165",
             "thumbnailUrl": "https://fake.url/img165.jpg",
             "videoCount": 6,
-            "channelName": "Sanitised Channel 165"
+            "channelName": "Sanitised Channel 165",
+            "channelId": "chan_165"
           },
           {
             "kind": "playlist",
@@ -2155,7 +2166,8 @@
             "title": "Sanitised Title 166",
             "thumbnailUrl": "https://fake.url/img166.jpg",
             "videoCount": 1,
-            "channelName": "Sanitised Channel 166"
+            "channelName": "Sanitised Channel 166",
+            "channelId": "chan_166"
           }
         ],
         "link": {

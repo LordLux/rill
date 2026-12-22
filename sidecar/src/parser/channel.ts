@@ -38,23 +38,23 @@ import { asArray, deepFind, get, isObject, str, type Json, type JsonObject } fro
 const log = logger('channel');
 
 /** A tab's path → what it is. `community` is the Posts tab's older path. */
-const TAB_KINDS: Readonly<Record<string, ChannelTabKind>> = {
-  featured: 'home',
-  videos: 'videos',
-  streams: 'live',
-  playlists: 'playlists',
-  releases: 'releases',
-  podcasts: 'podcasts',
-  shows: 'shows',
-  posts: 'posts',
-  community: 'posts',
-};
+const TAB_KINDS: ReadonlyMap<string, ChannelTabKind> = new Map([
+  ['featured', 'home'],
+  ['videos', 'videos'],
+  ['streams', 'live'],
+  ['playlists', 'playlists'],
+  ['releases', 'releases'],
+  ['podcasts', 'podcasts'],
+  ['shows', 'shows'],
+  ['posts', 'posts'],
+  ['community', 'posts'],
+]);
 
 /** Left out without a word: out of scope, always (Task 42). */
 const SILENTLY_DROPPED = new Set(['shorts']);
 
-/** The tabs whose tiles are the channel's own uploads, and so name no channel (F67). */
-const OWN_UPLOAD_TABS = new Set<ChannelTabKind>(['videos', 'live']);
+/** The tabs whose tiles are the channel's own, and so name no channel (F67). */
+const OWN_TABS = new Set<ChannelTabKind>(['videos', 'live', 'playlists', 'releases', 'podcasts', 'shows']);
 
 /** A chip token that stands for a tab's params rather than a continuation; opaque to the client. */
 const PARAMS_TOKEN = 'p:';
@@ -79,7 +79,7 @@ export function tabSlugFromParams(params: string): string | null {
 /** Whether `params` decodes to a channel tab kind this app renders. */
 export function isSupportedTabParams(params: string): boolean {
   const slug = tabSlugFromParams(params);
-  return slug !== null && slug in TAB_KINDS;
+  return slug !== null && TAB_KINDS.has(slug);
 }
 
 /** A chip token for a params reload (`channel.tab` decodes it). */
@@ -384,9 +384,21 @@ interface Owner {
   avatarUrl: string | null;
 }
 
-/** Fill what a channel's own tile leaves out (F67). A tile naming a channel keeps it. */
+/**
+ * Fill what a channel's own tile leaves out (F67). A tile naming a channel keeps it.
+ *
+ * A playlist tile of this channel's carries the type label ("Playlist") where the owner's name
+ * goes on every other surface, or no name at all (a show, a podcast), so the name is put there
+ * unless the line already holds it ("Coldplay · Album").
+ */
 export function fillOwner(items: readonly ShelfItem[], owner: Owner): ShelfItem[] {
   return items.map((item) => {
+    if (item.kind === 'playlist') {
+      const own = item.channelId === owner.channelId || (item.channelId === null && item.channelName === null);
+      if (!own) return item;
+      const named = owner.name === null || (item.channelName?.includes(owner.name) ?? false);
+      return { ...item, channelId: owner.channelId, channelName: named ? item.channelName : owner.name };
+    }
     if (item.kind !== 'video' || item.channelId !== null) return item;
     return {
       ...item,
@@ -428,13 +440,17 @@ export function parseChannelTab(
   }
 
   const feed = parseFeed(content, context, undefined, { shelves: kind === 'home', shelfLink: shelfLinkFor(channelId) });
-  // Videos and Live are the channel's own uploads; on a continuation page the kind is not
+  // Every tab but Home and Posts lists the channel's own; on a continuation page the kind is not
   // known, and a tile naming no channel on a channel's page is still the channel's (F67).
-  const fill = kind === null || OWN_UPLOAD_TABS.has(kind);
+  const fill = kind === null || OWN_TABS.has(kind);
+  // Home's rows mix the channel's tiles with others'. Its videos name their channel; its own
+  // playlists carry the type label, so only a playlist already linked to this channel is named.
+  const nameOwn = (items: ShelfItem[]) =>
+    items.flatMap((item) => (item.kind === 'playlist' && item.channelId === channelId ? fillOwner([item], owner) : [item]));
   return {
     kind,
     items: fill ? fillOwner(feed.items, owner) : feed.items,
-    shelves: feed.shelves ?? [],
+    shelves: (feed.shelves ?? []).map((shelf) => ({ ...shelf, items: nameOwn(shelf.items) })),
     chips: parseChips(content),
     continuation: feed.continuation,
   };
@@ -446,7 +462,7 @@ function selectedKind(raw: Json): ChannelTabKind | null {
     if (get(renderer, 'selected') !== true) continue;
     const params = str(get(renderer, 'endpoint', 'browseEndpoint', 'params'));
     const slug = params ? tabSlugFromParams(params) : null;
-    return slug ? (TAB_KINDS[slug] ?? null) : null;
+    return slug ? (TAB_KINDS.get(slug) ?? null) : null;
   }
   return null;
 }
@@ -470,7 +486,7 @@ export function parseChannelPage(raw: Json, requestedId: string | null): Channel
     const params = str(get(renderer, 'endpoint', 'browseEndpoint', 'params'));
     const title = text(get(renderer, 'title')) ?? '';
     const slug = params ? tabSlugFromParams(params) : null;
-    const kind = slug ? TAB_KINDS[slug] : undefined;
+    const kind = slug ? TAB_KINDS.get(slug) : undefined;
     if (params && kind) {
       tabs.push({ kind, title, params });
     } else if (!slug || !SILENTLY_DROPPED.has(slug)) {

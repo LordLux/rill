@@ -124,8 +124,8 @@ class ChannelScreen extends ConsumerStatefulWidget {
   /// A `UC…` id or a channel link.
   final String target;
 
-  /// When set (a bare `@handle` typed in the search bar), a `NOT_FOUND` answer replaces
-  /// this page with search results for [fallbackSearchQuery] instead of an error slate.
+  /// When set (a bare `@handle` typed in the search bar), a target that is not a channel
+  /// replaces this page with search results for it instead of an error slate.
   final String? fallbackSearchQuery;
 
   /// Session-restore targets applied once the channel page finishes its initial load.
@@ -170,7 +170,7 @@ class _ChannelScreenState extends ConsumerState<ChannelScreen> {
       if (!mounted) return;
       final notifier = ref.read(channelProvider(widget.target).notifier);
       if (hasQuery) {
-        unawaited(notifier.search(query));
+        unawaited(notifier.search(query, returnTo: hasTab ? widget.initialTab : null));
       } else if (hasTab) {
         unawaited(notifier.selectTab(widget.initialTab!));
       }
@@ -186,9 +186,10 @@ class _ChannelScreenState extends ConsumerState<ChannelScreen> {
     _fellBackToSearch = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      // Whether or not it is on top: with a menu open over it, a page that only replaced
+      // itself when current was left loading for ever.
       final route = ModalRoute.of(context);
-      if (route == null || !route.isCurrent) return;
-      replaceWithSearch(ref, fallback);
+      if (route != null && route.isActive) replaceWithSearch(ref, fallback, route);
     });
   }
 

@@ -7,7 +7,8 @@
       "title": "Sanitised Title 1",
       "thumbnailUrl": "https://fake.url/img1.jpg",
       "videoCount": 134,
-      "channelName": "Sanitised Channel 1"
+      "channelName": "Sanitised Channel 1",
+      "channelId": "chan_001"
     },
     {
       "kind": "video",
@@ -92,7 +93,8 @@
       "title": "Sanitised Title 5",
       "thumbnailUrl": "https://fake.url/img5.jpg",
       "videoCount": 57,
-      "channelName": "Sanitised Channel 5"
+      "channelName": "Sanitised Channel 5",
+      "channelId": "chan_005"
     },
     {
       "kind": "video",
