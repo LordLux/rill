@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { channelShapeLines, renderChannelShape, tabSlugFromParams } from '../src/parser/channel-shape.ts';
+import { channelShapeLines, channelTarget, renderChannelShape, tabSlugFromParams } from '../src/parser/channel-shape.ts';
 
 // A tree whose every identifying string is written to look as much like an enum
 // as it can, because those are the ones an allow-list would let through by mistake.
@@ -94,4 +94,12 @@ describe('tabSlugFromParams', () => {
     expect(tabSlugFromParams('not base64 at all!')).toBeNull();
     expect(tabSlugFromParams('')).toBeNull();
   });
+});
+
+test('a channel can be named by its handle, with or without the @, by a link or by its id', () => {
+  expect(channelTarget('@synthetic')).toBe('https://www.youtube.com/@synthetic');
+  expect(channelTarget('synthetic_')).toBe('https://www.youtube.com/@synthetic_');
+  expect(channelTarget('www.youtube.com/@synthetic')).toBe('https://www.youtube.com/@synthetic');
+  expect(channelTarget('https://www.youtube.com/c/Synthetic')).toBe('https://www.youtube.com/c/Synthetic');
+  expect(channelTarget('UCsynthetic000000000000a')).toBe('https://www.youtube.com/channel/UCsynthetic000000000000a');
 });

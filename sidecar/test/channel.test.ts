@@ -24,8 +24,8 @@ import {
   parseChannelSearch,
   parseChannelTab,
   tabSlugFromParams,
-  unwrapRedirect,
 } from '../src/parser/channel.ts';
+import { unwrapRedirect } from '../src/parser/links.ts';
 import type { ChannelPage, ShelfItem, VideoItem } from '../src/types.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));

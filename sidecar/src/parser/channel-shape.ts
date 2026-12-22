@@ -103,3 +103,11 @@ export function renderChannelShape(sections: readonly { label: string; raw: Json
 }
 
 export { tabSlugFromParams } from './channel.ts';
+
+/** What was typed for a channel, as a link: `@name` and `name` are handles, a link gets its scheme. */
+export function channelTarget(typed: string): string {
+  if (/^https?:\/\//i.test(typed)) return typed;
+  if (/^(?:[\w-]+\.)?youtube\.com\//i.test(typed)) return `https://${typed}`;
+  if (/^UC[\w-]{22}$/.test(typed)) return `https://www.youtube.com/channel/${typed}`;
+  return `https://www.youtube.com/@${typed.replace(/^@/, '')}`;
+}

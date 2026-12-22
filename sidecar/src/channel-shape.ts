@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 /**
  * Names-only dump of a channel page as the signed-in account sees it — Task 42
- * §1.8, `bun run channel-shape <label> <channel url or UC… id>`.
+ * §1.8, `bun run channel-shape <label> <channel>`, where the channel is an `@handle`, a
+ * link or a `UC…` id.
  *
  * Reads `YT_COOKIE`, checks the session is really signed in (`verifyAuth`: a
  * degraded cookie is anonymous to YouTube and would measure nothing), then
@@ -20,7 +21,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSession, verifyAuth } from './innertube/session.ts';
 import { logger } from './log.ts';
-import { renderChannelShape, tabSlugFromParams } from './parser/channel-shape.ts';
+import { channelTarget, renderChannelShape, tabSlugFromParams } from './parser/channel-shape.ts';
 import { get, isObject, str, type Json } from './parser/tree.ts';
 
 const log = logger('channel-shape');
@@ -30,7 +31,10 @@ const SKIPPED_TABS = new Set(['store', 'shorts', 'courses', 'membership']);
 async function main(): Promise<number> {
   const [label, target] = process.argv.slice(2);
   if (!label || !target || !/^[a-z0-9-]{1,40}$/.test(label)) {
-    log.error('usage: bun run channel-shape <label: a-z, 0-9, -> <channel url or UC… id>');
+    log.error('usage: bun run channel-shape <label> <channel>');
+    log.error('  <label>    subscribed or not-subscribed: whether you are subscribed to it (a-z, 0-9, -)');
+    log.error('  <channel>  a handle (with its @, quote it in PowerShell), a channel link, or a UC… id');
+    if (label && !target) log.error(`for example: bun run channel-shape subscribed ${channelTarget(label)}`);
     return 64;
   }
   const cookie = process.env.YT_COOKIE;
@@ -47,7 +51,7 @@ async function main(): Promise<number> {
 
   let browseId: string | null = /^UC[\w-]{22}$/.test(target) ? target : null;
   if (browseId === null) {
-    const resolved = (await session.execute('/navigation/resolve_url', { url: target })) as Json;
+    const resolved = (await session.execute('/navigation/resolve_url', { url: channelTarget(target) })) as Json;
     browseId = str(get(resolved, 'endpoint', 'browseEndpoint', 'browseId'));
     if (browseId === null || !browseId.startsWith('UC')) {
       log.error('that link did not resolve to a channel');

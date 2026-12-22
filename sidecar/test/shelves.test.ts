@@ -212,6 +212,29 @@ describe('shelves', () => {
     expect(posted).toMatchObject({ images: [], video: null, text: 'Synthetic post text' });
   });
 
+  test('an address YouTube cut short in the text is whole again, from the link behind it', () => {
+    const withText = (runs: unknown[]) => {
+      const node = post('Ugx1', null).postRenderer as Record<string, unknown>;
+      return mapPost({ ...node, contentText: { runs } })?.text;
+    };
+    const redirect = `https://www.youtube.com/redirect?event=x&q=${encodeURIComponent('https://example.test/a/long/path?id=1234567890')}`;
+    expect(
+      withText([
+        { text: 'See ' },
+        { text: 'https://example.test/a/long/pa...', navigationEndpoint: { urlEndpoint: { url: redirect } } },
+        { text: ' and ' },
+        {
+          text: 'https://www.youtube.com/channel/UCsyn...',
+          navigationEndpoint: { commandMetadata: { webCommandMetadata: { url: '/channel/UCsynthetic000000000000a' } }, browseEndpoint: {} },
+        },
+      ]),
+    ).toBe('See https://example.test/a/long/path?id=1234567890 and https://www.youtube.com/channel/UCsynthetic000000000000a');
+    // Nothing behind it to open, an ordinary sentence, and a hashtag: as YouTube wrote them.
+    expect(withText([{ text: 'https://example.test/a/long/pa...' }])).toBe('https://example.test/a/long/pa...');
+    expect(withText([{ text: 'Soon...', navigationEndpoint: { urlEndpoint: { url: redirect } } }])).toBe('Soon...');
+    expect(withText([{ text: '#tag', navigationEndpoint: { commandMetadata: { webCommandMetadata: { url: '/hashtag/tag' } } } }])).toBe('#tag');
+  });
+
   test('a poll, or any attachment this app does not show, drops the whole post', () => {
     expect(mapPost(post('Ugx1', { pollRenderer: { choices: [] } }).postRenderer)).toBeNull();
     expect(mapPost(post('Ugx1', { quizRenderer: {} }).postRenderer)).toBeNull();

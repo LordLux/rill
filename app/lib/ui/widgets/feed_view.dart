@@ -17,6 +17,8 @@ import '../auth_controller.dart';
 import '../members_only_preference.dart';
 import '../promoted_preference.dart';
 import '../shelf_visibility.dart';
+import '../spoken.dart';
+import '../verified_channels_controller.dart';
 import 'account_button.dart';
 import 'channel_badge.dart';
 import 'feed_grid_metrics.dart';
@@ -845,7 +847,7 @@ class _FeedFooter extends ConsumerWidget {
 
 enum ChannelTileSize { wide, small }
 
-class ChannelTile extends StatefulWidget {
+class ChannelTile extends ConsumerStatefulWidget {
   final ChannelItem channel;
   final ChannelTileSize size;
 
@@ -870,10 +872,10 @@ class ChannelTile extends StatefulWidget {
   });
 
   @override
-  State<ChannelTile> createState() => _ChannelTileState();
+  ConsumerState<ChannelTile> createState() => _ChannelTileState();
 }
 
-class _ChannelTileState extends State<ChannelTile> {
+class _ChannelTileState extends ConsumerState<ChannelTile> {
   bool _hovered = false;
   bool _showFocusRing = false;
   bool _focusHighlight = false;
@@ -902,6 +904,21 @@ class _ChannelTileState extends State<ChannelTile> {
     }
   }
 
+  /// The whole tile in one sentence, name first. The avatar, the text and the badge are left
+  /// out of the semantics tree ([ExcludeSemantics] below) so none of it is said twice; the
+  /// Subscribe button keeps a node of its own.
+  String _narration() {
+    final channel = widget.channel;
+    final verified =
+        channel.isVerified || ref.watch(verifiedChannelsProvider.select((cache) => cache.contains(channel.id)));
+    return [
+      if (channel.id.isEmpty) channel.name else 'Go to channel ${channel.name}',
+      if (channel.isArtistChannel) 'verified artist' else if (verified) 'verified',
+      if (channel.subscriberText != null) spokenCount(channel.subscriberText!),
+      if (channel.descriptionSnippet?.isNotEmpty ?? false) channel.descriptionSnippet!,
+    ].join(', ');
+  }
+
   Widget _wrapCard({
     required BuildContext context,
     required double radius,
@@ -911,34 +928,39 @@ class _ChannelTileState extends State<ChannelTile> {
     final scheme = Theme.of(context).colorScheme;
     final channel = widget.channel;
     final canOpen = channel.id.isNotEmpty;
-    if (!canOpen) return child;
+    // Not a link, but still something to read: its text is excluded from the tree below.
+    if (!canOpen) return Semantics(container: true, label: _narration(), child: child);
 
     final insets = _lifted ? expansion : EdgeInsets.zero;
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      cursor: SystemMouseCursors.click,
-      child: FocusableActionDetector(
-        focusNode: _tileFocus,
-        enabled: true,
-        actions: {
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              openChannelPage(channel.id);
-              return null;
-            },
-          ),
-        },
-        onShowFocusHighlight: (show) {
-          _focusHighlight = show;
-          final primary = show && _tileFocus.hasPrimaryFocus;
-          if (primary != _showFocusRing) setState(() => _showFocusRing = primary);
-        },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => openChannelPage(channel.id),
-          child: Semantics(
-            label: 'Go to channel ${channel.name}',
+    // Outside the focus detector, and a node of its own: inside, `isFocused` went to the
+    // parent's node (`KeyboardTap` does the same).
+    return Semantics(
+      container: true,
+      button: true,
+      label: _narration(),
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        cursor: SystemMouseCursors.click,
+        child: FocusableActionDetector(
+          focusNode: _tileFocus,
+          enabled: true,
+          actions: {
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                openChannelPage(channel.id);
+                return null;
+              },
+            ),
+          },
+          onShowFocusHighlight: (show) {
+            _focusHighlight = show;
+            final primary = show && _tileFocus.hasPrimaryFocus;
+            if (primary != _showFocusRing) setState(() => _showFocusRing = primary);
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => openChannelPage(channel.id),
             child: Stack(
               clipBehavior: Clip.none,
               children: [
@@ -1017,7 +1039,7 @@ class _ChannelTileState extends State<ChannelTile> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Column(
+                    child: ExcludeSemantics(child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -1069,7 +1091,7 @@ class _ChannelTileState extends State<ChannelTile> {
                           ),
                         ],
                       ],
-                    ),
+                    )),
                   ),
                   const SizedBox(width: 16),
                   SubscribeButton(
@@ -1102,6 +1124,9 @@ class _ChannelTileState extends State<ChannelTile> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           mainAxisSize: MainAxisSize.min,
           children: [
+            ExcludeSemantics(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
             Row(
               children: [
                 CircleAvatar(
@@ -1167,18 +1192,20 @@ class _ChannelTileState extends State<ChannelTile> {
                 ),
               ),
             ],
-      
-            const SizedBox(height: 16.0),
-      
-            const Spacer(flex: 2),
-      
-            SizedBox(
-              height: 36,
-              width: double.infinity,
-              child: SubscribeButton(
-                key: ValueKey(channel.id),
-                channelId: channel.id,
-                initiallySubscribed: widget.assumeSubscribed,
+              ],
+            )),
+            // Pushed to the bottom by the column's `spaceBetween` where the tile has a height;
+            // a `Spacer` threw in a row or a grid, which leave the height to the tile.
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: SizedBox(
+                height: 36,
+                width: double.infinity,
+                child: SubscribeButton(
+                  key: ValueKey(channel.id),
+                  channelId: channel.id,
+                  initiallySubscribed: widget.assumeSubscribed,
+                ),
               ),
             ),
           ],

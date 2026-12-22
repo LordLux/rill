@@ -84,6 +84,31 @@ class NoTabSelectionArea extends StatelessWidget {
   );
 }
 
+/// [NoTabSelectionArea] for a surface with controls in it (a dialog's whole content): the
+/// text selects as one, and Tab still reaches the links and buttons between it. Only the
+/// area itself is passed over.
+class SelectableSurface extends StatefulWidget {
+  const SelectableSurface({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<SelectableSurface> createState() => _SelectableSurfaceState();
+}
+
+class _SelectableSurfaceState extends State<SelectableSurface> {
+  final FocusNode _node = FocusNode(debugLabel: 'selectable surface', skipTraversal: true);
+
+  @override
+  void dispose() {
+    _node.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SelectionArea(focusNode: _node, child: widget.child);
+}
+
 /// A tap that is also a Tab stop: Enter and Space press it, and the app-wide focus
 /// ring (`focus_ring.dart`) shows it. For the bare `GestureDetector` links and
 /// buttons the keyboard could not reach.

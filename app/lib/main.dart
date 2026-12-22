@@ -23,6 +23,7 @@ import 'ui/focus_probe.dart';
 import 'ui/focus_ring.dart';
 import 'ui/hide_queue_controller.dart';
 import 'ui/members_only_preference.dart';
+import 'ui/posts_view_preference.dart';
 import 'ui/promoted_preference.dart';
 import 'ui/shelf_visibility.dart';
 import 'ui/key_diag.dart';
@@ -144,6 +145,7 @@ Future<void> main() async {
   final shelfVisibility = await readShelfVisibility();
   final promotedVisible = await readPromotedVisible();
   final membersOnlyVisible = await readMembersOnlyVisible();
+  final postsView = await readPostsView();
   final zoomSettings = await readZoomSettings();
 
   // Decided before the sidecar can possibly spawn — `RpcClient` reads
@@ -164,6 +166,7 @@ Future<void> main() async {
       shelfVisibilityProvider.overrideWith(() => ShelfVisibility(initial: shelfVisibility)),
       promotedVisibleProvider.overrideWith(() => PromotedVisible(initial: promotedVisible)),
       membersOnlyVisibleProvider.overrideWith(() => MembersOnlyVisible(initial: membersOnlyVisible)),
+      postsViewProvider.overrideWith(() => PostsViewController(initial: postsView)),
       restoreSessionProvider.overrideWith(() => RestoreSessionController(initial: restoreSession)),
       zoomSettingsProvider.overrideWith(() => ZoomSettingsController(initial: zoomSettings)),
       scrollStepProvider.overrideWith(() => ScrollStepController(initial: scrollStep)),

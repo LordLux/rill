@@ -43,6 +43,13 @@ void openLink(String url, {BuildContext? context, ProviderContainer? container})
   openInBrowser(target);
 }
 
+/// Whether [openLink] shows [url] inside the app rather than in the browser, for something
+/// open over the page (the About dialog) that has to close first.
+bool opensInApp(String url) {
+  final target = _normaliseLink(url);
+  return videoIdFromLink(target) != null || channelTargetFromLink(target) != null || playlistIdFromLink(target) != null;
+}
+
 ProviderContainer? _containerFrom(BuildContext? context) {
   if (context == null) return null;
   try {
@@ -52,18 +59,25 @@ ProviderContainer? _containerFrom(BuildContext? context) {
   }
 }
 
-/// Resolves a YouTube-relative path (`/channel/…`, `/@x`) and unwraps YouTube's
+final RegExp _scheme = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*:');
+
+/// Resolves a YouTube-relative path (`/channel/…`, `/@x`), gives a bare address
+/// (`www.example.test/a`) its scheme, and unwraps YouTube's
 /// `/redirect?…&q=<target>` wrapper so comment and post links route the same way as plain URLs.
 String _normaliseLink(String url) {
   final trimmed = url.trim();
-  final absolute = trimmed.startsWith('/') ? 'https://www.youtube.com$trimmed' : trimmed;
+  final absolute = trimmed.startsWith('/')
+      ? 'https://www.youtube.com$trimmed'
+      : _scheme.hasMatch(trimmed)
+          ? trimmed
+          : 'https://$trimmed';
   final uri = Uri.tryParse(absolute);
   if (uri == null) return absolute;
   final host = uri.host.toLowerCase();
   if ((host == 'youtube.com' || host.endsWith('.youtube.com')) && uri.path == '/redirect') {
     final target = uri.queryParameters['q']?.trim();
     if (target != null && target.isNotEmpty) {
-      return RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*:').hasMatch(target) ? target : 'https://$target';
+      return _scheme.hasMatch(target) ? target : 'https://$target';
     }
   }
   return absolute;

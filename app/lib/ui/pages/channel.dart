@@ -16,6 +16,7 @@ import '../focus_surface.dart';
 import '../link_router.dart';
 import '../open_video.dart';
 import '../page_wrapper.dart';
+import '../posts_view_preference.dart';
 import '../player_shell.dart' show RouteTracker, rootNavigatorKey, routeTrackerProvider, watchRouteName;
 import '../widgets/channel_badge.dart';
 import '../widgets/feed_grid_metrics.dart';
@@ -23,6 +24,7 @@ import '../widgets/feed_view.dart' show ChannelTile;
 import '../widgets/media_tile.dart';
 import '../widgets/post_card.dart';
 import '../widgets/shelf_row.dart';
+import '../widgets/shortcut_tooltip.dart';
 import '../widgets/subscribe_button.dart';
 import 'playlist.dart' show openPlaylistPage;
 import 'search_results.dart' show replaceWithSearch;
@@ -108,6 +110,8 @@ abstract final class ChannelKeys {
   static const chips = Key('channel-chips');
   static const content = Key('channel-content');
   static const about = Key('channel-about');
+  static const searchStatus = Key('channel-search-status');
+  static Key postsView(PostsView view) => Key('channel-posts-${view.name}');
   static Key tab(ChannelTabKind kind) => Key('channel-tab-${kind.name}');
 }
 
@@ -378,37 +382,44 @@ class _Header extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Semantics(
-                      header: true,
-                      child: Row(
+                    NoTabSelectionArea(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Flexible(
-                            child: Text(
-                              header.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w700, color: scheme.onSurface),
+                          Semantics(
+                            header: true,
+                            child: Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    header.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w700, color: scheme.onSurface),
+                                  ),
+                                ),
+                                ChannelBadge(
+                                  channelId: header.channelId,
+                                  isArtistChannel: header.isArtistChannel,
+                                  isVerified: header.isVerified,
+                                  size: 20,
+                                  paddingLeft: 6,
+                                ),
+                              ],
                             ),
                           ),
-                          ChannelBadge(
-                            channelId: header.channelId,
-                            isArtistChannel: header.isArtistChannel,
-                            isVerified: header.isVerified,
-                            size: 20,
-                            paddingLeft: 6,
-                          ),
+                          if (meta.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Semantics(
+                              // The units, as YouTube says them, for a screen reader (`spoken.dart` reads numbers).
+                              label: [if (header.handle != null) header.handle!, if (header.countsLabel != null) header.countsLabel!].join(', '),
+                              excludeSemantics: true,
+                              child: Text(meta, style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
+                            ),
+                          ],
                         ],
                       ),
                     ),
-                    if (meta.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Semantics(
-                        // The units, as YouTube says them, for a screen reader (`spoken.dart` reads numbers).
-                        label: [if (header.handle != null) header.handle!, if (header.countsLabel != null) header.countsLabel!].join(', '),
-                        excludeSemantics: true,
-                        child: Text(meta, style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
-                      ),
-                    ],
                     if (header.descriptionSnippet != null) ...[
                       const SizedBox(height: 8),
                       KeyboardTap(
@@ -502,6 +513,10 @@ class _TabBar extends ConsumerStatefulWidget {
 class _TabBarState extends ConsumerState<_TabBar> {
   final _query = TextEditingController();
   final _queryFocus = FocusNode();
+
+  /// Where focus goes when the field closes: the field had it, and with nothing to take it
+  /// the next Tab started again from the top of the window.
+  final _searchButtonFocus = FocusNode(debugLabel: 'channel search button');
   bool _searching = false;
 
   @override
@@ -516,7 +531,13 @@ class _TabBarState extends ConsumerState<_TabBar> {
   @override
   void didUpdateWidget(covariant _TabBar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final query = widget.state.content.isSearch ? widget.state.content.query : null;
+    final now = widget.state;
+    // A tab chosen over the results leaves the search: its words do not stay over the tab.
+    if (!now.content.isSearch && (oldWidget.state.content.isSearch || oldWidget.state.tab != now.tab)) {
+      _searching = false;
+      _query.clear();
+    }
+    final query = now.content.isSearch ? now.content.query : null;
     if (query != null && query.isNotEmpty && _query.text.isEmpty && !_queryFocus.hasFocus) {
       _query.text = query;
     }
@@ -526,6 +547,7 @@ class _TabBarState extends ConsumerState<_TabBar> {
   void dispose() {
     _query.dispose();
     _queryFocus.dispose();
+    _searchButtonFocus.dispose();
     super.dispose();
   }
 
@@ -540,6 +562,8 @@ class _TabBarState extends ConsumerState<_TabBar> {
     setState(() => _searching = false);
     _query.clear();
     if (widget.state.content.isSearch) unawaited(_channel.closeSearch());
+    // Taken as soon as the button is back in the tree.
+    _searchButtonFocus.requestFocus();
   }
 
   @override
@@ -579,6 +603,10 @@ class _TabBarState extends ConsumerState<_TabBar> {
                         controller: _query,
                         focusNode: _queryFocus,
                         textInputAction: TextInputAction.search,
+                        // Without this Enter takes focus off the field, and the next Tab starts
+                        // from the top of the window instead of going on to the results.
+                        onEditingComplete: _query.clearComposing,
+                        textAlignVertical: TextAlignVertical.center,
                         decoration: InputDecoration(
                           isDense: true,
                           hintText: 'Search this channel',
@@ -594,6 +622,7 @@ class _TabBarState extends ConsumerState<_TabBar> {
                   )
                 : IconButton(
                     key: ChannelKeys.searchButton,
+                    focusNode: _searchButtonFocus,
                     icon: const Icon(Icons.search, semanticLabel: 'Search this channel'),
                     onPressed: _openSearch,
                   ),
@@ -658,11 +687,11 @@ class _Content extends ConsumerWidget {
       body = const Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator()));
     } else if (content.isEmpty && content.error != null) {
       body = _Failure(message: content.error!, onRetry: content.canRetry ? () => unawaited(channel.retry()) : null);
+    } else if (content.isEmpty && content.isSearch) {
+      // The line above it has said there are none.
+      body = const SizedBox.shrink();
     } else if (content.isEmpty) {
-      body = Padding(
-        padding: const EdgeInsets.all(48),
-        child: Center(child: Text(content.isSearch ? 'No results for "${content.query}".' : 'Nothing here yet.')),
-      );
+      body = const Padding(padding: EdgeInsets.all(48), child: Center(child: Text('Nothing here yet.')));
     } else if (content.shelves.isNotEmpty) {
       body = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -671,7 +700,10 @@ class _Content extends ConsumerWidget {
         ],
       );
     } else if (content.items.every((item) => item is ShelfPost)) {
-      body = _PostList(posts: [for (final item in content.items) (item as ShelfPost).post]);
+      body = _Posts(
+        posts: [for (final item in content.items) (item as ShelfPost).post],
+        ownerId: state.header?.channelId,
+      );
     } else {
       body = _Grid(items: [for (final item in content.items) if (item is ShelfTile) item.item]);
     }
@@ -681,11 +713,7 @@ class _Content extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (content.isSearch)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text('Results for "${content.query}"', style: Theme.of(context).textTheme.titleMedium),
-            ),
+          if (content.isSearch) _SearchStatus(content: content),
           if (content.chips.isNotEmpty) _Chips(target: target, content: content),
           body,
           if (!content.isEmpty && (content.loading || content.error != null))
@@ -702,7 +730,7 @@ class _Content extends ConsumerWidget {
     );
   }
 
-  /// A row's "View all": a playlist opens its page, a tab of this channel switches to it.
+  /// A row's "See all": a playlist opens its page, a tab of this channel switches to it.
   Widget? _viewAll(BuildContext context, WidgetRef ref, Shelf shelf) {
     final link = shelf.link;
     if (link == null) return null;
@@ -710,7 +738,45 @@ class _Content extends ConsumerWidget {
     final VoidCallback onTap = playlistId != null
         ? () => openPlaylistPage(playlistId)
         : () => unawaited(ref.read(channelProvider(target).notifier).followLink(link));
-    return TextButton(onPressed: onTap, child: Text(playlistId != null ? 'Play all' : 'View all'));
+    final title = shelf.title;
+    return TextButton(
+      onPressed: onTap,
+      child: Text('See all', semanticsLabel: title == null ? null : 'See all of $title'),
+    );
+  }
+}
+
+/// What a search inside the channel is doing, over its results.
+///
+/// **One live node for the whole search**, its words changing under it: Enter leaves focus in
+/// the field, so a screen reader is told of the results only by this. Windows announces a
+/// live region when its name changes, not when it appears, which is why it is there from the
+/// first moment ("Searching") and a next page leaves it alone.
+class _SearchStatus extends StatelessWidget {
+  const _SearchStatus({required this.content});
+
+  final ChannelContentState content;
+
+  @override
+  Widget build(BuildContext context) {
+    final query = content.query;
+    final line = !content.isEmpty
+        ? 'Results for "$query"'
+        : content.loading
+            ? 'Searching for "$query"…'
+            : content.error != null
+                ? 'Could not search for "$query"'
+                : 'No results for "$query"';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Semantics(
+        key: ChannelKeys.searchStatus,
+        container: true,
+        liveRegion: true,
+        label: line,
+        child: ExcludeSemantics(child: Text(line, style: Theme.of(context).textTheme.titleMedium)),
+      ),
+    );
   }
 }
 
@@ -788,27 +854,97 @@ class _Grid extends ConsumerWidget {
   }
 }
 
-class _PostList extends StatelessWidget {
-  const _PostList({required this.posts});
+/// The Posts tab: whole posts one under the other, or cards in columns, as chosen here.
+class _Posts extends ConsumerWidget {
+  const _Posts({required this.posts, required this.ownerId});
 
   final List<PostItem> posts;
 
+  /// This page's channel: its own name on a post is not a link to where the viewer already is.
+  final String? ownerId;
+
+  static const double _listWidth = 760;
+  static const double _gridGap = 16;
+  static const double _minCardWidth = 300;
+
   @override
-  Widget build(BuildContext context) => Align(
-        alignment: Alignment.topLeft,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final view = ref.watch(postsViewProvider);
+    final scheme = Theme.of(context).colorScheme;
+    bool linked(PostItem post) => post.authorChannelId != ownerId;
+
+    Widget toggle(PostsView value, IconData icon, String label) => ShortcutTooltip(
+          label: label,
+          silent: true,
+          announce: false,
+          delay: const Duration(milliseconds: 300),
+          child: IconButton(
+            key: ChannelKeys.postsView(value),
+            icon: Icon(icon, size: 20, semanticLabel: label),
+            isSelected: view == value,
+            color: scheme.onSurfaceVariant,
+            style: IconButton.styleFrom(
+              backgroundColor: view == value ? scheme.surfaceContainerHighest : null,
+              foregroundColor: view == value ? scheme.onSurface : null,
+            ),
+            onPressed: () => unawaited(ref.read(postsViewProvider.notifier).set(value)),
+          ),
+        );
+
+    final Widget body = switch (view) {
+      PostsView.list => ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: _listWidth),
           child: Column(
-            children: [
-              for (final post in posts)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: SizedBox(height: PostCardMetrics.height, child: PostCard(post: post)),
-                ),
-            ],
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 16,
+            children: [for (final post in posts) PostListCard(key: ValueKey(post.id), post: post, linkAuthor: linked(post))],
           ),
         ),
-      );
+      PostsView.grid => LayoutBuilder(
+          builder: (context, constraints) {
+            final columns = ((constraints.maxWidth + _gridGap) / (_minCardWidth + _gridGap)).floor().clamp(1, 4);
+            return Column(
+              spacing: _gridGap,
+              children: [
+                for (var start = 0; start < posts.length; start += columns)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: _gridGap,
+                    children: [
+                      for (var i = start; i < start + columns; i++)
+                        Expanded(
+                          child: i < posts.length
+                              ? PostCard(
+                                  key: ValueKey(posts[i].id),
+                                  post: posts[i],
+                                  height: PostCardMetrics.gridHeight,
+                                  linkAuthor: linked(posts[i]),
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                    ],
+                  ),
+              ],
+            );
+          },
+        ),
+    };
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          spacing: 4,
+          children: [
+            toggle(PostsView.list, Icons.view_agenda_outlined, 'List view'),
+            toggle(PostsView.grid, Icons.grid_view_outlined, 'Grid view'),
+          ],
+        ),
+        const SizedBox(height: 12),
+        body,
+      ],
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -828,6 +964,10 @@ Future<void> showChannelAbout(BuildContext context, String target) {
   });
 }
 
+/// `https://www.example.test/` as YouTube shows it: `example.test`.
+String _shownAddress(String url) =>
+    url.replaceFirst(RegExp(r'^https?://(?:www\.)?'), '').replaceFirst(RegExp(r'/$'), '');
+
 class _AboutDialog extends ConsumerWidget {
   const _AboutDialog({required this.target});
 
@@ -840,6 +980,22 @@ class _AboutDialog extends ConsumerWidget {
     final state = ref.watch(channelProvider(target)).value;
     final about = state?.about;
     final header = state?.header;
+
+    // Anything shown in the app opens under this dialog's route: close it first.
+    void open(String url) {
+      final container = ProviderScope.containerOf(context, listen: false);
+      if (opensInApp(url)) Navigator.of(context).pop();
+      openLink(url, container: container);
+    }
+
+    final linkStyle = text.bodyMedium!.copyWith(color: scheme.primary);
+    Widget info(IconData icon, Widget line) => Row(
+          children: [
+            ExcludeSemantics(child: Icon(icon, size: 18, color: scheme.onSurfaceVariant)),
+            const SizedBox(width: 10),
+            Flexible(child: line),
+          ],
+        );
 
     Widget section(String title, Widget child) => Padding(
           padding: const EdgeInsets.only(bottom: 20),
@@ -865,21 +1021,43 @@ class _AboutDialog extends ConsumerWidget {
                 LinkifiedText(
                   text: value.description!,
                   baseStyle: text.bodyMedium!.copyWith(color: scheme.onSurface),
-                  linkStyle: text.bodyMedium!.copyWith(color: scheme.primary),
+                  linkStyle: linkStyle,
+                  selectable: false,
+                  onLinkTap: open,
                 ),
               ),
-            if (value.artistBio != null) section('Biography', Text(value.artistBio!)),
+            if (value.artistBio != null)
+              section(
+                'Biography',
+                LinkifiedText(
+                  text: value.artistBio!,
+                  baseStyle: text.bodyMedium!.copyWith(color: scheme.onSurface),
+                  linkStyle: linkStyle,
+                  selectable: false,
+                  onLinkTap: open,
+                ),
+              ),
             if (value.links.isNotEmpty)
               section(
                 'Links',
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 10,
                   children: [
                     for (final link in value.links)
-                      TextButton.icon(
-                        icon: const Icon(Icons.link, size: 18),
-                        label: Text(link.title),
-                        onPressed: () => openLink(link.url, context: context),
+                      info(
+                        Icons.link,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(link.title),
+                            KeyboardTap(
+                              label: '${link.title}, ${_shownAddress(link.url)}',
+                              onTap: () => open(link.url),
+                              child: ExcludeSemantics(child: Text(_shownAddress(link.url), style: linkStyle)),
+                            ),
+                          ],
+                        ),
                       ),
                   ],
                 ),
@@ -890,16 +1068,24 @@ class _AboutDialog extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 6,
                 children: [
+                  // The browser, never [openLink]: that would open the page already under this.
+                  if (value.canonicalUrl case final address?)
+                    info(
+                      Icons.public,
+                      KeyboardTap(
+                        label: 'Open $address in the browser',
+                        onTap: () => openInBrowser(address.startsWith('http') ? address : 'https://$address'),
+                        child: ExcludeSemantics(child: Text(address, style: linkStyle)),
+                      ),
+                    ),
                   for (final (icon, line) in [
-                    (Icons.public, value.canonicalUrl),
                     (Icons.person_outline, value.subscriberCountText),
                     (Icons.play_circle_outline, value.videoCountText),
                     (Icons.trending_up, value.viewCountText),
                     (Icons.info_outline, value.joinedText),
                     (Icons.language, value.country),
                   ])
-                    if (line != null)
-                      Row(children: [ExcludeSemantics(child: Icon(icon, size: 18, color: scheme.onSurfaceVariant)), const SizedBox(width: 10), Flexible(child: Text(line))]),
+                    if (line != null) info(icon, Text(line)),
                 ],
               ),
             ),
@@ -913,7 +1099,7 @@ class _AboutDialog extends ConsumerWidget {
         constraints: const BoxConstraints(maxWidth: 560, maxHeight: 640),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(24, 16, 12, 16),
-          child: Column(
+          child: SelectableSurface(child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -929,7 +1115,7 @@ class _AboutDialog extends ConsumerWidget {
               const SizedBox(height: 8),
               Flexible(child: SingleChildScrollView(padding: const EdgeInsets.only(right: 12), child: body)),
             ],
-          ),
+          )),
         ),
       ),
     );

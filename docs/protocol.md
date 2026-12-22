@@ -234,7 +234,10 @@ interface Shelf {
   2026-12-20). Of 50 channel posts measured: 23 with one image, 18 with several, 7 with a
   video, 1 text only, 1 poll. `images` is in YouTube's order, empty for none; `imageFullUrl` is
   the same picture uncropped (to 2048 px), null when it is not on Google's image host.
-  `video` is the attached video as an ordinary `VideoItem`. **A poll, or any attachment
+  `video` is the attached video as an ordinary `VideoItem`. **`text` holds whole addresses:**
+  YouTube cuts a long one short in the text it shows (`https://www.example.com/a-lon...`) and
+  keeps the real one in the run's endpoint, so the sidecar puts that one in the text, its
+  `youtube.com/redirect` wrapper removed (`parser/links.ts`). **A poll, or any attachment
   this list does not name, is not shipped:** the post is dropped and the drop logged, not
   shown with a hole in it. A channel's Posts tab spells the post `backstagePostRenderer`
   inside a `backstagePostThreadRenderer`; it is the same post as the home shelf's
@@ -1048,15 +1051,18 @@ measurements behind every rule below.
   Anything else is `BAD_REQUEST`.
 - **Shorts are classified, not removed**, as everywhere else: a Short in a tab or in
   search results is a `VideoItem` with `isShort: true`, and the channel page leaves it out.
-- **The subscribe state is read the way the search artist panel's is**, and is not yet
-  measured on a channel page. Anonymously the header's button is a sign-in prompt
-  (`canSubscribe: true`, `isSubscribed: false`); a Topic channel has none
-  (`canSubscribe: false`). Signed in, a `subscribeButtonViewModel` is expected, its state
-  in `frameworkUpdates`' `subscriptionStateEntity` through its `stateEntityStoreKey`
-  (§3.3, verified on the artist panel), with a classic `subscribeButtonRenderer.subscribed`
-  as the fallback. A button of any other shape that holds a `subscribeEndpoint` or an
+- **The subscribe state is read the way the search artist panel's is.** Anonymously the
+  header's button is a sign-in prompt (`canSubscribe: true`, `isSubscribed: false`); a Topic
+  channel has none (`canSubscribe: false`). Signed in, it is a `subscribeButtonViewModel`, its
+  state in `frameworkUpdates`' `subscriptionStateEntity` through its `stateEntityStoreKey`
+  (§3.3), with a classic `subscribeButtonRenderer.subscribed` as the fallback. Measured
+  2026-12-22 on one channel the account subscribes to and one it does not: the field was
+  `true` and `false`, as the account has it. A button of any other shape that holds a `subscribeEndpoint` or an
   `unsubscribeEndpoint` still counts as a button (an unsubscribe-only one is "subscribed"),
-  and its shape is logged. The §1.8 dump (`bun run channel-shape`) is what will confirm it.
+  and its shape is logged. The same two dumps (`bun run channel-shape`)
+  carry the bell's level in a `subscriptionNotificationStateEntity` (`…_ALL`, `…_OCCASIONAL`),
+  which no field ships. Neither held anything members-only, so that shape is still unmeasured
+  on a channel page.
 - **A header that is not a `pageHeaderViewModel` costs its details, not the page**
   (invariant 4). The id, name, handle (from the vanity URL), avatar and description come
   from `channelMetadataRenderer`, the banner from a `c4TabbedHeaderRenderer` if there is

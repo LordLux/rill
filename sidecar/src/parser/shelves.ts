@@ -18,6 +18,7 @@
 import { logger } from '../log.ts';
 import type { PostImage, PostItem, Shelf, ShelfCategory, ShelfItem, ShelfLink, VideoItem } from '../types.ts';
 import { mapClassicVideo } from './items.ts';
+import { textWithWholeLinks } from './links.ts';
 import { bestImageUrl, channelIdFrom, text } from './text.ts';
 import { asArray, get, isObject, str, type Json, type JsonObject } from './tree.ts';
 
@@ -170,7 +171,7 @@ export function mapPost(node: Json, context = 'post'): PostItem | null {
     authorName: text(author) ?? '',
     authorChannelId: channelIdFrom(author) ?? str(get(node, 'authorEndpoint', 'browseEndpoint', 'browseId')),
     authorAvatarUrl: bestImageUrl(node['authorThumbnail']),
-    text: text(node['contentText']),
+    text: textWithWholeLinks(node['contentText']),
     images: attachment.images,
     video: attachment.video,
     publishedText: text(node['publishedTimeText']),

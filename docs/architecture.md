@@ -1199,6 +1199,16 @@ link resolved to and is matched by either. Different channels stack. **A bare `@
 in the search box** tries the channel first; when it is not one, the search results take that
 page's place in the stack, so Back does not pass through a dead page.
 
+**A search inside a channel keeps focus and says what it found** (2026-12-23). A `TextField` whose
+action is `search` gives focus up on Enter unless it has an `onEditingComplete`, and with focus
+nowhere the next Tab started again at the title bar. The result line ("Results for …", "No results
+for …") is one live region that stays mounted from the moment the search starts and only changes its
+words: Windows announces a live region whose name changes, not one that has just appeared.
+
+**A name laid over text needs a node of its own.** `LinkifiedText` puts an invisible Tab stop over
+each link; without `Semantics(container: true)` its name merged into whatever held the text, and a
+post with a link in it was read as a second, card-sized button named after the address (2026-12-23).
+
 **A tile has one Tab stop for its channel, and the avatar is not it.** Avatar and name both
 open the channel for the pointer, but two stops for one action double the walk through a grid,
 so one is a `KeyboardTap` ("Go to channel …") and the other an `ExcludeFocus` pointer target:
@@ -1399,8 +1409,19 @@ as the card does.
   `=s2048-rw-nd-v1`, the whole picture (measured: 896x1200, 50 KB WebP, for a post whose
   crop was 288x288). The sidecar sizes it (`parser/shelves.ts`), as it does covers, because
   the client builds no URLs. The copy shows the row's crop until it arrives.
+- **The copy brings its own `Material`** (2026-12-23). An `OverlayEntry` sits outside the page's,
+  and text with no `Material` above it takes Flutter's fallback style: the attached video's
+  duration was underlined in yellow, in the copy only.
 - **Not measured:** Narrator itself over an expanded post, and the semantics probe; a post
-  with more than one picture (the parser reads one); a post image not on Google's host.
+  image not on Google's host.
+
+**A channel's Posts tab is a list or a grid** (2026-12-23, `_Posts` in `pages/channel.dart`), the
+viewer's choice, kept across runs (`posts_view_preference.dart`). The grid is the same fixed-height
+card as the home row, with the hover copy. The list (`PostListCard`) shows each post whole and as
+tall as it needs, so it has no copy: several pictures are stepped through in place, inside a box
+whose height does not change with the picture. The step buttons go round, because one that went
+dead at the last picture would drop keyboard focus. Neither view links the author's name on the
+author's own page.
 
 #### A row bumps at its end — built 2026-12-10
 

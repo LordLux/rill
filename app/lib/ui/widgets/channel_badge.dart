@@ -62,6 +62,8 @@ class ChannelBadge extends ConsumerWidget {
         asset,
         width: size,
         height: size,
+        // The tooltip names it; the picture would add the word "image" after the name.
+        excludeFromSemantics: true,
         // ignore: deprecated_member_use
         color: scheme.onSurfaceVariant,
       ),

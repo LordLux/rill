@@ -31,6 +31,7 @@ import type {
   ShelfLink,
 } from '../types.ts';
 import { parseFeed, subscriptionEntitiesFrom } from './feed.ts';
+import { unwrapRedirect } from './links.ts';
 import { mapPost } from './shelves.ts';
 import { bestImageUrl, text } from './text.ts';
 import { asArray, deepFind, get, isObject, str, type Json, type JsonObject } from './tree.ts';
@@ -511,37 +512,6 @@ export function parseChannelPage(raw: Json, requestedId: string | null): Channel
 // ---------------------------------------------------------------------------
 // About, search
 // ---------------------------------------------------------------------------
-
-/** YouTube's `/redirect?…&q=<target>` → the target; an ordinary absolute link → itself. */
-export function unwrapRedirect(url: string): string | null {
-  // Absolute, or a path on youtube.com; anything else is not a link and is left out.
-  if (!/^https?:\/\//i.test(url) && !url.startsWith('/')) return null;
-  let parsed: URL;
-  try {
-    parsed = new URL(url, 'https://www.youtube.com');
-  } catch {
-    return null;
-  }
-  if (/(^|\.)youtube\.com$/.test(parsed.hostname) && parsed.pathname === '/redirect') {
-    const target = parsed.searchParams.get('q');
-    if (target === null) return null;
-    // The target is the channel's own text: a bare `example.test` gets a scheme, and then it
-    // has to be an http(s) URL with a host, or it is not a link this app opens.
-    return webUrl(/^[a-z][a-z0-9+.-]*:/i.test(target) ? target : `https://${target}`);
-  }
-  return webUrl(parsed.toString());
-}
-
-/** `value` as an http(s) URL with a host and no whitespace, normalised; null otherwise. */
-function webUrl(value: string): string | null {
-  if (/\s/.test(value)) return null;
-  try {
-    const url = new URL(value);
-    return /^https?:$/.test(url.protocol) && url.hostname !== '' ? url.toString() : null;
-  } catch {
-    return null;
-  }
-}
 
 /** `channel.about`: the `aboutChannelViewModel` behind the header's "…more". */
 export function parseChannelAbout(raw: Json): ChannelAbout {

@@ -13,6 +13,7 @@ import '../../data/rpc/client.dart';
 // reaches for one gets an error instead of the wrong class.
 import '../../domain/feed_item.dart' hide Chip;
 import '../../domain/video_detail.dart';
+import '../../domain/text_links.dart';
 import '../../theme/tokens.dart';
 import '../open_video.dart';
 import '../members_only_preference.dart';
@@ -1851,6 +1852,7 @@ class _Description extends StatelessWidget {
   }
 }
 
+/// Text whose addresses and emails open (`domain/text_links.dart`), by pointer and by Tab.
 class LinkifiedText extends StatefulWidget {
   const LinkifiedText({
     super.key,
@@ -1860,11 +1862,15 @@ class LinkifiedText extends StatefulWidget {
     this.maxLines,
     this.overflow,
     this.onLinkTap,
+    this.selectable = true,
   });
 
   final String text;
   final TextStyle baseStyle;
   final TextStyle linkStyle;
+
+  /// Selects on its own. False inside a [SelectableSurface], where it is part of the whole.
+  final bool selectable;
   final int? maxLines;
   final TextOverflow? overflow;
 
@@ -1878,7 +1884,6 @@ class LinkifiedText extends StatefulWidget {
 class LinkifiedTextState extends State<LinkifiedText> {
   final List<TapGestureRecognizer> _recognizers = [];
   late TextSpan _span;
-  static final RegExp _urlRegex = RegExp(r'(https?:\/\/[^\s)]+)');
 
   /// Where each link sits in the text, for the focus targets laid over them: a
   /// `TextSpan` cannot take focus, so a keyboard user could not reach any link.
@@ -1944,7 +1949,7 @@ class LinkifiedTextState extends State<LinkifiedText> {
     final List<TextSpan> spans = [];
     _links.clear();
     int start = 0;
-    for (final match in _urlRegex.allMatches(widget.text)) {
+    for (final match in textLinks(widget.text)) {
       if (match.start > start) {
         spans.add(
           TextSpan(
@@ -1953,13 +1958,14 @@ class LinkifiedTextState extends State<LinkifiedText> {
           ),
         );
       }
-      final url = match.group(0)!;
+      final shown = widget.text.substring(match.start, match.end);
+      final url = match.target;
       _links.add((start: match.start, end: match.end, url: url));
       final recognizer = TapGestureRecognizer()..onTap = () => _open(url);
       _recognizers.add(recognizer);
       spans.add(
         TextSpan(
-          text: url,
+          text: shown,
           style: widget.linkStyle,
           recognizer: recognizer,
           mouseCursor: SystemMouseCursors.click,
@@ -1987,31 +1993,37 @@ class LinkifiedTextState extends State<LinkifiedText> {
   @override
   Widget build(BuildContext context) {
     WidgetsBinding.instance.addPostFrameCallback((_) => _measureLinks());
+    final paragraph = Builder(
+      builder: (context) => RichText(
+        key: _paragraphKey,
+        text: _span,
+        maxLines: widget.maxLines,
+        overflow: widget.overflow ?? TextOverflow.clip,
+        textScaler: MediaQuery.textScalerOf(context),
+        selectionRegistrar: SelectionContainer.maybeOf(context),
+        selectionColor: DefaultSelectionStyle.of(context).selectionColor,
+      ),
+    );
     return Stack(
       children: [
-        NoTabSelectionArea(
-          child: Builder(
-            builder: (context) => RichText(
-              key: _paragraphKey,
-              text: _span,
-              maxLines: widget.maxLines,
-              overflow: widget.overflow ?? TextOverflow.clip,
-              textScaler: MediaQuery.textScalerOf(context),
-              selectionRegistrar: SelectionContainer.maybeOf(context),
-              selectionColor: DefaultSelectionStyle.of(context).selectionColor,
-            ),
-          ),
-        ),
+        if (widget.selectable)
+          NoTabSelectionArea(child: paragraph)
+        else
+          MouseRegion(cursor: SystemMouseCursors.text, child: paragraph),
         for (final target in _targets)
           Positioned.fromRect(
             rect: target.rect,
             // Keyboard only: the pointer goes through to the span's own recognizer,
             // so a drag that starts on a link can still select text.
             child: IgnorePointer(
-              child: KeyboardTap(
-                label: target.url,
-                onTap: () => _open(target.url),
-                child: const SizedBox.expand(),
+              // Its own node: without it the name merges up, and names whatever holds the text.
+              child: Semantics(
+                container: true,
+                child: KeyboardTap(
+                  label: target.url.startsWith('mailto:') ? 'Email ${target.url.substring(7)}' : target.url,
+                  onTap: () => _open(target.url),
+                  child: const SizedBox.expand(),
+                ),
               ),
             ),
           ),
