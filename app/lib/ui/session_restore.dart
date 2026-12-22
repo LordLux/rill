@@ -7,7 +7,9 @@ import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/session/session_snapshot.dart';
+import '../domain/channel.dart' show ChannelTabKind;
 import '../domain/feed_item.dart';
+import 'channel_controller.dart' show activeChannelSessionProvider;
 import 'pages/channel.dart' show channelRouteName, openChannelPage;
 import 'pages/playlist.dart' show openPlaylistPage, playlistRouteName;
 import 'pages/search_results.dart' show openSearchIn, searchRouteName;
@@ -97,7 +99,18 @@ typedef SessionRead = T Function<T>(ProviderListenable<T> provider);
     watchRouteName => const SnapshotPage(SnapshotPageKind.watch),
     playlistRouteName when argument is String => SnapshotPage(SnapshotPageKind.playlist, argument),
     searchRouteName when argument is String => SnapshotPage(SnapshotPageKind.search, argument),
-    channelRouteName when argument is String => SnapshotPage(SnapshotPageKind.channel, argument),
+    channelRouteName when argument is String => () {
+      final active = read(activeChannelSessionProvider);
+      if (active != null && active.target == argument) {
+        return SnapshotPage.channel(
+          argument,
+          channelTab: active.tab,
+          channelQuery: active.query,
+          channelAboutOpen: active.aboutOpen,
+        );
+      }
+      return SnapshotPage(SnapshotPageKind.channel, argument);
+    }(),
     _ => SnapshotPage.home,
   };
 
@@ -251,6 +264,7 @@ final sessionWriterProvider = Provider<SessionWriter>((ref) {
   ref.listen(queueProvider, (_, _) => writer.changed());
   ref.listen(currentRouteProvider, (_, _) => writer.changed());
   ref.listen(currentRouteArgumentProvider, (_, _) => writer.changed());
+  ref.listen(activeChannelSessionProvider, (_, _) => writer.changed());
   ref.listen(playbackProvider.select((p) => p.item?.id), (_, _) => writer.changed());
   // The audio track chosen (Task 39): written when it lands, not at the next tick.
   ref.listen(playbackProvider.select((p) => p.source?.audioTrackId), (_, _) => writer.changed());
@@ -362,7 +376,16 @@ void _openPage(ProviderContainer container, SnapshotPage page) {
     case SnapshotPageKind.search:
       openSearchIn(container, page.argument!);
     case SnapshotPageKind.channel:
-      openChannelPage(page.argument!, container: container);
+      final tab = page.channelTab == null
+          ? null
+          : ChannelTabKind.values.where((k) => k.name == page.channelTab).firstOrNull;
+      openChannelPage(
+        page.argument!,
+        container: container,
+        initialTab: tab,
+        initialSearchQuery: page.channelQuery,
+        openAboutOnLoad: page.channelAboutOpen,
+      );
     case SnapshotPageKind.home:
       break;
   }

@@ -40,20 +40,36 @@ const String channelRouteName = 'channel';
 /// Opens a channel's page: [target] is a `UC…` id or a channel link.
 ///
 /// **One page per channel in a row** (Task 42 §3, the watch page's rule from Task 36):
-/// opening the channel whose page is directly under the watch page goes back to it, tab
-/// and scroll position kept, instead of stacking a second copy.
-void openChannelPage(String target, {ProviderContainer? container, String? fallbackSearchQuery}) {
+/// opening the channel that is already on top does nothing, and opening the channel
+/// whose page is directly under the watch page goes back to it, tab and scroll position
+/// kept, instead of stacking a second copy.
+void openChannelPage(
+  String target, {
+  ProviderContainer? container,
+  String? fallbackSearchQuery,
+  ChannelTabKind? initialTab,
+  String? initialSearchQuery,
+  bool openAboutOnLoad = false,
+}) {
   final navigator = rootNavigatorKey.currentState;
   if (navigator == null) return;
   final tracker = container?.read(routeTrackerProvider) ?? _tracker;
   final pages = tracker?.pages ?? const <Route<dynamic>>[];
-  if (pages.length >= 2) {
+  final restoring = initialTab != null || initialSearchQuery != null || openAboutOnLoad;
+  if (pages.isNotEmpty && !restoring) {
+    final top = pages[pages.length - 1];
+    final topIsTarget = top.settings.arguments == target || _resolvedIds[top] == target;
+    if (top.navigator == navigator && top.settings.name == channelRouteName && topIsTarget) {
+      return;
+    }
+  }
+  if (pages.length >= 2 && !restoring) {
     final top = pages[pages.length - 1];
     final under = pages[pages.length - 2];
     // The same channel whether it was opened by its id or by a link (`/@handle`): the page
     // under knows the id it resolved to.
     final underIsTarget = under.settings.arguments == target || _resolvedIds[under] == target;
-    if (top.settings.name == watchRouteName && under.settings.name == channelRouteName && underIsTarget) {
+    if (top.navigator == navigator && top.settings.name == watchRouteName && under.settings.name == channelRouteName && underIsTarget) {
       navigator.pop();
       return;
     }
@@ -61,7 +77,13 @@ void openChannelPage(String target, {ProviderContainer? container, String? fallb
   navigator.push(
     MaterialPageRoute<void>(
       settings: RouteSettings(name: channelRouteName, arguments: target),
-      builder: (_) => ChannelScreen(target: target, fallbackSearchQuery: fallbackSearchQuery),
+      builder: (_) => ChannelScreen(
+        target: target,
+        fallbackSearchQuery: fallbackSearchQuery,
+        initialTab: initialTab,
+        initialSearchQuery: initialSearchQuery,
+        openAboutOnLoad: openAboutOnLoad,
+      ),
     ),
   );
 }
@@ -90,7 +112,14 @@ abstract final class ChannelKeys {
 }
 
 class ChannelScreen extends ConsumerStatefulWidget {
-  const ChannelScreen({super.key, required this.target, this.fallbackSearchQuery});
+  const ChannelScreen({
+    super.key,
+    required this.target,
+    this.fallbackSearchQuery,
+    this.initialTab,
+    this.initialSearchQuery,
+    this.openAboutOnLoad = false,
+  });
 
   /// A `UC…` id or a channel link.
   final String target;
@@ -99,6 +128,11 @@ class ChannelScreen extends ConsumerStatefulWidget {
   /// this page with search results for [fallbackSearchQuery] instead of an error slate.
   final String? fallbackSearchQuery;
 
+  /// Session-restore targets applied once the channel page finishes its initial load.
+  final ChannelTabKind? initialTab;
+  final String? initialSearchQuery;
+  final bool openAboutOnLoad;
+
   @override
   ConsumerState<ChannelScreen> createState() => _ChannelScreenState();
 }
@@ -106,6 +140,45 @@ class ChannelScreen extends ConsumerStatefulWidget {
 class _ChannelScreenState extends ConsumerState<ChannelScreen> {
   final _scroll = ScrollController();
   bool _fellBackToSearch = false;
+  bool _appliedRestore = false;
+
+  void _syncSessionState(ChannelViewState? state) {
+    if (state == null || state.page == null) return;
+    final query = state.content.isSearch ? state.content.query : null;
+    final tab = state.tab?.name;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final route = ModalRoute.of(context);
+      if (route == null || !route.isActive) return;
+      ref.read(activeChannelSessionProvider.notifier).update(
+            target: widget.target,
+            tab: tab,
+            query: query != null && query.trim().isNotEmpty ? query : null,
+          );
+    });
+  }
+
+  void _maybeApplyRestore(ChannelViewState? state) {
+    if (_appliedRestore || state == null || state.page == null) return;
+    final hasTab = widget.initialTab != null && widget.initialTab != state.tab && state.tabs.any((t) => t.kind == widget.initialTab);
+    final query = widget.initialSearchQuery?.trim();
+    final hasQuery = query != null && query.isNotEmpty && state.page?.searchParams != null;
+    final hasAbout = widget.openAboutOnLoad && state.page?.aboutToken != null;
+    _appliedRestore = true;
+    if (!hasTab && !hasQuery && !hasAbout) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final notifier = ref.read(channelProvider(widget.target).notifier);
+      if (hasQuery) {
+        unawaited(notifier.search(query));
+      } else if (hasTab) {
+        unawaited(notifier.selectTab(widget.initialTab!));
+      }
+      if (hasAbout) {
+        unawaited(showChannelAbout(context, widget.target));
+      }
+    });
+  }
 
   void _maybeFallbackToSearch(ChannelViewState? state) {
     final fallback = widget.fallbackSearchQuery;
@@ -150,6 +223,8 @@ class _ChannelScreenState extends ConsumerState<ChannelScreen> {
     ref.listen(provider, (previous, next) {
       final now = next.value;
       _maybeFallbackToSearch(now);
+      _maybeApplyRestore(now);
+      _syncSessionState(now);
       if (now == null || now.content.loading) return;
       WidgetsBinding.instance.addPostFrameCallback((_) => _onScroll());
       // The tabs this app leaves out, said once per page (Task 42 §2).
@@ -162,6 +237,8 @@ class _ChannelScreenState extends ConsumerState<ChannelScreen> {
       }
     });
     _maybeFallbackToSearch(async.value);
+    _maybeApplyRestore(async.value);
+    _syncSessionState(async.value);
     final signedIn = ref.watch(authIdentityProvider.select((identity) => identity.$1));
     final route = ModalRoute.of(context);
     final resolved = async.value?.header?.channelId;
@@ -425,6 +502,24 @@ class _TabBarState extends ConsumerState<_TabBar> {
   final _query = TextEditingController();
   final _queryFocus = FocusNode();
   bool _searching = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final initialQuery = widget.state.content.isSearch ? widget.state.content.query : null;
+    if (initialQuery != null && initialQuery.isNotEmpty) {
+      _query.text = initialQuery;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _TabBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final query = widget.state.content.isSearch ? widget.state.content.query : null;
+    if (query != null && query.isNotEmpty && _query.text.isEmpty && !_queryFocus.hasFocus) {
+      _query.text = query;
+    }
+  }
 
   @override
   void dispose() {
@@ -723,10 +818,13 @@ class _PostList extends StatelessWidget {
 Future<void> showChannelAbout(BuildContext context, String target) {
   final container = ProviderScope.containerOf(context, listen: false);
   unawaited(container.read(channelProvider(target).notifier).loadAbout());
+  container.read(activeChannelSessionProvider.notifier).setAboutOpen(target, true);
   return showDialog<void>(
     context: context,
     builder: (context) => _AboutDialog(target: target),
-  );
+  ).whenComplete(() {
+    container.read(activeChannelSessionProvider.notifier).setAboutOpen(target, false);
+  });
 }
 
 class _AboutDialog extends ConsumerWidget {

@@ -491,5 +491,56 @@ class ChannelController extends AsyncNotifier<ChannelViewState> {
   }
 }
 
+/// The visible channel page's sub-state (tab, in-channel search query, About modal) for
+/// session restore. Kept apart from [channelProvider] so `captureSession` reads it without
+/// ever creating or triggering a `channel.get` RPC.
+@immutable
+class ActiveChannelSession {
+  const ActiveChannelSession({
+    required this.target,
+    this.tab,
+    this.query,
+    this.aboutOpen = false,
+  });
+
+  final String target;
+  final String? tab;
+  final String? query;
+  final bool aboutOpen;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ActiveChannelSession &&
+      other.target == target &&
+      other.tab == tab &&
+      other.query == query &&
+      other.aboutOpen == aboutOpen;
+
+  @override
+  int get hashCode => Object.hash(target, tab, query, aboutOpen);
+}
+
+class ActiveChannelSessionNotifier extends Notifier<ActiveChannelSession?> {
+  @override
+  ActiveChannelSession? build() => null;
+
+  void update({required String target, String? tab, String? query}) {
+    final about = state?.target == target && (state?.aboutOpen ?? false);
+    final next = ActiveChannelSession(target: target, tab: tab, query: query, aboutOpen: about);
+    if (state != next) state = next;
+  }
+
+  void setAboutOpen(String target, bool open) {
+    final current = state;
+    final next = current != null && current.target == target
+        ? ActiveChannelSession(target: target, tab: current.tab, query: current.query, aboutOpen: open)
+        : ActiveChannelSession(target: target, aboutOpen: open);
+    if (state != next) state = next;
+  }
+}
+
+final activeChannelSessionProvider =
+    NotifierProvider<ActiveChannelSessionNotifier, ActiveChannelSession?>(ActiveChannelSessionNotifier.new);
+
 final channelProvider =
     AsyncNotifierProvider.autoDispose.family<ChannelController, ChannelViewState, String>(ChannelController.new);

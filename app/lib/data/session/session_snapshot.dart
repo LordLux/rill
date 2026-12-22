@@ -184,20 +184,42 @@ class SnapshotQueue {
 enum SnapshotPageKind { home, watch, playlist, search, channel }
 
 class SnapshotPage {
-  const SnapshotPage(this.kind, [this.argument]);
+  const SnapshotPage(this.kind, [this.argument])
+      : channelTab = null,
+        channelQuery = null,
+        channelAboutOpen = false;
+
+  const SnapshotPage.channel(
+    String target, {
+    this.channelTab,
+    this.channelQuery,
+    this.channelAboutOpen = false,
+  })  : kind = SnapshotPageKind.channel,
+        argument = target;
 
   static const SnapshotPage home = SnapshotPage(SnapshotPageKind.home);
 
   final SnapshotPageKind kind;
 
-  /// The playlist id or the search text; null for the others.
+  /// The playlist id, the search text, or the channel target; null for the others.
   final String? argument;
 
-  @override
-  bool operator ==(Object other) => other is SnapshotPage && other.kind == kind && other.argument == argument;
+  /// Channel page state restored alongside [SnapshotPageKind.channel].
+  final String? channelTab;
+  final String? channelQuery;
+  final bool channelAboutOpen;
 
   @override
-  int get hashCode => Object.hash(kind, argument);
+  bool operator ==(Object other) =>
+      other is SnapshotPage &&
+      other.kind == kind &&
+      other.argument == argument &&
+      other.channelTab == channelTab &&
+      other.channelQuery == channelQuery &&
+      other.channelAboutOpen == channelAboutOpen;
+
+  @override
+  int get hashCode => Object.hash(kind, argument, channelTab, channelQuery, channelAboutOpen);
 }
 
 /// The part that changes while a video plays.
@@ -228,6 +250,9 @@ class SnapshotState {
         'positionMs': positionMs,
         'page': page.kind.name,
         'pageArgument': page.argument,
+        if (page.kind == SnapshotPageKind.channel && page.channelTab != null) 'channelTab': page.channelTab,
+        if (page.kind == SnapshotPageKind.channel && page.channelQuery != null) 'channelQuery': page.channelQuery,
+        if (page.kind == SnapshotPageKind.channel && page.channelAboutOpen) 'channelAboutOpen': true,
         'savedAtMs': savedAtMs,
         'volume': volume,
         'preferredHeight': preferredHeight,
@@ -245,10 +270,25 @@ class SnapshotState {
       final kind = SnapshotPageKind.values.where((k) => k.name == json['page']).firstOrNull ?? SnapshotPageKind.home;
       final argument = json['pageArgument'] is String ? json['pageArgument'] as String : null;
       // A page that needs its argument and has none is the home page.
-      final needsArg = kind == SnapshotPageKind.playlist || kind == SnapshotPageKind.search || kind == SnapshotPageKind.channel;
-      final page = needsArg
-          ? (argument == null || argument.isEmpty ? SnapshotPage.home : SnapshotPage(kind, argument))
-          : SnapshotPage(kind);
+      final SnapshotPage page;
+      if (kind == SnapshotPageKind.channel) {
+        if (argument == null || argument.isEmpty) {
+          page = SnapshotPage.home;
+        } else {
+          final tab = json['channelTab'];
+          final query = json['channelQuery'];
+          page = SnapshotPage.channel(
+            argument,
+            channelTab: tab is String && tab.isNotEmpty ? tab : null,
+            channelQuery: query is String && query.isNotEmpty ? query : null,
+            channelAboutOpen: json['channelAboutOpen'] == true,
+          );
+        }
+      } else if (kind == SnapshotPageKind.playlist || kind == SnapshotPageKind.search) {
+        page = argument == null || argument.isEmpty ? SnapshotPage.home : SnapshotPage(kind, argument);
+      } else {
+        page = SnapshotPage(kind);
+      }
       final volume = json['volume'];
       final height = json['preferredHeight'];
       final track = json['audioTrackId'];

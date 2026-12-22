@@ -60,10 +60,13 @@ class _StubChannelService implements ChannelService {
     if (error != null) throw error;
     return const ChannelPage(
       header: ChannelHeader(channelId: _chanId, name: 'Synthetic Channel'),
-      tabs: [],
+      tabs: [
+        ChannelTab(kindWire: 'home', title: 'Home', params: 'p-home'),
+        ChannelTab(kindWire: 'videos', title: 'Videos', params: 'p-videos'),
+      ],
       droppedTabs: [],
-      searchParams: null,
-      aboutToken: null,
+      searchParams: 'p-search',
+      aboutToken: 'p-about',
       firstTab: null,
     );
   }
@@ -804,9 +807,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(_routes(c).last, (channelRouteName, 'https://www.youtube.com/@synthetic/videos'));
 
-      openLink('https://www.youtube.com/channel/$_chanId', container: c);
+      openLink('https://www.youtube.com/channel/$_otherChanId', container: c);
       await tester.pumpAndSettle();
-      expect(_routes(c).last, (channelRouteName, _chanId));
+      expect(_routes(c).last, (channelRouteName, _otherChanId));
 
       openLink('https://www.youtube.com/redirect?q=https%3A%2F%2Fwww.youtube.com%2Fc%2FSynthetic', container: c);
       await tester.pumpAndSettle();
@@ -911,6 +914,11 @@ void main() {
       await tester.tap(find.text('Existing'));
       await tester.pumpAndSettle();
       expect(_routes(env.container), [(channelRouteName, 'https://www.youtube.com/@synthetic')]);
+      expect(
+        env.container.read(currentSearchQueryProvider),
+        '@synthetic',
+        reason: 'successful @handle navigation keeps the handle in the search bar',
+      );
 
       rootNavigatorKey.currentState!.pop();
       await tester.pumpAndSettle();
@@ -1032,6 +1040,39 @@ void main() {
       await mouse.moveTo(tester.getCenter(nameFinder));
       await tester.pumpAndSettle();
       expect(nameWeight(), FontWeight.w800);
+    });
+
+    testWidgets('opening the channel already on top (by link or resolved id) does not stack a duplicate', (tester) async {
+      final env = await _mount(tester, const SizedBox.shrink());
+      openChannelPage('https://www.youtube.com/@synthetic', container: env.container);
+      await tester.pumpAndSettle();
+      expect(_routes(env.container), [(channelRouteName, 'https://www.youtube.com/@synthetic')]);
+
+      // Clicking a tile's UC… channel link on the same channel must not stack another copy.
+      openChannelPage(_chanId, container: env.container);
+      await tester.pumpAndSettle();
+      expect(_routes(env.container), [(channelRouteName, 'https://www.youtube.com/@synthetic')]);
+    });
+
+    testWidgets('channel session restore applies initialTab, initialSearchQuery, and openAboutOnLoad', (tester) async {
+      final env = await _mount(tester, const SizedBox.shrink());
+      openChannelPage(
+        _chanId,
+        container: env.container,
+        initialSearchQuery: 'drums',
+        openAboutOnLoad: true,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(ChannelKeys.about), findsOneWidget);
+      final field = tester.widget<TextField>(find.byKey(ChannelKeys.searchField));
+      expect(field.controller?.text, 'drums');
+      expect(env.container.read(activeChannelSessionProvider)?.query, 'drums');
+      expect(env.container.read(activeChannelSessionProvider)?.aboutOpen, isTrue);
+
+      Navigator.of(tester.element(find.byKey(ChannelKeys.about))).pop();
+      await tester.pumpAndSettle();
+      expect(env.container.read(activeChannelSessionProvider)?.aboutOpen, isFalse);
     });
   });
 }

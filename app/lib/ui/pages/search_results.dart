@@ -59,7 +59,9 @@ void openSearchOrVideo(WidgetRef ref, String text) {
   // A bare `@handle` tries the channel page first and falls back to search if it does not exist.
   final handle = channelTargetFromHandle(text);
   if (handle != null) {
-    openChannelPage(handle, fallbackSearchQuery: text.trim());
+    final trimmed = text.trim();
+    ref.read(currentSearchQueryProvider.notifier).set(trimmed);
+    openChannelPage(handle, fallbackSearchQuery: trimmed);
     return;
   }
   openSearch(ref, text);

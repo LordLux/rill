@@ -106,6 +106,25 @@ void main() {
     expect(SnapshotState.tryDecode(jsonEncode(json))!.page, SnapshotPage.home);
     json['pageArgument'] = 'UCsynthetic000000000000a';
     expect(SnapshotState.tryDecode(jsonEncode(json))!.page, const SnapshotPage(SnapshotPageKind.channel, 'UCsynthetic000000000000a'));
+    final channelState = SnapshotState(
+      positionMs: 1000,
+      page: const SnapshotPage.channel(
+        'UCsynthetic000000000000a',
+        channelTab: 'videos',
+        channelQuery: 'drums',
+        channelAboutOpen: true,
+      ),
+      savedAtMs: now.millisecondsSinceEpoch,
+    );
+    expect(
+      SnapshotState.tryDecode(channelState.encode())!.page,
+      const SnapshotPage.channel(
+        'UCsynthetic000000000000a',
+        channelTab: 'videos',
+        channelQuery: 'drums',
+        channelAboutOpen: true,
+      ),
+    );
     json['page'] = 'nonsense';
     expect(SnapshotState.tryDecode(jsonEncode(json))!.page, SnapshotPage.home);
   });
