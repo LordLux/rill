@@ -116,15 +116,19 @@ it; `… retry failed` means it was not the sidecar and the player is where to l
 still starts with the capture: the log around the failure, whether the same URL comes back on
 *Try again*, and what the stream answers when fetched directly.
 
-**The experiment answered, 2026-12-21: the sidecar was the stuck half.** The first real
-occurrence since (a release build, one video, right after launch) logged
-`rill: open failed; sidecar restarted; retry ok`, and the video played about four seconds after the
-restart. In the same seconds VISIONOS was answering `LOGIN_REQUIRED` ("not a bot") even after a
-fresh visitor id, and mpv was refusing the URLs of two *different* videos, a hover preview's
-included. So it is not one cached answer for one video; it points at the resolution session or its
-visitor id (one occurrence, so a lead and not a finding). **Next:** on `mpv could not open the
-stream`, try replacing only the resolution session before restarting the whole sidecar, and log
-which one was enough.
+**Two real occurrences since, and they disagree (2026-12-21 and 2026-12-22).** The first logged
+`sidecar restarted; retry ok`, the video playing about four seconds after the restart; the second
+logged `… retry failed`, both opens refused within 150 ms of being asked for. So a sidecar restart
+is not always enough, and `retry ok` may only mean that a few seconds had passed: after the second
+one, three fresh launches minutes later opened the same video at the first try.
+
+What the two share: a release build, the **first launch of a newly built exe**, the first video
+opened, seconds after start. In the first, mpv was refusing two *different* videos, a hover
+preview's included, so it is not one cached answer. That points away from the video and towards
+something about the process or its connections just after launch. A lead, not a finding. (The log
+of the first has since been rotated out.) **Next:** on the refusal, wait two seconds and open the
+same URL again *before* restarting anything, and log which step was enough; and log mpv's own
+reason, which "Failed to open" does not carry.
 
 **Done, 2026-12-15 (Task 42 Part A):** the slate no longer prints the signed URL — it says plain
 words, the detail goes to the log only, and every place that can log a stream URL strikes the

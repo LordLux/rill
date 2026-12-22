@@ -399,7 +399,9 @@ export function fillOwner(items: readonly ShelfItem[], owner: Owner): ShelfItem[
       const named = owner.name === null || (item.channelName?.includes(owner.name) ?? false);
       return { ...item, channelId: owner.channelId, channelName: named ? item.channelName : owner.name };
     }
-    if (item.kind !== 'video' || item.channelId !== null) return item;
+    // On Home the channel's own videos link it from the avatar and still leave the name out.
+    const nameless = item.kind === 'video' && item.channelId === owner.channelId && item.channelName === '';
+    if (item.kind !== 'video' || (item.channelId !== null && !nameless)) return item;
     return {
       ...item,
       channelId: owner.channelId,
@@ -443,10 +445,10 @@ export function parseChannelTab(
   // Every tab but Home and Posts lists the channel's own; on a continuation page the kind is not
   // known, and a tile naming no channel on a channel's page is still the channel's (F67).
   const fill = kind === null || OWN_TABS.has(kind);
-  // Home's rows mix the channel's tiles with others'. Its videos name their channel; its own
-  // playlists carry the type label, so only a playlist already linked to this channel is named.
+  // Home's rows mix the channel's tiles with others', so only one that links this channel is
+  // named: a tile there with no channel at all is not assumed to be its own.
   const nameOwn = (items: ShelfItem[]) =>
-    items.flatMap((item) => (item.kind === 'playlist' && item.channelId === channelId ? fillOwner([item], owner) : [item]));
+    items.flatMap((item) => ('channelId' in item && item.channelId === channelId ? fillOwner([item], owner) : [item]));
   return {
     kind,
     items: fill ? fillOwner(feed.items, owner) : feed.items,

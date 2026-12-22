@@ -1028,6 +1028,9 @@ measurements behind every rule below.
   the page is the channel. The sidecar fills a null `channelId`, an empty `channelName`
   and a null `channelAvatarUrl` from the page's own header on those tabs, so a tile's
   avatar and name are never a dead click. A tile that names a channel keeps its own.
+  Home's rows are filled more carefully, because they also hold other channels' tiles: only
+  one that links this channel is named (59 of 269 videos on the captured Homes linked it and
+  left the name out, 2026-12-22).
 - **`channel.about` takes `ChannelPage.aboutToken`**, the continuation behind the header's
   "…more", or, on a channel with no description, behind its "and N more links" (the same
   panel), so About is one request. Its links are YouTube's `/redirect?…&q=<target>` URLs;

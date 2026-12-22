@@ -393,6 +393,15 @@ describe('a tab', () => {
     for (const item of [show, podcast]) expect(item).toMatchObject({ channelId: CHANNEL, channelName: 'Synthetic Channel' });
   });
 
+  test('Home: a video that links this channel without naming it is named; one with no channel is not claimed', () => {
+    const row = (nodes: unknown[]) => ({ sectionListRenderer: { contents: [{ itemSectionRenderer: { contents: [{ shelfRenderer: { title: { simpleText: 'Videos' }, content: { horizontalListRenderer: { items: nodes } } } }] } }] } });
+    const linked = tile('vid00000001', { image: { decoratedAvatarViewModel: { onTap: { innertubeCommand: { browseEndpoint: { browseId: CHANNEL } } } } } });
+    const content = row([linked.richItemRenderer.content, tile('vid00000002').richItemRenderer.content]);
+    const [shelf] = parseChannelTab(page([tab('featured', true, content)]), { channelId: CHANNEL, continuation: false }).shelves;
+    expect(shelf!.items[0]).toMatchObject({ channelId: CHANNEL, channelName: 'Synthetic Channel' });
+    expect(shelf!.items[1]).toMatchObject({ channelId: null, channelName: '' });
+  });
+
   test('a playlist by another channel, or by several, is not claimed', () => {
     const other = 'UCsomeoneelse00000000000';
     const theirs = listOn('playlists', playlistTile([{ content: 'Someone', commandRuns: [linkTo('Someone', other)] }]));
