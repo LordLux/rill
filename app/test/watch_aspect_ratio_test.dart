@@ -293,6 +293,28 @@ void main() {
       disposeContainer();
     });
 
+    testWidgets('an upright trailer leaves the page as it is', (tester) async {
+      tester.view.physicalSize = const Size(1500, 850);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(UncontrolledProviderScope(container: container, child: const TestApp()));
+      openWatchIn(container, testVideo('premiere2')); // the fake sidecar's, with a trailer
+      await tester.pump();
+      await settleUntil(tester, () => container.read(playbackProvider).trailer?.stage == TrailerStage.onScreen);
+
+      final surface = find.byKey(FakeEngine.surfaceKey);
+      final before = tester.getSize(surface);
+      expect(before.aspectRatio, closeTo(16 / 9, 0.05));
+      engine
+        ..setWidth(1080)
+        ..setHeight(1920);
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(tester.getSize(surface), before);
+      expect(find.byKey(playerVerticalVolumeKey), findsNothing);
+      disposeContainer();
+    });
+
     testWidgets('aspect ratio change animates smoothly across frames', (tester) async {
       const windowSize = Size(1500, 850);
       tester.view.physicalSize = windowSize;

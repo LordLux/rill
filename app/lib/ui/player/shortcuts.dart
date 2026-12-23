@@ -461,13 +461,13 @@ class _PlayerShortcutsState extends ConsumerState<PlayerShortcuts> {
         playback.seekBy(Duration(seconds: shortcut.seconds));
       case PlayerAction.volumeUp:
         playback.nudgeVolume(volumeStep);
-        feedback.volume(engine.volume);
+        feedback.volume(playback.shownVolume);
       case PlayerAction.volumeDown:
         playback.nudgeVolume(-volumeStep);
-        feedback.volume(engine.volume);
+        feedback.volume(playback.shownVolume);
       case PlayerAction.mute:
         playback.toggleMute();
-        feedback.muted(engine.volume);
+        feedback.muted(playback.shownVolume);
       case PlayerAction.fullscreen:
         view.toggleFullscreen();
       case PlayerAction.theatre:

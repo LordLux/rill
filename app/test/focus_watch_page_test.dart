@@ -19,6 +19,7 @@ import 'package:rill/ui/focus_ring.dart';
 import 'package:rill/ui/hide_queue_controller.dart';
 import 'package:rill/ui/playback_controller.dart';
 import 'package:rill/ui/player/controls.dart';
+import 'package:rill/ui/player/player_slates.dart' show premiereTrailerKey;
 import 'package:rill/ui/player/volume_bar.dart';
 import 'package:rill/ui/player/settings_menu.dart' show playerMenuProvider, settingsMenuPanelKey;
 import 'package:rill/ui/player/view_mode.dart';
@@ -100,14 +101,14 @@ void main() {
 
   tearDown(finish);
 
-  Future<void> openWatch(WidgetTester tester, {List<String> alsoQueue = const []}) async {
+  Future<void> openWatch(WidgetTester tester, {String id = 'vid-1', List<String> alsoQueue = const []}) async {
     tester.view.physicalSize = const Size(1400, 1000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(UncontrolledProviderScope(container: container, child: const TestApp()));
     await tester.pumpAndSettle();
-    openWatchIn(container, video('vid-1'));
+    openWatchIn(container, video(id));
     for (final id in alsoQueue) {
       container.read(queueProvider.notifier).addToQueue(video(id));
     }
@@ -176,6 +177,37 @@ void main() {
         finish();
       });
     }
+
+    testWidgets('the button that plays a trailer and the controls that work it pass focus to each other', (tester) async {
+      TrailerStage? stage() => container.read(playbackProvider).trailer?.stage;
+      Future<void> playing() => settleUntil(tester, () => stage() == TrailerStage.onScreen);
+      Future<void> tabTo(String name) async {
+        for (var i = 0; i < 60 && focused() != name; i++) {
+          await tabThrough(tester, 1);
+        }
+        expect(focused(), name);
+      }
+
+      await openWatch(tester, id: 'premiere2'); // the fake sidecar's, with a trailer
+      await playing();
+      for (final control in ['player-scrubber', 'player-play-pause']) {
+        await tabTo(control);
+        engine.completeAtEnd();
+        await tester.pumpAndSettle();
+        // MUTATION: leave it to Flutter, and it is on the account button, which Space then presses.
+        expect(focused(), 'premiere-trailer', reason: '$control is disabled now');
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await playing();
+        expect(stage(), TrailerStage.onScreen);
+        expect(focused(), 'player-mute');
+      }
+      // One that still works keeps it.
+      engine.completeAtEnd();
+      await tester.pumpAndSettle();
+      expect(find.byKey(premiereTrailerKey), findsOneWidget);
+      expect(focused(), 'player-mute');
+      finish();
+    });
 
     testWidgets('a queue row is named on the node that takes focus, and its handle on its own', (tester) async {
       final semantics = tester.ensureSemantics();

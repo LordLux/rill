@@ -424,7 +424,7 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
       // for, and up is louder.
       final delta = event.scrollDelta.dy > 0 ? -volumeStep : volumeStep;
       unawaited(ref.read(playbackProvider.notifier).nudgeVolume(delta));
-      ref.read(actionFeedbackProvider.notifier).volume(widget.engine.volume);
+      ref.read(actionFeedbackProvider.notifier).volume(ref.read(playbackProvider.notifier).shownVolume);
     });
   }
 
@@ -1229,6 +1229,7 @@ class _BusySpinnerState extends ConsumerState<_BusySpinner> {
         playback.isSwitchingQuality ||
         playback.isLoading ||
         playback.isRestoringVideo ||
+        playback.trailer?.stage == TrailerStage.opening ||
         // A track switch stops the video and waits (Task 39), unlike a quality switch in place.
         playback.isSwitchingAudio;
   }
@@ -1238,7 +1239,14 @@ class _BusySpinnerState extends ConsumerState<_BusySpinner> {
     // Watched as well as read, so a switch starting or ending drives this even
     // though it arrives through Riverpod rather than through the stream above.
     ref.listen(
-      playbackProvider.select((p) => p.isSwitchingQuality || p.isLoading || p.isRestoringVideo || p.isSwitchingAudio),
+      playbackProvider.select(
+        (p) =>
+            p.isSwitchingQuality ||
+            p.isLoading ||
+            p.isRestoringVideo ||
+            p.trailer?.stage == TrailerStage.opening ||
+            p.isSwitchingAudio,
+      ),
       (_, _) => _update(),
     );
 
@@ -1378,8 +1386,9 @@ class _ScrubberState extends ConsumerState<_Scrubber> with SingleTickerProviderS
     final dragging = widget.dragging;
 
     // Chapters are one video's: keyed by its id, so a list can never paint on
-    // the next video, and a new video starts with nothing hovered.
-    final videoId = ref.watch(playbackProvider.select((playback) => playback.item?.id));
+    // the next video, and a new video starts with nothing hovered. None before it has
+    // started: the bar is its trailer's then.
+    final videoId = ref.watch(playbackProvider.select((playback) => playback.isUpcoming ? null : playback.item?.id));
     final chapters = videoId == null ? null : ref.watch(videoInfoProvider(videoId).select((info) => info.value?.chapters));
     ref.listen(playbackProvider.select((playback) => playback.item?.id), (_, _) {
       _pointerX.value = null;
@@ -1671,11 +1680,12 @@ class _VolumeState extends ConsumerState<_Volume> {
 
   @override
   Widget build(BuildContext context) {
+    final trailerMuted = ref.watch(playbackProvider.select((p) => p.isTrailerMuted));
     return StreamBuilder<double>(
       stream: widget.engine.volumeStream,
       initialData: widget.engine.volume,
       builder: (context, snapshot) {
-        final volume = (snapshot.data ?? 100).clamp(0.0, 100.0);
+        final volume = trailerMuted ? 0.0 : (snapshot.data ?? 100).clamp(0.0, 100.0);
         final open = _open && !widget.compact;
 
         // Focus opens it as the pointer does: Tab onto the speaker shows the

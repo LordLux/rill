@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rill/domain/feed_item.dart';
 import 'package:rill/domain/video_detail.dart';
 import 'package:rill/ui/audio_mode_controller.dart';
+import 'package:rill/ui/now_playing_art.dart';
 import 'package:rill/ui/playback_controller.dart';
 import 'package:rill/ui/player/audio_mode_view.dart';
 import 'package:rill/ui/video_info.dart';
@@ -51,11 +52,12 @@ VideoDetail detailWithoutMusic(String id) => VideoDetail(
     );
 
 class FakePlaybackController extends PlaybackController {
-  FakePlaybackController(this._item);
+  FakePlaybackController(this._item, {this.errorCode});
   final VideoItem _item;
-  
+  final String? errorCode;
+
   @override
-  PlaybackState build() => PlaybackState(item: _item);
+  PlaybackState build() => PlaybackState(item: _item, errorCode: errorCode);
 }
 
 void main() {
@@ -175,6 +177,27 @@ void main() {
     engine.emitPosition(const Duration(seconds: 10));
     await tester.pumpAndSettle();
     expect(find.text('Song One'), findsOneWidget);
+  });
+
+  test('a video that has not started is in none of them, wherever its trailer is', () async {
+    final container = ProviderContainer(
+      overrides: [
+        playbackEngineProvider.overrideWithValue(engine),
+        playbackProvider.overrideWith(() => FakePlaybackController(video('123', isMusic: true), errorCode: 'VIDEO_UPCOMING')),
+        videoInfoProvider.overrideWith(
+          (ref, arg) async => detailWithoutMusic(arg).copyWith(chapters: const [
+            Chapter(title: 'Artist One – Song One', startSeconds: 0),
+            Chapter(title: 'Artist Two – Song Two', startSeconds: 20),
+          ]),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    engine.emitPosition(const Duration(seconds: 25));
+    container.listen(nowPlayingTrackProvider, (_, _) {});
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(container.read(nowPlayingTrackProvider)!.title, 'Video Title');
   });
 
   testWidgets('does not overflow at a narrow width', (tester) async {

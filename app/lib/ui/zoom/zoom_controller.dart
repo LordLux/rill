@@ -108,15 +108,15 @@ class ZoomController extends Notifier<ZoomState> {
     });
 
     // **Only a change of video resets.** A reopen of the same one (quality, recovery, retry) and a
-    // second-player swap leave the item alone, and so the zoom.
-    ref.listen(playbackProvider.select((playback) => playback.item?.id), (previous, next) => _videoChanged(next));
+    // second-player swap leave the item alone, and so the zoom. A trailer is a video of its own.
+    ref.listen(playbackProvider.select((playback) => playback.videoOnPlayer), (previous, next) => _videoChanged(next));
     ref.listen(zoomSettingsProvider, _settingsChanged);
     ref.listen(audioModeProvider, (previous, next) => _schedule(soon: true));
     // **Crops are drawn in fullscreen and theatre alone; zoom steps everywhere.** The mode and the
     // crop are kept, and scanning goes on, so entering either shows them at once.
     ref.listen(zoomCropsProvider, (previous, next) => _publish());
 
-    _videoId = ref.read(playbackProvider).item?.id;
+    _videoId = ref.read(playbackProvider).videoOnPlayer;
     _aspect = _decodedAspect();
     final initial = ZoomState(mode: ref.read(zoomSettingsProvider).defaultMode);
     scheduleMicrotask(() {

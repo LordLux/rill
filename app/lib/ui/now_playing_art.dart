@@ -41,6 +41,8 @@ final nowPlayingTrackProvider = Provider<NowPlayingTrack?>((ref) {
   // Loads after the stream does; until then the tile's own title stands in, and
   // this re-resolves when the credits and chapters arrive.
   final detail = ref.watch(videoInfoProvider(item.id)).value;
+  // A video that has not started is in none of its chapters: what plays is its trailer.
+  final upcoming = ref.watch(playbackProvider.select((p) => p.isUpcoming));
   final chapterIndex = ref.watch(_chapterIndexProvider(item.id)).value;
 
   final channelName = detail?.channelName ?? item.channelName;
@@ -52,7 +54,7 @@ final nowPlayingTrackProvider = Provider<NowPlayingTrack?>((ref) {
     channelName: channelName,
     isMusicVideo: isMusicVideo,
     music: detail?.music ?? const [],
-    chapters: detail?.chapters ?? const [],
+    chapters: upcoming ? const [] : detail?.chapters ?? const [],
     chapterIndex: chapterIndex,
   );
 });

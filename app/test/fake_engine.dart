@@ -267,6 +267,7 @@ class FakeEngine implements PlaybackEngine {
     bool isLive = false,
   }) async {
     opened.add(variant);
+    audibleAtOpen.add(audibleVolume);
     if (openErrors.isNotEmpty) throw openErrors.removeAt(0);
     _current = variant;
     // Exactly `MediaKitEngine`'s behaviour: the reopen drops mpv's external
@@ -400,8 +401,19 @@ class FakeEngine implements PlaybackEngine {
     _gain = gain;
   }
 
-  /// What would reach the speakers: the setting times the gain.
-  double get audibleVolume => _volumeValue * _gain;
+  bool _muted = false;
+
+  @override
+  bool get muted => _muted;
+
+  @override
+  Future<void> setMuted(bool muted) async => _muted = muted;
+
+  /// What would reach the speakers: the setting times the gain, and nothing while muted.
+  double get audibleVolume => _muted ? 0 : _volumeValue * _gain;
+
+  /// [audibleVolume] as each media in [opened] began to load.
+  final List<double> audibleAtOpen = [];
 
   /// mpv's `frame-step` pauses; so does this, or the assertion "stepping a frame
   /// leaves a still picture" would pass here and fail in front of a user.
@@ -418,8 +430,12 @@ class FakeEngine implements PlaybackEngine {
     _buffering.add(value);
   }
 
+  /// Held, a stop is asked for and has not happened yet, as while the second player is let go.
+  Future<void>? stopGate;
+
   @override
   Future<void> stop() async {
+    if (stopGate != null) await stopGate;
     stopCount++;
     _current = null;
     _audioMissing = false;

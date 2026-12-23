@@ -13,6 +13,8 @@ export interface FakeVideo {
   /** At `at` the host announces another time. */
   moved?: { at: number; to: number };
   trailer?: FakeTrailer;
+  /** The asks that get no answer, counted from 1. For a test. */
+  unanswered?: number[];
 }
 
 /** What the host shows meanwhile: a video of its own, gone again at `withdrawn` or at the start. */

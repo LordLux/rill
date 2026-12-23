@@ -57,6 +57,8 @@ function shelvesFor(tag: string) {
 
 /** The one video id that is a premiere. 2026-08-22T15:00:00Z. */
 const PREMIERE_ID = 'premiere1';
+/** Another, with the host's trailer, and with the chapters of `chapters1`. */
+const TRAILED_ID = 'premiere2';
 const PREMIERE_AT_MS = 1787670000_000;
 /**
  * The one video id that always fails to resolve.
@@ -317,7 +319,7 @@ rl.on('line', (line) => {
       // A premiere, keyed on the video id rather than a mode so one test can
       // hold both an ordinary video and an upcoming one — which is what the feed
       // does, and what the watch page has to switch between.
-      if (req.params?.videoId === PREMIERE_ID) {
+      if (req.params?.videoId === PREMIERE_ID || req.params?.videoId === TRAILED_ID) {
         process.stdout.write(JSON.stringify({
           id: req.id,
           error: { code: 'VIDEO_UPCOMING', message: 'Premieres in 9 days', retry: 'no' },
@@ -461,12 +463,13 @@ rl.on('line', (line) => {
           // Empty is the ordinary answer — most videos carry no attribution,
           // so the default payload is the no-music case on purpose.
           music: [],
-          chapters: videoId === CHAPTERS_ID ? CHAPTERS : [],
+          chapters: videoId === CHAPTERS_ID || videoId === TRAILED_ID ? CHAPTERS : [],
           // Structural, from `BADGE_STYLE_TYPE_MEMBERS_ONLY` — true for both
           // members ids, including the one whose *error* the sidecar could not
           // classify.
           isMembersOnly: videoId === MEMBERS_ID || videoId === MEMBERS_LOCALE_ID,
-          premiereAtMs: videoId === PREMIERE_ID ? PREMIERE_AT_MS : null,
+          premiereAtMs: videoId === PREMIERE_ID || videoId === TRAILED_ID ? PREMIERE_AT_MS : null,
+          trailerVideoId: videoId === TRAILED_ID ? 'trailer1' : null,
           related: [],
           relatedContinuation: null,
         },

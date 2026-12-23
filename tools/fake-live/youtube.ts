@@ -93,8 +93,11 @@ const run = (text: string) => ({ runs: [{ text }] });
 const CHANNEL = { name: 'Fake Live', id: 'UCfakeLiveChannel0000000' };
 const picture = (id: string) => ({ thumbnails: [{ url: `${media}/${id}.jpg`, width: 1280, height: 720 }] });
 
+/** Null for an ask that gets no answer. */
 function player(video: FakeVideo): unknown {
-  asks.set(video.id, (asks.get(video.id) ?? 0) + 1);
+  const ask = (asks.get(video.id) ?? 0) + 1;
+  asks.set(video.id, ask);
+  if (video.unanswered?.includes(ask)) return null;
   const videoDetails = {
     videoId: video.id,
     title: video.title,
@@ -258,7 +261,10 @@ function answer(url: URL, body: string | null): { type: string; text: string } |
     if (endpoint === undefined) return null;
     const asked = JSON.parse(body ?? '{}') as { videoId?: string };
     const video = all.find((candidate) => candidate.id === asked.videoId);
-    if (endpoint === 'player' && video) return json(player(video));
+    if (endpoint === 'player' && video) {
+      const said = player(video);
+      return said === null ? null : json(said);
+    }
     const trailer = all.find((candidate) => candidate.trailer?.id === asked.videoId)?.trailer;
     if (endpoint === 'player' && trailer) return json(trailerPlayer(trailer));
     if (endpoint === 'next' && video) return json(next(video));

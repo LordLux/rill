@@ -188,6 +188,7 @@ class SwappingEngine implements PlaybackEngine {
   final _volumeForward = _Forward<double>((s) => s.volumeStream);
   late double _setting;
   double _gain = 1;
+  bool _muted = false;
   final _completed = _Forward<bool>((s) => s.completedStream);
   final _videoOutput = _Forward<bool>((s) => s.videoOutputStream);
   final _audioMissingForward = _Forward<bool>((s) => s.audioMissingStream);
@@ -334,9 +335,18 @@ class SwappingEngine implements PlaybackEngine {
     await _applyVolume();
   }
 
+  @override
+  bool get muted => _muted;
+
+  @override
+  Future<void> setMuted(bool muted) async {
+    _muted = muted;
+    await _applyVolume();
+  }
+
   /// What a player is handed: the setting through the volume curve, then the fade. In that order,
   /// so the fade's decibels are the same whatever the setting (both are factors of mpv's `volume`).
-  double get _level => mpvVolumeFor(_setting) * _gain;
+  double get _level => _muted ? 0 : mpvVolumeFor(_setting) * _gain;
 
   Future<void> _applyVolume() async {
     final level = _level;

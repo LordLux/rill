@@ -55,7 +55,8 @@ const double _referenceAspect = ScreenValues.normalAspectRatio;
 ///
 /// An undecoded pair is the absence of a value, not 16:9, so the last real ratio
 /// stands until the next one arrives — architecture §2.8. [_referenceAspect] is
-/// only the answer before anything has decoded.
+/// the answer before anything has decoded, and for a video that has not started: what
+/// decodes there is its trailer, and the page would change shape with it twice (F70).
 /// Public alias, for the one mount point outside this file that needs it.
 ///
 /// Fullscreen lives in `player_shell.dart` and draws the same texture (§2.8), so
@@ -69,8 +70,19 @@ final fullscreenAspectRatioProvider = Provider<double>(
 final _aspectRatioProvider = StreamProvider.autoDispose<double>((ref) async* {
   final engine = ref.watch(playbackEngineProvider);
 
+  // Kept here, not read in the loop below, which can outlive `ref` by an event.
+  var upcoming = ref.read(playbackProvider).isUpcoming;
+  final waits = StreamController<int?>();
+  ref.listen(playbackProvider.select((playback) => playback.isUpcoming), (_, next) {
+    upcoming = next;
+    // Not as it starts: the shape stays until the stream has a frame of its own.
+    if (next) waits.add(null);
+  });
+  ref.onDispose(waits.close);
+
   /// Null while the engine has no frame to speak for — never a fallback.
   double? decodedRatio() {
+    if (upcoming) return _referenceAspect;
     final width = engine.width;
     final height = engine.height;
     if (width == null || height == null || width <= 0 || height <= 0) return null;
@@ -83,6 +95,7 @@ final _aspectRatioProvider = StreamProvider.autoDispose<double>((ref) async* {
   final merged = StreamGroup.merge<int?>([
     engine.widthStream,
     engine.heightStream,
+    waits.stream,
   ]);
   await for (final _ in merged) {
     // Covers the half-updated pair too, and only because `open` clears both:

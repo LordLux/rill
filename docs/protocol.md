@@ -1776,7 +1776,7 @@ them has a `retry` value:
 | `AUTH_REQUIRED` | `no` | Login flow |
 | `BAD_REQUEST` | `no` | This is a client bug. Surface it — never retry, never swallow |
 | `STREAM_UNAVAILABLE` | `user` | "Unavailable" state on the video, with a retry affordance |
-| `VIDEO_UPCOMING` | `no` | The premiere slate: thumbnail, scheduled time, reminder. **Not** an error state |
+| `VIDEO_UPCOMING` | `no` | The premiere slate: thumbnail or the host's trailer, scheduled time, reminder. **Not** an error state |
 | `VIDEO_MEMBERS_ONLY` | `no` | The members slate: thumbnail, the channel, a Join affordance. **Not** an error state |
 | `RATE_LIMITED` | `user` | "YouTube is limiting requests from this connection", with a retry — never "would not open" |
 | `AGE_VERIFICATION_REQUIRED` | `user` | The age-verification slate: "Sign in" when signed out, a plain explanation with no retry when already signed in. **Not** an "Unavailable" state |
