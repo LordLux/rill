@@ -732,7 +732,11 @@ class MediaKitEngine implements SwapSlot {
         await _player.open(Media(audioUrl!), play: false);
       } else {
         await native.setProperty('vid', !_videoTrackEnabled && audioAtLoad ? 'no' : 'auto');
-        await _player.open(Media(variant.videoUrl), play: wantPlay());
+        if (variant.videoUrl.startsWith('data:')) {
+          await _openInline(variant.videoUrl, play: wantPlay());
+        } else {
+          await _player.open(Media(variant.videoUrl), play: wantPlay());
+        }
       }
       if (superseded.isCompleted) throw const OpenSuperseded();
       loadfileMs = clock.elapsedMilliseconds;
@@ -815,10 +819,6 @@ class MediaKitEngine implements SwapSlot {
       }
     }
 
-    if (isLive && _player.state.duration > Duration.zero) {
-      await _player.seek(_player.state.duration);
-    }
-
     // Back to what was asked for. Only a muxed variant (no separate audio at load), or
     // one that gave its audio up above, gets here with `vid=auto` while the app wants it off.
     if (!_videoTrackEnabled && !audioAtLoad && !audioMain) {
@@ -834,6 +834,22 @@ class MediaKitEngine implements SwapSlot {
       'duration ${durationMs}ms, done ${clock.elapsedMilliseconds}ms '
       '(audio=$audioStatus)',
     );
+  }
+
+  /// Open a live stream's playlist, which arrives as a `data:` address (`architecture.md` F69).
+  ///
+  /// **Not `_player.open`**: that writes the address to a file and loads it with `loadlist`, and
+  /// mpv answers "Refusing to load potentially unsafe URL from a playlist". `add` uses `loadfile`,
+  /// which takes it. `lavf://` hands the address to FFmpeg; mpv has no `data:` of its own.
+  Future<void> _openInline(String address, {required bool play}) async {
+    await _player.stop();
+    await _player.add(Media('lavf://$address'));
+    if (play) {
+      await _player.jump(0);
+    } else {
+      await _player.pause();
+      await (_player.platform as NativePlayer).setProperty('playlist-pos', '0');
+    }
   }
 
   /// Completed by whatever overtakes the open in flight — see [OpenSuperseded].
