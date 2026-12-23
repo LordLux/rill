@@ -241,8 +241,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       if (mounted) setState(() => _handingOff = true);
 
       _setMessage('Checking with YouTube…');
-      jar = await _settled(jar);
-      if (!mounted) return;
 
       // **Bounded retry on `degraded`** (Task 31 §1). Every attempt is a real
       // `auth.setCookie` — a count of home tiles — and the cookie is stored only
@@ -251,7 +249,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       // read afresh each time: the same header again would only repeat a
       // verdict the jar may already have outgrown.
       var status = AuthStatus.unknown;
+      Map<String, String>? sent;
       for (var attempt = 0; ; attempt++) {
+        // Every attempt, not only the first: the first may have been made with Google's own
+        // cookies, and YouTube's are then only just arriving. The jar just refused has settled.
+        if (!mapEquals(jar, sent) || hasGoogleLogin(jar.keys)) jar = await _settled(jar);
+        if (!mounted) return;
+        sent = jar;
         _logAttempt(attempt, jar);
         status = await ref.read(authProvider.notifier).signIn(cookieHeader(jar));
         if (!mounted) return;
@@ -331,7 +335,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       await Future<void>.delayed(_settleStep);
       if (!mounted) return last;
       final now = await ref.read(webSessionCookiesProvider).read();
-      quiet = mapEquals(now, last) ? quiet + _settleStep : Duration.zero;
+      quiet = mapEquals(now, last) && !hasGoogleLogin(now.keys) ? quiet + _settleStep : Duration.zero;
       if (hasSessionCookies(now.keys)) last = now;
     }
     return last;

@@ -267,6 +267,45 @@ void main() {
       expect(auth.cookies.single, contains('__Secure-1PSIDTS=new'));
     });
 
+    // Between Google's page and YouTube's, `read()` answers with Google's own cookies: a
+    // session, bound to its own key, and not one YouTube takes. One logged sign-in sent it.
+    const google = {...completeJar, 'LSID': 'g', '__Host-GAPS': 'g', '__Secure-1PSIDRTS': 'google'};
+    final unbound = {...completeJar, '__Secure-1PSIDTS': 'old'};
+    final bound = {...completeJar, '__Secure-1PSIDTS': 'new', '__Secure-1PSIDRTS': 'r'};
+
+    testWidgets("Google's own cookies do not count as a finished session", (tester) async {
+      final auth = ScriptedAuth([AuthStatus.authenticated]);
+      final jar = ScriptedJar([google, google, unbound, unbound, bound]);
+      final opened = await openLogin(tester, auth, jar);
+
+      for (var i = 0; i < 200 && !opened.popped; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+
+      expect(auth.cookies.single, contains('__Secure-1PSIDTS=new'));
+    });
+
+    testWidgets('a retry waits for the session to be bound too', (tester) async {
+      final auth = ScriptedAuth([AuthStatus.degraded, AuthStatus.authenticated]);
+      final jar = ScriptedJar([
+        // Longer than the page waits, so the first attempt is made with it.
+        ...List.filled(21, google),
+        unbound,
+        unbound,
+        bound,
+      ]);
+      final opened = await openLogin(tester, auth, jar);
+
+      for (var i = 0; i < 300 && !opened.popped; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+
+      expect(auth.cookies, hasLength(2));
+      expect(auth.cookies.last, contains('__Secure-1PSIDTS=new'));
+    });
+
     testWidgets('a jar that never stops changing is still sent', (tester) async {
       final auth = ScriptedAuth([AuthStatus.authenticated]);
       final opened = await openLogin(tester, auth, ScriptedJar([

@@ -117,7 +117,13 @@ bool hasSessionCookies(Iterable<String> names) {
 /// key for the session and Google replaces it, setting `*PSIDRTS` in the same answer.
 /// The first value stops being honoured within minutes, so a jar copied before this
 /// is a session that is about to expire.
-bool isSessionBound(Iterable<String> names) => names.any((n) => n.endsWith('PSIDRTS'));
+bool isSessionBound(Iterable<String> names) => !hasGoogleLogin(names) && names.any((n) => n.endsWith('PSIDRTS'));
+
+/// Whether a jar read during the sign-in still holds the cookies of `accounts.google.com`.
+///
+/// `WebSessionCookies.read` adds them while YouTube's own jar is short. They look like a
+/// session, and have a binding of their own, but YouTube refuses them.
+bool hasGoogleLogin(Iterable<String> names) => names.any(const {'LSID', '__Host-GAPS'}.contains);
 
 /// Whether two jars come from the same sign-in.
 ///
