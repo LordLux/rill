@@ -27,6 +27,7 @@ const Key ageVerificationSlateKey = ValueKey('age-verification-slate');
 const Key ageVerificationSignInKey = ValueKey('age-verification-sign-in');
 const Key noSoundNoticeKey = ValueKey('no-sound-notice');
 const Key noSoundRetryKey = ValueKey('no-sound-retry');
+const Key unavailableRetryKey = ValueKey('unavailable-retry');
 const Key switchingNoteKey = ValueKey('switching-note');
 
 /// How far up from the player's bottom edge a slate's content has to start to
@@ -161,7 +162,18 @@ class PremiereSlate extends ConsumerWidget {
                   runSpacing: 8,
                   children: [
                     // Audio-only has no picture to show it on.
-                    if (trailer != null && !ref.watch(audioModeProvider)) const _PlayTrailerButton(),
+                    if (trailer != null && !ref.watch(audioModeProvider))
+                      _SlateButton(
+                        builder: (focus) => FilledButton.icon(
+                          key: premiereTrailerKey,
+                          focusNode: focus,
+                          // Enabled while the trailer loads too: a disabled button cannot hold the
+                          // focus, and the player's spinner says that it is loading.
+                          onPressed: () => unawaited(ref.read(playbackProvider.notifier).playTrailer()),
+                          icon: const Icon(Icons.play_arrow, size: 18),
+                          label: const Text('Play trailer'),
+                        ),
+                      ),
                     // Disabled, like the captions button: the affordance is real,
                     // the reminder is not wired to YouTube yet, and a button that
                     // looks like it worked and did nothing is the worse of the two.
@@ -182,22 +194,26 @@ class PremiereSlate extends ConsumerWidget {
   }
 }
 
-/// *Play trailer*. It takes the keyboard's place from a control the trailer's end has disabled; when
-/// it goes itself, the speaker takes over (`PlayerControls`).
-class _PlayTrailerButton extends ConsumerStatefulWidget {
-  const _PlayTrailerButton();
+/// A slate's button: *Play trailer*, *Try again*. What puts the slate up, the end of the trailer or a
+/// video that will not open, disables play and the seek bar, and this takes the keyboard over from
+/// them. When it goes itself, a control of the bar takes over (`PlayerControls`).
+class _SlateButton extends StatefulWidget {
+  const _SlateButton({required this.builder});
+
+  final Widget Function(FocusNode focus) builder;
 
   @override
-  ConsumerState<_PlayTrailerButton> createState() => _PlayTrailerButtonState();
+  State<_SlateButton> createState() => _SlateButtonState();
 }
 
-class _PlayTrailerButtonState extends ConsumerState<_PlayTrailerButton> {
-  final FocusNode _focus = FocusNode(debugLabel: 'play trailer');
+class _SlateButtonState extends State<_SlateButton> {
+  final FocusNode _focus = FocusNode(debugLabel: 'slate button');
 
   @override
   void initState() {
     super.initState();
-    // The control that has the keyboard is disabled by the end of this frame, if the trailer worked it.
+    // The control that has the keyboard is disabled by the end of this frame, if nothing is left for
+    // it to control.
     // Only within the same scope: under the fullscreen player the page has a button too, unseen.
     final had = FocusManager.instance.primaryFocus;
     KeyboardNavigation.focusAfterOpen(
@@ -213,17 +229,7 @@ class _PlayTrailerButtonState extends ConsumerState<_PlayTrailerButton> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return FilledButton.icon(
-      key: premiereTrailerKey,
-      focusNode: _focus,
-      // Enabled while the trailer loads too: a disabled button cannot hold the focus, and the
-      // player's spinner says that it is loading.
-      onPressed: () => unawaited(ref.read(playbackProvider.notifier).playTrailer()),
-      icon: const Icon(Icons.play_arrow, size: 18),
-      label: const Text('Play trailer'),
-    );
-  }
+  Widget build(BuildContext context) => widget.builder(_focus);
 }
 
 /// Says that what is playing is the trailer, and when the video itself starts.
@@ -577,9 +583,13 @@ class UnavailableSlate extends ConsumerWidget {
               ),
               if (playback.canRetry) ...[
                 const SizedBox(height: 16),
-                ElevatedButton(
-                  onPressed: () => ref.read(playbackProvider.notifier).retry(),
-                  child: const Text('Try again'),
+                _SlateButton(
+                  builder: (focus) => ElevatedButton(
+                    key: unavailableRetryKey,
+                    focusNode: focus,
+                    onPressed: () => ref.read(playbackProvider.notifier).retry(),
+                    child: const Text('Try again'),
+                  ),
                 ),
               ],
             ],
