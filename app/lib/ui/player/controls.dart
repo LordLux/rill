@@ -47,6 +47,7 @@ import '../focus_ring.dart' show KeyboardNavigation;
 import '../focus_surface.dart';
 import '../widgets/shortcut_tooltip.dart';
 import 'action_feedback.dart';
+import 'live_clock.dart';
 import 'player_slates.dart' show SwitchingNote;
 import 'sleep_timer_widgets.dart';
 import 'scrubber_bar.dart';
@@ -1423,22 +1424,18 @@ class _ScrubberState extends ConsumerState<_Scrubber> with SingleTickerProviderS
                   );
             _timeline = timeline;
 
-            if (source?.durationMs == null && source?.startTimestamp != null) {
-              final start = DateTime.parse(source!.startTimestamp!).toLocal();
-              final now = DateTime.now();
-              final liveEdgeMs = math.max(now.difference(start).inMilliseconds.toDouble(), 1.0);
-
-              final playheadOffsetMs = durationMs - positionMs;
-              final absoluteValueMs = liveEdgeMs - playheadOffsetMs;
+            final startedAt = live && source.startTimestamp != null ? DateTime.tryParse(source.startTimestamp!) : null;
+            if (startedAt != null) {
+              // The bar is the whole broadcast, with live at its right end. What can be played is
+              // what mpv has read: from position zero, where this open began, up to the edge.
+              final liveEdgeMs = math.max(DateTime.now().difference(startedAt).inMilliseconds.toDouble(), 1.0);
+              final edgeMs = positionMs + ref.read(playbackProvider.notifier).liveEdge.lag.inMilliseconds;
+              final offsetMs = liveEdgeMs - edgeMs;
 
               max = liveEdgeMs;
-              value = (dragging ?? absoluteValueMs).clamp(0.0, max);
-
-              final bufferOffsetMs = durationMs - bufferedMs;
-              bufferedMs = (liveEdgeMs - bufferOffsetMs).clamp(0.0, max);
-
-              final unplayableEndMs = liveEdgeMs - durationMs;
-              unplayableEndFraction = (unplayableEndMs / max).clamp(0.0, 1.0);
+              value = ((dragging ?? positionMs) + offsetMs).clamp(0.0, max);
+              bufferedMs = (bufferedMs + offsetMs).clamp(0.0, max);
+              unplayableEndFraction = (offsetMs / max).clamp(0.0, 1.0);
             }
 
             void handleDrag(double absoluteValue) {
@@ -1512,7 +1509,7 @@ class _ScrubberState extends ConsumerState<_Scrubber> with SingleTickerProviderS
                           max: max,
                           secondaryTrackValue: bufferedMs.clamp(value, max),
                           // The position as a duration, not "8%": the value is milliseconds.
-                          semanticFormatterCallback: (v) => '${spokenDuration(Duration(milliseconds: v.round()))} of ${spokenDuration(Duration(milliseconds: max.round()))}',
+                          semanticFormatterCallback: (v) => live ? 'Live stream' : '${spokenDuration(Duration(milliseconds: v.round()))} of ${spokenDuration(Duration(milliseconds: max.round()))}',
                           onChanged: widget.enabled ? handleDrag : null,
                           onChangeEnd: widget.enabled ? handleDragEnd : null,
                         ),
@@ -1563,7 +1560,9 @@ class _ScrubberState extends ConsumerState<_Scrubber> with SingleTickerProviderS
   }
 }
 
-class _Clock extends StatelessWidget {
+Duration _notNegative(Duration d) => d.isNegative ? Duration.zero : d;
+
+class _Clock extends ConsumerWidget {
   const _Clock({required this.engine, required this.dragging, required this.hold, this.source});
 
   final PlaybackEngine engine;
@@ -1575,7 +1574,7 @@ class _Clock extends StatelessWidget {
   final PlaybackSource? source;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return StreamBuilder<Duration>(
       stream: engine.positionStream,
       initialData: engine.position,
@@ -1586,37 +1585,17 @@ class _Clock extends StatelessWidget {
         // leaving, which is the one piece of information they do not need.
         final position = dragging == null ? (hold?.position ?? snapshot.data ?? Duration.zero) : Duration(milliseconds: dragging!.round());
 
-        if (source?.durationMs == null && source != null) {
-          Widget timeWidget;
-          if (source!.startTimestamp != null) {
-            final start = DateTime.parse(source!.startTimestamp!).toLocal();
-            final now = DateTime.now();
-            final liveEdgeUptime = now.difference(start);
-            final playheadOffset = duration - position;
-            final absoluteUptime = liveEdgeUptime - playheadOffset;
-            timeWidget = Text(
-              formatClock(absoluteUptime.isNegative ? Duration.zero : absoluteUptime),
-              style: const TextStyle(fontSize: 12),
-            );
-          } else {
-            timeWidget = Text(
-              formatClock(position),
-              style: const TextStyle(fontSize: 12),
-            );
-          }
-
-          return Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              timeWidget,
-              const SizedBox(width: 6),
-              Icon(Icons.circle, size: 6, color: Theme.of(context).tokens.liveBadge),
-              const SizedBox(width: 4),
-              const Text(
-                'LIVE',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-              ),
-            ],
+        if (source != null && source!.durationMs == null) {
+          final playback = ref.read(playbackProvider.notifier);
+          final edge = playback.liveEdge;
+          final started = source!.startTimestamp;
+          return LiveClock(
+            lag: () => edge.lag,
+            isBehind: () => edge.isBehind,
+            onGoLive: () => unawaited(playback.jumpToLive()),
+            startedAt: started == null ? null : DateTime.tryParse(started),
+            isStation: ref.watch(playbackProvider.select((p) => p.item?.isStation ?? false)),
+            lagOverride: dragging == null ? null : _notNegative(engine.position + edge.lag - position),
           );
         }
 

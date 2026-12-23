@@ -6,12 +6,16 @@ import 'package:flutter/widgets.dart';
 import 'package:meta/meta.dart';
 
 import '../data/playback/engine.dart';
+import '../data/playback/live_edge.dart';
 import '../data/redact.dart';
 import '../data/rpc/client.dart';
+import '../data/scheduled_starts.dart';
 import '../domain/feed_item.dart';
 import '../domain/playback_source.dart';
+import '../domain/video_detail.dart';
 import 'audio_mode_controller.dart';
 import 'queue_controller.dart';
+import 'video_info.dart';
 
 /// The engine, as a provider so tests can put a fake in its place.
 ///
@@ -473,6 +477,8 @@ class PlaybackController extends Notifier<PlaybackState> {
         if (!missing && state.audioMissing) state = state.copyWith(audioMissing: false);
       }),
       engine.positionStream.listen((position) {
+        // The reset an open begins with is not a move, and neither is anything during one.
+        if (_isLive && !state.isLoading && !state.isSwitchingQuality) liveEdge.onPosition(position);
         if (position > Duration.zero) {
           _stallWatchdogTimer?.cancel();
           _stallWatchdogTimer = null;
@@ -528,6 +534,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       _reportTimer?.cancel();
       _stallWatchdogTimer?.cancel();
       _restoreWatchdog?.cancel();
+      _premiere?.dispose();
       _seekStuckTimer?.cancel();
       _recoveryResetTimer?.cancel();
       for (final subscription in _subscriptions) {
@@ -584,6 +591,9 @@ class PlaybackController extends Notifier<PlaybackState> {
       _lastRecovery = null;
     }
 
+    liveEdge.reset();
+    _premiere?.dispose();
+    _premiere = null;
     state = state.copyWith(
       item: item,
       source: null,
@@ -669,7 +679,8 @@ class PlaybackController extends Notifier<PlaybackState> {
       // the media open, so the seek has something to seek in.
       final resume = _resumeAt;
       _resumeAt = null;
-      final resuming = resume != null && resume.videoId == item.id;
+      // Never on a live stream: every open of one starts a new timeline at the live moment.
+      final resuming = resume != null && resume.videoId == item.id && source.durationMs != null;
 
       state = state.copyWith(
         source: source,
@@ -681,6 +692,7 @@ class PlaybackController extends Notifier<PlaybackState> {
         hold: resuming ? state.hold : null,
       );
       final startedPlaying = state.wantPlaying;
+      if (_isLive && !startedPlaying) liveEdge.openedPaused(_engine.position);
       _lastReportedPlaying = startedPlaying;
 
       if (resuming) unawaited(_seekThenRelease(resume.position, generation));
@@ -880,7 +892,38 @@ class PlaybackController extends Notifier<PlaybackState> {
     _resumeAt = null;
     _fail(message, retry, code: code);
     if (_disposed) return;
+    if (state.isUpcoming) unawaited(_waitForPremiere());
     await _engine.stop();
+  }
+
+  /// The slate of a video that has not started opens it once it does (todo 121).
+  ScheduledStarts? _premiere;
+
+  Future<void> _waitForPremiere() async {
+    final item = state.item;
+    if (item is! VideoItem) return;
+    final generation = _generation;
+    bool stillHere() => !_disposed && generation == _generation && state.isUpcoming;
+    Future<VideoDetail> lookUp(String id) async =>
+        VideoDetail.fromJson(await RpcClient.instance.call('video.info', {'videoId': id}) as Map<String, dynamic>);
+    var at = item.premiereAtMs;
+    if (at == null) {
+      try {
+        at = (await ref.read(videoInfoProvider(item.id).future)).premiereAtMs;
+      } on Object {
+        // No time known: the slate says "soon" and waits for the viewer.
+      }
+      if (at == null || !stillHere()) return;
+    }
+    _premiere?.dispose();
+    _premiere = ScheduledStarts(
+      lookUp: lookUp,
+      onChanged: (next) {
+        if (!stillHere()) return;
+        ref.invalidate(videoInfoProvider(next.id));
+        if (next.premiereAtMs == null) unawaited(open(next, wantPlaying: state.wantPlaying));
+      },
+    )..watch([item.copyWith(premiereAtMs: at)]);
   }
 
   /// Where the video is right now — the value an undo has to put back.
@@ -1133,6 +1176,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     if (state.isSwitchingAudio) return setPlaying(!_playAfterAudioSwitch);
     // Against what the viewer sees, not a toggle the switch could run into.
     if (state.isSwitchingTrack) return setPlaying(!_engine.playing);
+    if (_isLive && state.isSwitchingQuality) return setPlaying(!_livePlayIntent);
     return _engine.playOrPause();
   }
 
@@ -1154,6 +1198,17 @@ class PlaybackController extends Notifier<PlaybackState> {
   Future<void> seek(Duration to) {
     // Nothing to seek in until the open has finished.
     if (state.isUnplayable || state.isLoading) return Future<void>.value();
+    if (_isLive) {
+      if (state.isSwitchingQuality) return Future<void>.value();
+      final at = _engine.position;
+      if (to > at) {
+        if (!liveEdge.isBehind) return Future<void>.value(); // nothing is ahead of live
+        // Up to the edge, or past what mpv has read: it cannot seek there, only open again.
+        final buffered = _engine.buffer;
+        if (to >= at + liveEdge.lag - LiveEdge.threshold || (buffered > Duration.zero && to > buffered)) return jumpToLive();
+      }
+      liveEdge.seeked();
+    }
     final held = state.hold;
     if (held != null) state = state.copyWith(hold: held.at(to));
     ref.read(playbackSignalsProvider)._seeks.add(to);
@@ -1177,6 +1232,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       _playAfterAudioSwitch = value;
       return Future<void>.value();
     }
+    if (_isLive && state.isSwitchingQuality) _livePlayIntent = value;
     // A switch in place ends by restarting playback, and a press made meanwhile has to be the
     // state it ends in: noted here, applied when it ends (see [_switchInPlace]).
     if (state.isSwitchingTrack) _playIntentDuringSwitch = value;
@@ -1199,7 +1255,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     // `>=`, not `>`: landing *exactly* on the duration ends the media, fires
     // `completedStream` and autoplays the next video — so pressing `→` near the
     // end could skip the video instead of reaching its last seconds.
-    if (duration > Duration.zero && target >= duration) {
+    if (!_isLive && duration > Duration.zero && target >= duration) {
       target = duration - const Duration(milliseconds: 500);
       if (target < Duration.zero) target = Duration.zero;
     }
@@ -1272,6 +1328,11 @@ class PlaybackController extends Notifier<PlaybackState> {
       _preferredHeight = variant.height;
       state = state.copyWith(preferredHeight: variant.height, qualityAfterAudioSwitch: variant);
       return;
+    }
+    if (_isLive) {
+      _preferredHeight = variant.height;
+      state = state.copyWith(preferredHeight: variant.height);
+      return _reopenLive(variant, play: _engine.playing);
     }
     // In place when the engine can: no cover, no reopen. [force] and [reopen] are the callers
     // that want the media opened again (a stuck restore, the fallback below).
@@ -1361,6 +1422,57 @@ class PlaybackController extends Notifier<PlaybackState> {
       }
     }
   }
+
+  bool get _isLive => state.source != null && state.source!.durationMs == null;
+
+  /// How far behind live the stream is playing; meaningless for an ordinary video.
+  final LiveEdge liveEdge = LiveEdge(now: () => liveNow());
+
+  /// The clock [liveEdge] reads. Mutable only for tests.
+  @visibleForTesting
+  static DateTime Function() liveNow = DateTime.now;
+
+  /// Back to the live moment, and playing: the LIVE button, and a seek that reaches the edge.
+  ///
+  /// **By opening the stream again, never by seeking.** A live HLS stream is not seekable to mpv
+  /// beyond what it has cached, and after a pause the cache ends in the past (`architecture.md`
+  /// F69). No RPC: the address is still good, and a second `playback.open` would be a second watch.
+  Future<void> jumpToLive() {
+    final variant = state.variant;
+    if (!_isLive || variant == null || state.isLoading || state.isUnplayable || state.isSwitchingQuality) return Future<void>.value();
+    if (!liveEdge.isBehind) return setPlaying(true);
+    return _reopenLive(variant, play: true);
+  }
+
+  /// Open [variant] at the live moment. A quality switch on a live stream is this too: a position
+  /// from the old timeline names nothing in the new one, so nothing is held and nothing is sought.
+  Future<void> _reopenLive(PlaybackVariant variant, {required bool play}) async {
+    final item = state.item;
+    final generation = ++_generation;
+    _stallWatchdogTimer?.cancel();
+    _stallWatchdogTimer = null;
+    _livePlayIntent = play;
+    state = state.copyWith(variant: variant, isSwitchingQuality: true, hold: null);
+    try {
+      await _engine.open(variant, play: play, shouldPlay: () => _livePlayIntent, retainSubtitle: true, isLive: true);
+      if (generation != _generation || _disposed) return;
+      liveEdge.reset();
+      state = state.copyWith(audioMissing: _engine.audioMissing, isSwitchingQuality: false);
+      if (_livePlayIntent) {
+        _armStallWatchdog(generation, variant);
+      } else {
+        liveEdge.openedPaused(_engine.position);
+      }
+    } on Object catch (e) {
+      if (generation != _generation || _disposed) return;
+      // The address may have run out (they last about six hours), so ask for a new one.
+      stderr.writeln('rill: the live stream would not reopen (${redactStreamIp('$e')}), resolving it again');
+      if (item != null) await open(item, wantPlaying: _livePlayIntent);
+    }
+  }
+
+  /// What the viewer wants while a live stream is being opened again.
+  bool _livePlayIntent = true;
 
   /// A switch in place is under way. Only one runs at a time: a pick made meanwhile is kept
   /// in [_queuedPick], and a later one replaces it, so the latest wins and those in between

@@ -7,8 +7,11 @@ import '../domain/artist_panel.dart';
 import '../domain/feed_item.dart';
 import '../domain/search_filters.dart';
 import '../domain/shelf.dart';
+import '../domain/video_detail.dart';
 import '../data/rpc/client.dart';
+import '../data/scheduled_starts.dart';
 import 'auth_controller.dart';
+import 'video_info.dart';
 
 /// Which RPC family a surface needs beyond `{method, hasChips}`.
 ///
@@ -324,6 +327,8 @@ class FeedController extends Notifier<FeedState> {
     ref.onDispose(() {
       _retryTimer?.cancel();
       _retryTimer = null;
+      _scheduled?.dispose();
+      _scheduled = null;
     });
 
     // Reload when the signed-in account changes — Task 22 §6.8, "refresh
@@ -343,6 +348,41 @@ class FeedController extends Notifier<FeedState> {
     // would ever clear it, and `isLoading` would read true forever on a page
     // nobody has searched from yet.
     return FeedState(surface: config.surface, isLoading: config.autoLoadOnBuild);
+  }
+
+  /// Here and not in the tile: a tile that scrolled out, or a page something else covers, has no
+  /// timers of its own that run (`architecture.md` §2.8).
+  ScheduledStarts? _scheduled;
+
+  void _followScheduled() {
+    final scheduled = _scheduled ??= ScheduledStarts(
+      lookUp: (id) async => VideoDetail.fromJson(await RpcClient.instance.call('video.info', {'videoId': id}) as Map<String, dynamic>),
+      onChanged: _replaceTile,
+    );
+    scheduled.watch([
+      ...state.items.whereType<VideoItem>(),
+      for (final shelf in state.shelves)
+        for (final entry in shelf.items)
+          if (entry case ShelfTile(item: final VideoItem video)) video,
+    ]);
+  }
+
+  void _replaceTile(VideoItem next) {
+    FeedItem swap(FeedItem item) => item is VideoItem && item.id == next.id ? next : item;
+    state = state.copyWith(
+      items: [for (final item in state.items) swap(item)],
+      shelves: [
+        for (final shelf in state.shelves)
+          Shelf(
+            category: shelf.category,
+            title: shelf.title,
+            index: shelf.index,
+            items: [for (final entry in shelf.items) entry is ShelfTile ? ShelfTile(swap(entry.item)) : entry],
+          ),
+      ],
+    );
+    // A watch page visited before the start is remembered as it was then.
+    ref.invalidate(videoInfoProvider(next.id));
   }
 
   /// Home's entry point, unchanged in name, signature and behaviour — an alias
@@ -544,6 +584,7 @@ class FeedController extends Notifier<FeedState> {
         continuation: response['continuation'] as String?,
         artist: parsedArtist,
       );
+      _followScheduled();
     } on RpcException catch (e) {
       if (generation != _generation) return;
       _inFlight = null;

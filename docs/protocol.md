@@ -1332,9 +1332,13 @@ means in §4 — show the error, offer the retry, and do not loop silently.
 is actually live** (Task 24; `architecture.md` F23). A `VISIONOS` `/player`
 response for a live broadcast carries `hlsManifestUrl`/`dashManifestUrl`
 instead of (or alongside) the ordinary adaptive ladder; when `isLive` is set,
-`tierPlainAdaptive` hands that manifest URL to mpv directly — signed through
-the same `sign()` door as everything else, per hard invariant 2 — and reports
-`transport: "hls"` or `"dash"`. **The gate is load-bearing, not defensive
+`tierPlainAdaptive` reports `transport: "hls"` or `"dash"`. **An HLS master is split first**
+(`playback/live-manifest.ts`, `architecture.md` F69): one variant per height, best first, whose
+`videoUrl` is a `data:application/vnd.apple.mpegurl;base64,…` playlist listing that picture and
+its sound, and whose `audioUrl` is `null`. Every address inside went through the same `sign()`
+door as everything else (hard invariant 2). A master that cannot be fetched or read in 5 s, and a
+DASH manifest, go out as they came, in one variant. **The payload hides the viewer's address from
+anything that looks for `ip=`**, so a log strikes all of it (`redactStreamIp`). **The gate is load-bearing, not defensive
 boilerplate**: `VISIONOS` includes an `hlsManifestUrl` on ordinary VOD
 responses too (confirmed on four unrelated non-live videos), so without the
 `isLive` check this path took over essentially every tier-1 open — F23 has

@@ -47,10 +47,11 @@ import { logger } from '../log.ts';
 import { getPlayer, type Player } from '../innertube/player.ts';
 import { getPlayerEntry, getPlayerResponse } from '../innertube/player-response.ts';
 import { refreshVisitorId, type PlayerClient, type Session } from '../innertube/session.ts';
-import { sign, adoptExternallyDeciphered, type SignedUrl } from '../innertube/signed-url.ts';
+import { sign, adoptExternallyDeciphered, inlinePlaylist, type SignedUrl } from '../innertube/signed-url.ts';
 import type { AudioTrack, PlaybackSource, PlaybackTransport, PlaybackVariant, PlayerFormat, PlayerResult } from '../types.ts';
 import { chooseAudio, listAudioTracks, trackRank } from './audio-tracks.ts';
 import { parseXtagsText } from '../parser/audio-track.ts';
+import { AUDIO_URI_PLACEHOLDER, fetchLiveMaster, parseLiveMaster } from './live-manifest.ts';
 import { isSabrOnly } from './sabr-detect.ts';
 import type { PoTokenProvider } from './po-token.ts';
 import { openPlaybackSession } from './sessions.ts';
@@ -97,6 +98,8 @@ export interface PlaybackDeps {
   poTokens?: PoTokenProvider;
   /** Override the `yt-dlp` binary for tier 4. Defaults to `YT_DLP_PATH` or PATH. */
   ytDlpPath?: string;
+  /** Test seam: fetches a live stream's master playlist. */
+  fetchText?: (url: string) => Promise<string>;
 }
 
 export interface OpenParams {
@@ -459,6 +462,56 @@ export async function responseForDecipher(
 // ---------------------------------------------------------------------------
 
 /**
+ * A live stream's qualities, each as a playlist of its own (`live-manifest.ts` says why).
+ *
+ * **Never throws.** An empty answer sends the caller to the master playlist as it came; a throw
+ * would decline the whole tier, and the tiers below cannot play a live stream.
+ */
+async function liveVariants(
+  masterUrl: string,
+  videoId: string,
+  player: Player,
+  poToken: string | null,
+  fetchText: (url: string) => Promise<string>,
+): Promise<PlaybackVariant[]> {
+  const variants: PlaybackVariant[] = [];
+  try {
+    const master = await fetchText(await sign(masterUrl, player, { poToken }));
+    // The sound is shared between qualities, so each address is signed once.
+    const signed = new Map<string, Promise<SignedUrl>>();
+    const signOnce = (url: string): Promise<SignedUrl> => {
+      const known = signed.get(url) ?? sign(url, player, { poToken });
+      signed.set(url, known);
+      return known;
+    };
+    for (const rendition of parseLiveMaster(master)) {
+      try {
+        const url = await signOnce(rendition.url);
+        const audio = rendition.audio
+          ? { media: rendition.audio.media, placeholder: AUDIO_URI_PLACEHOLDER, url: await signOnce(rendition.audio.url) }
+          : null;
+        variants.push({
+          videoUrl: inlinePlaylist({ streamInf: rendition.streamInf, url }, audio),
+          audioUrl: null,
+          itag: rendition.itag,
+          height: rendition.height,
+          fps: rendition.fps,
+          videoCodec: rendition.videoCodec,
+          audioCodec: rendition.audioCodec,
+        });
+      } catch {
+        // Omitted, like any format that will not sign.
+      }
+    }
+    if (variants.length === 0) log.warn(`${videoId}: no quality could be read from the live master, opening it whole`);
+  } catch (error) {
+    // The error's name only: a fetch failure can quote the address, which holds the viewer's IP.
+    log.warn(`${videoId}: the live master did not load (${error instanceof Error ? error.name : 'unknown'}), opening it whole`);
+  }
+  return variants;
+}
+
+/**
  * Video + audio from a response's adaptive ladder.
  *
  * Shared by both plain tiers because the difference between them is which client
@@ -524,6 +577,12 @@ export async function tierPlainAdaptive(
   // than cast directly to `SignedUrl` — hard invariant 2 has to hold for the
   // genuine live case this branch exists for, even though `VISIONOS` manifest
   // URLs carry no cipher or `n` today.
+  if (response.isLive && response.hlsManifestUrl) {
+    const variants = await liveVariants(response.hlsManifestUrl, videoId, player, poToken, deps.fetchText ?? fetchLiveMaster);
+    if (variants.length > 0) return assemble({ variants, response, transport: 'hls' });
+  }
+
+  // The manifest as it came: a `dash` one, or an HLS master that could not be read above.
   if (response.isLive && (response.hlsManifestUrl || response.dashManifestUrl)) {
     const isHls = !!response.hlsManifestUrl;
     const rawUrl = (response.hlsManifestUrl ?? response.dashManifestUrl) as string;
