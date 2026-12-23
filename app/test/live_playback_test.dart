@@ -117,6 +117,21 @@ void main() {
     expect(engine.playing, isFalse);
   });
 
+  test('a second quality picked while the first is opening still ends playing', () async {
+    await openLive();
+    final gate = Completer<void>();
+    engine.openGate = gate.future;
+    final first = player().switchQuality(state().source!.variants.last);
+    await Future<void>.delayed(Duration.zero);
+    engine.setPlaying(false); // what the engine's stop does while it opens
+    // MUTATION: read `_engine.playing` here and the stream ends up paused.
+    final second = player().switchQuality(state().source!.variants.first);
+    gate.complete();
+    await Future.wait([first, second]);
+    expect(engine.playing, isTrue);
+    expect(state().variant, state().source!.variants.first);
+  });
+
   test('forward does nothing at live, and reaches live from behind', () async {
     await openLive();
     await player().seekBy(const Duration(seconds: 5));

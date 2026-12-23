@@ -1332,7 +1332,8 @@ class PlaybackController extends Notifier<PlaybackState> {
     if (_isLive) {
       _preferredHeight = variant.height;
       state = state.copyWith(preferredHeight: variant.height);
-      return _reopenLive(variant, play: _engine.playing);
+      // While one is opening, the engine is stopped: that is not the viewer pausing.
+      return _reopenLive(variant, play: state.isSwitchingQuality ? _livePlayIntent : _engine.playing);
     }
     // In place when the engine can: no cover, no reopen. [force] and [reopen] are the callers
     // that want the media opened again (a stuck restore, the fallback below).
