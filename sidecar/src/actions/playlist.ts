@@ -10,13 +10,13 @@
  * this project does not use.
  */
 
-import { RpcError, messageOf } from '../errors.ts';
+import { RpcError } from '../errors.ts';
 import { logger } from '../log.ts';
 import type { Session } from '../innertube/session.ts';
 import type { PlaylistMembership, PlaylistMembershipResult, PlaylistPrivacy } from '../types.ts';
 import { deepCollect, get, isObject, str, type JsonObject } from '../parser/tree.ts';
 import { text } from '../parser/text.ts';
-import { assertSucceeded, requireCookie } from './shared.ts';
+import { assertSucceeded, executeSignedIn, requireCookie } from './shared.ts';
 
 const log = logger('action');
 
@@ -39,22 +39,10 @@ export async function addToPlaylist(
 ): Promise<Record<string, never>> {
   requireCookie(session, 'action.addToPlaylist');
 
-  let response: unknown;
-  try {
-    response = await session.execute(EDIT_PLAYLIST_ENDPOINT, {
-      playlistId,
-      actions: [{ action: 'ACTION_ADD_VIDEO', addedVideoId: videoId }],
-    });
-  } catch (error) {
-    // youtubei.js keeps the response body on `info`; the message alone says only
-    // "status code 400", which cannot be told apart from an expired cookie.
-    const info = (error as { info?: unknown } | null)?.info;
-    if (typeof info === 'string' && info !== '') log.warn(`add ${videoId} to ${playlistId}: ${info.slice(0, 400)}`);
-    throw new RpcError(
-      'UPSTREAM_ERROR',
-      `could not add ${videoId} to ${playlistId}: ${messageOf(error)}`,
-    );
-  }
+  const response = await executeSignedIn(session, EDIT_PLAYLIST_ENDPOINT, {
+    playlistId,
+    actions: [{ action: 'ACTION_ADD_VIDEO', addedVideoId: videoId }],
+  }, `could not add ${videoId} to ${playlistId}`);
 
   assertSucceeded(response, `adding ${videoId} to ${playlistId}`);
   log.info(`added ${videoId} to playlist ${playlistId}`);
@@ -116,15 +104,7 @@ export async function removeFromPlaylist(
     );
   }
 
-  let response: unknown;
-  try {
-    response = await session.execute(EDIT_PLAYLIST_ENDPOINT, payload as Record<string, unknown>);
-  } catch (error) {
-    throw new RpcError(
-      'UPSTREAM_ERROR',
-      `removing a video from ${playlistId}: ${messageOf(error)}`,
-    );
-  }
+  const response = await executeSignedIn(session, EDIT_PLAYLIST_ENDPOINT, payload as Record<string, unknown>, `removing a video from ${playlistId}`);
 
   assertSucceeded(response, `removing a video from ${playlistId}`);
   log.info(`removed a video from playlist ${playlistId}`);
@@ -186,15 +166,7 @@ export async function playlistsForVideo(
 ): Promise<PlaylistMembershipResult> {
   requireCookie(session, 'playlist.forVideo');
 
-  let raw: unknown;
-  try {
-    raw = await session.execute('/playlist/get_add_to_playlist', { videoIds: [videoId] });
-  } catch (error) {
-    throw new RpcError(
-      'UPSTREAM_ERROR',
-      `listing playlists for ${videoId}: ${messageOf(error)}`,
-    );
-  }
+  const raw = await executeSignedIn(session, '/playlist/get_add_to_playlist', { videoIds: [videoId] }, `listing playlists for ${videoId}`);
 
   return parsePlaylistMembership(raw);
 }
@@ -248,15 +220,10 @@ export async function createPlaylist(
 ): Promise<{ playlistId: string }> {
   requireCookie(session, 'playlist.create');
 
-  let response: unknown;
-  try {
-    response = await session.execute('/playlist/create', {
-      title,
-      ...(privacy ? { privacyStatus: PRIVACY_TO_RAW[privacy] } : {}),
-    });
-  } catch (error) {
-    throw new RpcError('UPSTREAM_ERROR', `creating playlist "${title}": ${messageOf(error)}`);
-  }
+  const response = await executeSignedIn(session, '/playlist/create', {
+    title,
+    ...(privacy ? { privacyStatus: PRIVACY_TO_RAW[privacy] } : {}),
+  }, `creating playlist "${title}"`);
 
   const playlistId = str(get(response, 'playlistId'));
   if (!playlistId) {
@@ -281,11 +248,7 @@ export async function deletePlaylist(
 ): Promise<Record<string, never>> {
   requireCookie(session, 'playlist.delete');
 
-  try {
-    await session.execute('/playlist/delete', { playlistId });
-  } catch (error) {
-    throw new RpcError('UPSTREAM_ERROR', `deleting playlist ${playlistId}: ${messageOf(error)}`);
-  }
+  await executeSignedIn(session, '/playlist/delete', { playlistId }, `deleting playlist ${playlistId}`);
 
   log.info(`deleted playlist ${playlistId}`);
   return {};

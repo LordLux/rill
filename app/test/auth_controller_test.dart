@@ -13,6 +13,8 @@
 ///    the WebView jar having been cleared, never on a flag having flipped.
 library;
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rill/data/auth/cookie_jar_dump.dart';
@@ -34,6 +36,18 @@ class FakeJar implements WebSessionCookies {
   Map<String, String> jar = {};
   int clears = 0;
   final bool throwOnClear;
+
+  /// What the WebView's own renewal leaves in the jar; null when it holds no session.
+  Map<String, String>? renewed;
+  int renewals = 0;
+  Future<void>? renewWaitsFor;
+
+  @override
+  Future<Map<String, String>?> renew() async {
+    renewals++;
+    await renewWaitsFor;
+    return renewed;
+  }
 
   @override
   Future<Map<String, String>> read() async => jar;
@@ -100,6 +114,9 @@ class StoreBackedJar implements WebSessionCookies {
 
   @override
   Future<void> clear() => clearSessionCookies(store);
+
+  @override
+  Future<Map<String, String>?> renew() async => null;
 }
 
 /// What a signed-in jar held after ticking "Don't ask again" — the user's dump
@@ -284,6 +301,119 @@ void main() {
       // were never signed in" on the next launch, which is the distinction §3
       // is about.
       expect(store.value, staleCookie);
+    });
+  });
+
+  group('a session YouTube refuses is renewed by the WebView that signed in (F68)', () {
+    const staleParts = {'SAPISID': 'fake-sapisid', 'SID': 'degraded-session'};
+    const freshParts = {'SAPISID': 'fake-sapisid', 'SID': 'fresh'};
+    final fresh = cookieHeader(freshParts);
+
+    test('at launch: accepted, stored in place of the old one, and the surfaces reload', () async {
+      store.value = cookieHeader(staleParts);
+      jar.renewed = freshParts;
+      final reloads = container.read(authRefreshProvider);
+
+      await auth.restore();
+
+      expect(state.status, AuthStatus.authenticated);
+      expect(state.accountName, 'Ada Lovelace');
+      expect(store.value, fresh);
+      expect(container.read(authRefreshProvider), greaterThan(reloads));
+    });
+
+    test('a jar from another sign-in is never used', () async {
+      // The jar is per build and the stored cookie per user, so it can hold another
+      // account. Mutation: without the check this signs the user in as somebody else.
+      store.value = cookieHeader(staleParts);
+      jar.renewed = {'SAPISID': 'somebody-else', 'SID': 'fresh'};
+
+      await auth.restore();
+
+      expect(state.status, AuthStatus.degraded);
+      expect(store.value, cookieHeader(staleParts));
+      expect((await authLog())['cookies'], [cookieHeader(staleParts)]);
+    });
+
+    test('renewed cookies YouTube refuses too are not stored', () async {
+      store.value = cookieHeader(staleParts);
+      jar.renewed = {...staleParts, 'SIDCC': 'new'};
+
+      await auth.restore();
+
+      expect(state.status, AuthStatus.degraded);
+      expect(store.value, cookieHeader(staleParts));
+      expect((await authLog())['cookies'], [store.value, cookieHeader(jar.renewed!), store.value],
+          reason: 'the sidecar is given back the cookie that is stored');
+    });
+
+    test('found dead while in use: the feed says so, and the session comes back', () async {
+      await auth.signIn(goodCookie);
+      jar.renewed = freshParts;
+
+      auth.adoptVerifiedState('degraded');
+      expect(state.status, AuthStatus.degraded);
+      for (var i = 0; i < 100 && !state.isSignedIn; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+
+      expect(state.status, AuthStatus.authenticated);
+      expect(store.value, fresh);
+    });
+
+    test('dying again within a minute is not renewed again', () async {
+      await auth.signIn(goodCookie);
+      jar.renewed = null;
+      auth.adoptVerifiedState('degraded');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      auth.adoptVerifiedState('authenticated');
+      auth.adoptVerifiedState('degraded');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(jar.renewals, 1);
+    });
+
+    test('a sign-out during it wins: nothing is stored and nobody is signed in', () async {
+      await auth.signIn(goodCookie);
+      final slow = Completer<void>();
+      jar
+        ..renewed = freshParts
+        ..renewWaitsFor = slow.future;
+
+      auth.adoptVerifiedState('degraded');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await auth.signOut();
+      slow.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      expect(jar.renewals, 1);
+      expect(store.isEmpty, isTrue);
+      expect(state.status, AuthStatus.anonymous);
+      expect((await authLog())['state'], 'anonymous');
+    });
+
+    test('a session that works is not renewed at launch, and is while the app stays open', () async {
+      store.value = goodCookie;
+      jar.renewed = freshParts;
+      await auth.restore();
+      expect(jar.renewals, 0);
+
+      final timer = keepSessionRenewed(container, every: const Duration(milliseconds: 30));
+      addTearDown(timer.cancel);
+      for (var i = 0; i < 50 && store.value != fresh; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(store.value, fresh);
+      expect(state.status, AuthStatus.authenticated);
+      expect(jar.renewals, 1);
+    });
+
+    test('signed out, nothing is renewed', () async {
+      jar.renewed = freshParts;
+      final timer = keepSessionRenewed(container, every: const Duration(milliseconds: 10));
+      addTearDown(timer.cancel);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(jar.renewals, 0);
     });
   });
 

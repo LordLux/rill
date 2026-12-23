@@ -8,6 +8,7 @@ import '../data/connectivity.dart';
 import '../data/auth/cookie_jar_dump.dart';
 import '../data/auth/credential_store.dart';
 import '../data/auth/web_session_cookies.dart';
+import '../data/auth/youtube_cookies.dart';
 import '../data/log_capture.dart';
 import '../data/rpc/client.dart';
 
@@ -146,6 +147,65 @@ class AuthController extends Notifier<AuthState> {
   CredentialStore get _store => ref.read(credentialStoreProvider);
   WebSessionCookies get _jar => ref.read(webSessionCookiesProvider);
 
+  /// Moves on every sign-in and sign-out, so a renewal that was under way when one
+  /// happened knows its cookies are no longer the ones in use.
+  int _epoch = 0;
+  Future<bool>? _renewing;
+  DateTime? _renewedAt;
+
+  /// Get a session YouTube has stopped honouring working again, without a sign-in.
+  ///
+  /// Google binds the session to a key in the WebView that signed in, and only that
+  /// WebView can renew it ([WebSessionCookies.renew], `architecture.md` F68). True when
+  /// YouTube accepted the renewed cookies; the stored ones are replaced then, and only
+  /// then, as in [signIn].
+  ///
+  /// Not twice within a minute: a session that dies again at once is not one this helps.
+  Future<bool> _renew() => _renewing ??= _renewOnce().whenComplete(() => _renewing = null);
+
+  Future<bool> _renewOnce() async {
+    final last = _renewedAt;
+    if (last != null && DateTime.now().difference(last) < const Duration(minutes: 1)) return false;
+    final epoch = _epoch;
+    try {
+      final stored = await _store.read();
+      if (stored == null || ref.read(isOnlineProvider).value == false) return false;
+      _renewedAt = DateTime.now();
+      final jar = await _jar.renew().timeout(const Duration(seconds: 30));
+      if (epoch != _epoch) return false;
+      if (jar == null || !isSameSignIn(jar, parseCookieHeader(stored))) {
+        stderr.writeln('rill auth: cannot renew the session here (${jar == null ? 'none in the jar' : 'the jar is from another sign-in'})');
+        return false;
+      }
+      final header = cookieHeader(jar);
+      registerLogSecret(header);
+      final response = await RpcClient.instance.call('auth.setCookie', {'cookie': header});
+      final status = _statusFrom((response as Map<String, dynamic>)['state'] as String?);
+      stderr.writeln('rill auth: session renewed by the WebView -> ${status.name}');
+      if (epoch != _epoch) return false;
+      if (status != AuthStatus.authenticated) {
+        // The sidecar took the refused cookies; the stored ones may still work (the hourly renewal).
+        await RpcClient.instance.call('auth.setCookie', {'cookie': stored});
+        return false;
+      }
+      await _store.write(header);
+      return true;
+    } on Object catch (error) {
+      stderr.writeln('rill auth: could not renew the session ($error)');
+      // Nobody refused it, so it may be tried again at once: a restarted sidecar does.
+      if (error is RpcException) _renewedAt = null;
+      return false;
+    }
+  }
+
+  /// The session was just found dead while the app was in use: renew it, and reload what
+  /// was loaded without it.
+  Future<void> _recover() async {
+    if (!await _renew()) return;
+    await refresh();
+    if (state.isSignedIn) ref.read(authRefreshProvider.notifier).bump();
+  }
+
   /// Startup: stored cookie → sidecar → measured state.
   ///
   /// Task 22 §6's last paragraph. A stored cookie is *installed* and then
@@ -154,9 +214,12 @@ class AuthController extends Notifier<AuthState> {
   /// "your session expired" into "you were never signed in" on the next launch,
   /// which is the distinction §3 says matters.
   ///
-  /// No WebView is created on this path. That is the point of storing the
-  /// cookie at all.
+  /// A WebView is created on this path only when YouTube refuses the stored cookie, to
+  /// renew it ([_renew]); not needing one otherwise is the point of storing it at all.
   Future<void> restore() async {
+    // A renewal under way is about to replace the stored cookie; the old one sent after it
+    // would undo it. (A restart of the sidecar calls this at any moment.)
+    await _renewing;
     final cookie = await _store.read();
     if (cookie != null) registerLogSecret(cookie);
     if (cookie == null) {
@@ -168,8 +231,12 @@ class AuthController extends Notifier<AuthState> {
     }
     state = state.copyWith(isBusy: true);
     try {
-      await RpcClient.instance.call('auth.setCookie', {'cookie': cookie});
+      final response = await RpcClient.instance.call('auth.setCookie', {'cookie': cookie});
+      final status = _statusFrom((response as Map<String, dynamic>)['state'] as String?);
+      final renewed = status == AuthStatus.degraded && await _renew();
       await refresh();
+      // The surfaces loaded while the session was being renewed hold nothing of the account's.
+      if (renewed && state.isSignedIn) ref.read(authRefreshProvider.notifier).bump();
     } on Object catch (error) {
       // The sidecar is down, or the network is. Neither is a signed-out user:
       // reporting `anonymous` here would offer a Log In button for a problem a
@@ -186,6 +253,7 @@ class AuthController extends Notifier<AuthState> {
   /// sidecar already has. `auth.verify` stays what the feed calls on an empty
   /// page (protocol.md §3.1) — that call is asking a narrower question.
   Future<void> refresh() async {
+    final wasSignedIn = state.isSignedIn;
     try {
       final response = await RpcClient.instance.call('auth.status', {});
       final map = response as Map<String, dynamic>;
@@ -195,6 +263,7 @@ class AuthController extends Notifier<AuthState> {
         accountHandle: map['accountHandle'] as String?,
         accountAvatarUrl: map['accountAvatarUrl'] as String?,
       );
+      if (wasSignedIn && state.status == AuthStatus.degraded) unawaited(_recover());
     } on Object catch (error) {
       stderr.writeln('rill auth: status unavailable ($error)');
       state = state.copyWith(isBusy: false);
@@ -213,6 +282,7 @@ class AuthController extends Notifier<AuthState> {
   /// answer and the UI shows it, but a cookie the server has already refused is
   /// not worth keeping.
   Future<AuthStatus> signIn(String cookie) async {
+    _epoch++;
     registerLogSecret(cookie);
     state = state.copyWith(isBusy: true);
     try {
@@ -250,6 +320,7 @@ class AuthController extends Notifier<AuthState> {
   /// The cached feed is the state itself: the surfaces read `isSignedIn` and
   /// reload, which is what `signOutRefreshes` wires up at the call site.
   Future<void> signOut() async {
+    _epoch++;
     state = state.copyWith(isBusy: true);
 
     await _attempt('credential store', () => _store.clear());
@@ -296,6 +367,7 @@ class AuthController extends Notifier<AuthState> {
         // Anything else means the account details are no longer true. Cleared
         // through the sentinel, not `?? this`, or they would survive.
         : AuthState(status: status);
+    if (status == AuthStatus.degraded) unawaited(_recover());
   }
 
   static AuthStatus _statusFrom(String? raw) {
@@ -326,6 +398,27 @@ final authProvider = NotifierProvider<AuthController, AuthState>(AuthController.
 void restoreAuthWhenSidecarRestarts(ProviderContainer container) {
   RpcClient.instance.onRestarted = () => container.read(authProvider.notifier).restore();
 }
+
+/// A call refused with `AUTH_REQUIRED` while the app shows an account means the
+/// session died after it was last measured, so it is measured again (2026-12-22:
+/// likes failed with HTTP 401 and the top bar went on showing the account).
+///
+/// Only while signed in. An anonymous or degraded app already says what is wrong, and
+/// the calls such a state refuses would each cost a round trip to be told it again.
+void recheckAuthWhenRefused(ProviderContainer container) {
+  RpcClient.instance.onAuthRequired = () {
+    if (!container.read(authProvider).isSignedIn) return;
+    unawaited(container.read(authProvider.notifier).refresh());
+  };
+}
+
+/// While the app stays open and signed in, have the WebView renew the session every
+/// hour, so an expiry is not first noticed by a like that fails. How long an unrenewed copy
+/// is honoured is not known (`architecture.md` F68).
+Timer keepSessionRenewed(ProviderContainer container, {Duration every = const Duration(hours: 1)}) =>
+    Timer.periodic(every, (_) {
+      if (container.read(authProvider).isSignedIn) unawaited(container.read(authProvider.notifier)._renew());
+    });
 
 /// Who is signed in, as a value: `(signed in, account handle)`.
 ///

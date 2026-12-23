@@ -157,6 +157,24 @@ describe('auth.verify', () => {
   });
 });
 
+describe('doubt — a write was refused, so the last verdict is not repeated', () => {
+  test('the next status measures again, and not from a home response fetched before', async () => {
+    // The mutation this catches: forgetting only the verdict and keeping the 30-second
+    // browse cache, which answers `authenticated` from before the session died.
+    let alive = true;
+    const { factory } = fakeFactory(() => (alive ? ONE_TILE : EMPTY_FEED));
+    const auth = new BrowseAuth(factory, 'SAPISID=good-value; SID=good');
+    expect((await auth.status()).state).toBe('authenticated');
+
+    alive = false;
+    expect((await auth.status()).state).toBe('authenticated'); // remembered, by design
+    auth.doubt();
+    const after = await auth.status();
+    expect(after.state).toBe('degraded');
+    expect(after.accountName).toBeNull();
+  });
+});
+
 // ---------------------------------------------------------------------------
 // setCookie
 // ---------------------------------------------------------------------------

@@ -45,6 +45,7 @@ This document lists all the environment variables read across the Rill project (
 | --- | --- | --- |
 | `RILL_AUTH_PROBE` | `main.dart`, `ui/auth_probe.dart` | Launch the auth probe |
 | `RILL_COOKIE_DUMP` | `data/auth/cookie_jar_dump.dart` | `1`: log the whole WebView2 cookie jar, every domain, at startup and after each sign-in and sign-out (`cookie-dump [...]:` lines). Names, domains and flags only; the value never leaves the native side |
+| `RILL_SESSION_PROBE` | `main.dart`, `ui/session_probe.dart` | Comma-separated minutes: compare the stored session with the WebView2 jar, let the WebView renew it, and ask YouTube at each of those minutes whether the unrenewed copy still works. `compare` stops after the comparison; `renew` runs and times the app's own renewal; `restore` runs the sign-in part of a launch with the sidecar restarted in the middle, and **stores the renewed cookie**, which the others do not. Names and verdicts only. Set `WEBVIEW2_USER_DATA_FOLDER` to a build's `rill.exe.WebView2` to use the jar somebody signed into there |
 | `RILL_AUDIO_PROBE` | `main.dart` | Launch audio delay probe |
 | `RILL_AUDIO_PROBE_VERBOSE` | `main.dart` | Verbose audio probe output |
 | `RILL_AUDIO_PROBE_VIDEO` | `main.dart` | Video id for audio probe |

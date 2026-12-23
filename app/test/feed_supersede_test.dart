@@ -160,6 +160,20 @@ void main() {
         reason: 'the newer filter survives intact');
   });
 
+  test('an empty page under the "All" chip asks who is signed in, like the first load does', () async {
+    // The empty token is the "All" chip. It used to skip the check, so a dead session
+    // read "Nothing here yet." as soon as that chip was pressed.
+    container.dispose();
+    container = await _boot(mode: 'empty-home');
+    await _settle(container);
+
+    await container.read(feedProvider.notifier).loadHome(chipToken: '');
+    await _settle(container);
+
+    expect(container.read(feedProvider).items, isEmpty);
+    expect(container.read(feedProvider).isAnonymous, isTrue);
+  });
+
   test('a cancelled request never completes — the transport contract still holds', () async {
     // Not routed through the controller: this is the transport promise the
     // controller is built on, and the reason it supersedes on its own signal

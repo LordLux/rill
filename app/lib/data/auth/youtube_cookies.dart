@@ -110,6 +110,37 @@ bool hasSessionCookies(Iterable<String> names) {
   return kRequiredCookies.every(present.contains);
 }
 
+/// Whether Google has finished binding the session to this WebView
+/// (`architecture.md` F68).
+///
+/// The sign-in sets a first `*PSIDTS`; a second or two later the browser registers a
+/// key for the session and Google replaces it, setting `*PSIDRTS` in the same answer.
+/// The first value stops being honoured within minutes, so a jar copied before this
+/// is a session that is about to expire.
+bool isSessionBound(Iterable<String> names) => !hasGoogleLogin(names) && names.any((n) => n.endsWith('PSIDRTS'));
+
+/// Whether a jar read during the sign-in still holds the cookies of `accounts.google.com`.
+///
+/// `WebSessionCookies.read` adds them while YouTube's own jar is short. They look like a
+/// session, and have a binding of their own, but YouTube refuses them.
+bool hasGoogleLogin(Iterable<String> names) => names.any(const {'LSID', '__Host-GAPS'}.contains);
+
+/// Whether two jars come from the same sign-in.
+///
+/// `SAPISID` is set once per sign-in and survives every renewal, unlike `SID` and the
+/// `*TS` cookies. The WebView's jar sits beside each build's executable while the stored
+/// cookie is per user, so the jar at hand may belong to another sign-in, or another account.
+bool isSameSignIn(Map<String, String> a, Map<String, String> b) {
+  final id = a['SAPISID'];
+  return id != null && id.isNotEmpty && id == b['SAPISID'];
+}
+
+/// [cookieHeader] read back.
+Map<String, String> parseCookieHeader(String header) => {
+      for (final pair in header.split(';'))
+        if (pair.indexOf('=') case final at when at > 0) pair.substring(0, at).trim(): pair.substring(at + 1).trim(),
+    };
+
 /// The names in [kRequiredCookies] that [names] is missing, for a log line.
 List<String> missingCookies(Iterable<String> names) {
   final present = names.toSet();

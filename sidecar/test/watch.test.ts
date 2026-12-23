@@ -751,6 +751,48 @@ describe('action.like / dislike / removeRating', () => {
 
 const CHANNEL_ID = 'UCSMOQeBJ2RAnuFungnQOxLg';
 
+/**
+ * A session YouTube has stopped honouring, as it answers a write — measured
+ * 2026-12-23. Two shapes, and the 200 one has no `status` for subscribe, which is
+ * how a refused subscribe used to be reported as done.
+ */
+describe('a write on a session YouTube no longer honours is AUTH_REQUIRED', () => {
+  const context = 'response' + 'Context';
+  const refused = { [context]: { mainAppWebResponseContext: { loggedOut: true } }, actions: [] };
+
+  test('HTTP 200 with a sign-in popup: subscribe (no status) and an edit (STATUS_FAILED)', async () => {
+    const session = stubSession({
+      '/subscription/subscribe': refused,
+      '/browse/edit_playlist': { ...refused, status: 'STATUS_FAILED' },
+    });
+    for (const write of [() => subscribe(session, CHANNEL_ID), () => addToWatchLater(session, VIDEO_ID)]) {
+      const failure = await write().catch((e: unknown) => e);
+      expect(hasCode(failure, 'AUTH_REQUIRED')).toBe(true);
+      expect((failure as RpcError).retry).toBe('no');
+    }
+  });
+
+  test('HTTP 401: like and unsubscribe', async () => {
+    const error = Object.assign(new Error('Request to https://example.test failed with status code 401'), {
+      info: '{ "error": { "code": 401, "status": "UNAUTHENTICATED" } }',
+    });
+    const session = {
+      hasCookie: true,
+      execute: () => Promise.reject(error),
+    } as unknown as Parameters<typeof like>[0];
+    for (const write of [() => like(session, VIDEO_ID), () => unsubscribe(session, CHANNEL_ID)]) {
+      const failure = await write().catch((e: unknown) => e);
+      expect(hasCode(failure, 'AUTH_REQUIRED')).toBe(true);
+    }
+  });
+
+  test('a working session, and an answer that does not say, both pass', async () => {
+    for (const body of [{ [context]: { mainAppWebResponseContext: { loggedOut: false } } }, {}]) {
+      await subscribe(stubSession({ '/subscription/subscribe': body }), CHANNEL_ID);
+    }
+  });
+});
+
 describe('action.subscribe / unsubscribe', () => {
   test('subscribe posts channelIds to /subscription/subscribe', async () => {
     const session = stubSession({ '/subscription/subscribe': { status: 'STATUS_SUCCEEDED' } });

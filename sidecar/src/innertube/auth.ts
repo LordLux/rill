@@ -177,6 +177,20 @@ export class BrowseAuth {
   }
 
   /**
+   * Something YouTube answered says the last verdict may be out of date, so the
+   * next `verify` or `status` measures again instead of repeating it.
+   *
+   * The browse cache goes too: a home response up to 30 seconds old was fetched
+   * while the session still worked, and would say `authenticated` for one that has
+   * just been refused. Nothing to doubt without a cookie.
+   */
+  doubt(): void {
+    if (this.#cookie === undefined) return;
+    this.#verified = null;
+    this.#browseCache.clear();
+  }
+
+  /**
    * Install a cookie and say whether YouTube accepted it.
    *
    * The returned state is *measured*, not assumed: the session is replaced, the
