@@ -2194,10 +2194,25 @@ YouTube Music's own search (`todo.md` 45); third-party cover APIs were rejected
   therefore skip. If `gh` cannot answer, `plan` releases rather than guess.
 - **The gate also runs on every pull request** (`.github/workflows/pull-request.yml`,
   2026-10-27), so a red test shows up on the PR and not on `main` with a release held
-  behind it. It is the release gate's steps copied, and `tools/workflow-gate-sync.test.ts`
-  (a step of both, and of `rill check`) fails when the two differ. Actions minutes are free
-  on a public repository. It also takes load off the local runs, whose timing-sensitive tests
-  fail on a busy machine (`todo.md` 94).
+  behind it. It is the release gate's jobs copied, and `tools/workflow-gate-sync.test.ts`
+  (a step of both, and of `rill check`) fails when the two differ in anything but `needs:`
+  and `if:`. Actions minutes are free on a public repository. It also takes load off the
+  local runs, whose timing-sensitive tests fail on a busy machine (`todo.md` 94).
+- **The gate is four jobs side by side** (2026-12-18): `repo-checks` (todo file, text
+  files, workflow tests; Bun only), `sidecar` (`bun run check`; no Flutter SDK, which is
+  most of the toolchain's five minutes), `app-lint`, and `app-tests` on four runners. It was
+  one ~16-minute job; now it takes about as long as its longest job. The app's tests are split
+  by **file**, by `test_suite_guard.dart --shard=K/N`, not by `flutter test --total-shards`,
+  which splits by test: that compiles every file on every shard and leaves files with no
+  tests on most of them, which the guard's zero-test check would rightly fail. Every guard run
+  ends with its ten slowest files.
+- **A pull request may skip the Windows jobs, never `repo-checks`.** `tools/ci-changes.ts`
+  says whether any changed file is one they read; a docs-only change skips them. It is *not*
+  `release-needed.ts`'s list: `contract-docs.test.ts` reads `CLAUDE.md`,
+  `docs/architecture.md` and `docs/protocol.md`, so editing those runs the sidecar tests.
+  If the check fails, the jobs run. The release gate never skips. There is deliberately no
+  per-feature test selection: the app's tests run the compiled sidecar and cross features
+  freely, and a skipped test that would have failed is the failure the guard exists for.
 - **The version is a function of the commit, and `release/version` is where you
   set it.** That file is one strict line, `MAJOR.MINOR.PATCH`, and the commit that
   last changed it *is* that version. From there, along `main`'s first-parent

@@ -10,7 +10,8 @@
 #            (release/release-needed.ts), so a docs commit is not released, nightly or not. A merged
 #            pull request is released only if it carries the `release` label, or a later one does
 #            (release/release-labelled.ts); a commit pushed to main is released as before.
-#   gate     the same checks as a local `rill check` plus the sidecar's `bun run check`.
+#   gate     the same checks as a local `rill check` plus the sidecar's `bun run check`, as
+#            four jobs run side by side: repo-checks, sidecar, app-lint, app-tests (sharded).
 #   build    sidecar + Flutter release build + Inno Setup installer, with smoke tests of the
 #            staged sidecar, the installer, and the uninstaller.
 #   publish  signs update.json and, from main only, creates the GitHub release. Needs the gate
@@ -97,11 +98,41 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Version $version — release $tag exists: $exists"
 
-  gate:
+  # The gate: the same checks as a local `rill check` plus the sidecar's `bun run check`, as
+  # four jobs side by side, so it takes as long as the longest of them rather than the sum
+  # (2026-12-18: it was one job of ~16 minutes: five installing the toolchain, then the
+  # sidecar, the app's tests and the lint gate one after another). The app's tests are split
+  # by file over four runners. pull-request.yml has the same four jobs, and
+  # tools/workflow-gate-sync.test.ts fails if they differ in anything but `needs:` and `if:`.
+  repo-checks:
     needs: plan
     if: needs.plan.outputs.exists == 'false' || github.event_name == 'workflow_dispatch'
-    runs-on: windows-latest # see the note above `jobs:`
-    timeout-minutes: 60
+    runs-on: windows-latest # see the note above `jobs:` in release.yml
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Todo file - unique item numbers, all below "Next number" (needs no install)
+        run: bun test tools/todo/parse.test.ts
+      - name: Text files - no control characters in any tracked text file (needs no install)
+        run: |
+          bun test tools/check-text-files.test.ts
+          bun tools/check-text-files.ts
+      - name: Workflows - the pull request gate is the release gate (needs no install)
+        run: bun test tools/workflow-gate-sync.test.ts
+      - name: Workflows - which pull requests may skip the Windows jobs (needs no install)
+        run: bun test tools/ci-changes.test.ts
+
+  sidecar:
+    needs: plan
+    if: needs.plan.outputs.exists == 'false' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest # see the note above `jobs:` in release.yml
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -111,17 +142,50 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
           fvm-version: ${{ env.FVM_VERSION }}
+          flutter: 'false'
       - name: Sidecar - check (typecheck, lint, tests)
         working-directory: sidecar
         run: bun run check
-      - name: Todo file - unique item numbers, all below "Next number" (needs no install)
-        run: bun test tools/todo/parse.test.ts
-      - name: Text files - no control characters in any tracked text file (needs no install)
-        run: |
-          bun test tools/check-text-files.test.ts
-          bun tools/check-text-files.ts
-      - name: Workflows - the pull request gate is the release gate (needs no install)
-        run: bun test tools/workflow-gate-sync.test.ts
+
+  app-lint:
+    needs: plan
+    if: needs.plan.outputs.exists == 'false' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest # see the note above `jobs:` in release.yml
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/toolchain
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          fvm-version: ${{ env.FVM_VERSION }}
+      - name: App - lint plugin dependencies
+        working-directory: app/tool/rill_lints
+        run: fvm dart pub get
+      - name: App - lint gate
+        working-directory: app
+        run: fvm dart run tool/lint_gate.dart
+
+  app-tests:
+    needs: plan
+    if: needs.plan.outputs.exists == 'false' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest # see the note above `jobs:` in release.yml
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false # every shard's failures, not only the first one's
+      matrix:
+        shard: [1, 2, 3, 4] # the guard splits test/ by file: each file runs on exactly one
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/toolchain
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          fvm-version: ${{ env.FVM_VERSION }}
       - name: Sidecar - build (the app's tests run the compiled one)
         working-directory: sidecar
         run: bun run build
@@ -130,10 +194,7 @@ jobs:
         run: fvm dart pub get
       - name: App - tests (guarded; concurrency 2 as on the dev machine, see CLAUDE.md)
         working-directory: app
-        run: fvm dart run tool/test_suite_guard.dart --concurrency=2
-      - name: App - lint gate
-        working-directory: app
-        run: fvm dart run tool/lint_gate.dart
+        run: fvm dart run tool/test_suite_guard.dart --concurrency=2 --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   build:
     needs: plan
@@ -228,7 +289,7 @@ jobs:
   # signature and the secret are exercised before anything is merged. Off main the
   # signed manifest is kept as a workflow artifact instead of a release.
   publish:
-    needs: [plan, gate, build]
+    needs: [plan, repo-checks, sidecar, app-lint, app-tests, build]
     if: needs.plan.outputs.exists == 'false'
     runs-on: ubuntu-latest
     permissions:
