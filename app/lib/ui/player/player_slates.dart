@@ -182,9 +182,8 @@ class PremiereSlate extends ConsumerWidget {
   }
 }
 
-/// *Play trailer*. It is gone while the player's own controls work and they are disabled while it
-/// shows, so the keyboard's place passes between them; on its own it would fall back to whatever
-/// had it before, a button in the title bar, and Space would press that (F52).
+/// *Play trailer*. It takes the keyboard's place from a control the trailer's end has disabled; when
+/// it goes itself, the speaker takes over (`PlayerControls`).
 class _PlayTrailerButton extends ConsumerStatefulWidget {
   const _PlayTrailerButton();
 
@@ -198,9 +197,13 @@ class _PlayTrailerButtonState extends ConsumerState<_PlayTrailerButton> {
   @override
   void initState() {
     super.initState();
-    // The trailer ended under a control that is disabled by the end of this frame.
+    // The control that has the keyboard is disabled by the end of this frame, if the trailer worked it.
+    // Only within the same scope: under the fullscreen player the page has a button too, unseen.
     final had = FocusManager.instance.primaryFocus;
-    KeyboardNavigation.focusAfterOpen(_focus, stillWanted: () => mounted && had?.canRequestFocus == false);
+    KeyboardNavigation.focusAfterOpen(
+      _focus,
+      stillWanted: () => mounted && had?.canRequestFocus == false && had?.enclosingScope == _focus.enclosingScope,
+    );
   }
 
   @override
@@ -211,10 +214,6 @@ class _PlayTrailerButtonState extends ConsumerState<_PlayTrailerButton> {
 
   @override
   Widget build(BuildContext context) {
-    // Before the rebuild that takes the button away.
-    ref.listen(playbackProvider.select((playback) => playback.trailer?.stage), (_, stage) {
-      if (stage == TrailerStage.onScreen && KeyboardNavigation.active && _focus.hasPrimaryFocus) _focus.nextFocus();
-    });
     return FilledButton.icon(
       key: premiereTrailerKey,
       focusNode: _focus,

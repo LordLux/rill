@@ -921,7 +921,9 @@ a preload (§3.6), so it has no session and nothing about it can be reported.
 
 `null` is the ordinary answer, and what any other shape gives. YouTube also
 withdraws a trailer before the start: that is `null` with `premiereAtMs` still
-set. Both `null` is a `/player` that did not answer, and says nothing.
+set. Both `null` is a `/player` that did not answer, and says nothing. (If the
+time then came from `/next`, that would look like a withdrawal until the next
+look. In 47 `/next` answers for one livestream it was never there as a number.)
 
 **`VideoDetail.viewCount` — the exact number, measured 2026-09-13.** Derived
 from `viewCountText`, the same string a client shows on hover, so a short form

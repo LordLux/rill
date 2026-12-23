@@ -60,6 +60,8 @@ const PREMIERE_ID = 'premiere1';
 /** Another, with the host's trailer, and with the chapters of `chapters1`. */
 const TRAILED_ID = 'premiere2';
 const PREMIERE_AT_MS = 1787670000_000;
+/** What has become of [TRAILED_ID], as `test.trailed` last put it. */
+let trailed: 'waiting' | 'withdrawn' | 'started' = 'waiting';
 /**
  * The one video id that always fails to resolve.
  *
@@ -319,7 +321,7 @@ rl.on('line', (line) => {
       // A premiere, keyed on the video id rather than a mode so one test can
       // hold both an ordinary video and an upcoming one — which is what the feed
       // does, and what the watch page has to switch between.
-      if (req.params?.videoId === PREMIERE_ID || req.params?.videoId === TRAILED_ID) {
+      if (req.params?.videoId === PREMIERE_ID || (req.params?.videoId === TRAILED_ID && trailed !== 'started')) {
         process.stdout.write(JSON.stringify({
           id: req.id,
           error: { code: 'VIDEO_UPCOMING', message: 'Premieres in 9 days', retry: 'no' },
@@ -437,6 +439,7 @@ rl.on('line', (line) => {
       process.stdout.write(JSON.stringify({ id: req.id, result: {} }) + '\n');
     } else if (req.method === 'video.info') {
       const videoId = req.params?.videoId;
+      const started = videoId === TRAILED_ID && trailed === 'started';
       infoCalls.push(videoId);
       process.stdout.write(JSON.stringify({
         id: req.id,
@@ -448,8 +451,8 @@ rl.on('line', (line) => {
           channelId: 'chan_001',
           channelAvatarUrl: null,
           subscriberText: '1.2M subscribers',
-          durationSeconds: videoId === LIVE_ID ? null : 600,
-          isLive: videoId === LIVE_ID,
+          durationSeconds: videoId === LIVE_ID || started ? null : 600,
+          isLive: videoId === LIVE_ID || started,
           viewCountText: videoId === PREMIERE_ID ? '38 waiting' : '31,000,000 views',
           viewCount: videoId === PREMIERE_ID ? 38 : null,
           publishedText: '16 years ago',
@@ -468,8 +471,8 @@ rl.on('line', (line) => {
           // members ids, including the one whose *error* the sidecar could not
           // classify.
           isMembersOnly: videoId === MEMBERS_ID || videoId === MEMBERS_LOCALE_ID,
-          premiereAtMs: videoId === PREMIERE_ID || videoId === TRAILED_ID ? PREMIERE_AT_MS : null,
-          trailerVideoId: videoId === TRAILED_ID ? 'trailer1' : null,
+          premiereAtMs: videoId === PREMIERE_ID || (videoId === TRAILED_ID && !started) ? PREMIERE_AT_MS : null,
+          trailerVideoId: videoId === TRAILED_ID && trailed === 'waiting' ? 'trailer1' : null,
           related: [],
           relatedContinuation: null,
         },
@@ -703,6 +706,7 @@ rl.on('line', (line) => {
       authCookies.length = 0;
       infoCalls.length = 0;
       signOuts = 0;
+      trailed = 'waiting';
       for (const key of Object.keys(ratings)) delete ratings[key];
       watchLaterMembership.clear();
       testPlaylistMembership.clear();
@@ -713,6 +717,9 @@ rl.on('line', (line) => {
       authState = typeof req.params?.authState === 'string'
         ? req.params.authState as typeof authState
         : (mode === 'empty-home' ? 'anonymous' : 'authenticated');
+      process.stdout.write(JSON.stringify({ id: req.id, result: {} }) + '\n');
+    } else if (req.method === 'test.trailed') {
+      trailed = req.params?.state;
       process.stdout.write(JSON.stringify({ id: req.id, result: {} }) + '\n');
     } else if (req.method === 'test.playbackLog') {
       // The test's window into what the client actually sent. Reports are

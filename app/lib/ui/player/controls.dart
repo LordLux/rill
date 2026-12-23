@@ -215,6 +215,21 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
 
   bool get _keyboardInside => (_focusInside || _focusProbe.hasFocus) && FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
 
+  /// The mute button's, the one control in here that works whatever is on the player.
+  final FocusNode _speaker = FocusNode(debugLabel: 'speaker');
+
+  /// A trailer that comes or goes disables the control the keyboard is on, or takes it off the
+  /// screen, and the speaker takes over. On its own the focus falls back to what had it before the
+  /// player, a button in the title bar, and Space presses that (F52). *Play trailer* comes first
+  /// where there is one: it asks after this does.
+  void _keepKeyboard() {
+    final had = _keyboardInside ? FocusManager.instance.primaryFocus : null;
+    if (had == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && (had.parent == null || !had.canRequestFocus)) _speaker.requestFocus();
+    });
+  }
+
   void _onFocusInsideChanged(bool has) {
     if (_focusInside == has) return;
     _focusInside = has;
@@ -257,6 +272,7 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
     HardwareKeyboard.instance.removeHandler(_onKey);
     FocusManager.instance.removeHighlightModeListener(_onHighlightMode);
     _focusProbe.dispose();
+    _speaker.dispose();
     _hideTimer?.cancel();
     _doubleClickWindow?.cancel();
     unawaited(_playingSubscription?.cancel());
@@ -441,6 +457,7 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
     ref.listen(playerMenuProvider.select((menu) => menu.open), (previous, next) {
       if (previous == true && next == false) _restartHideTimer();
     });
+    ref.listen(playbackProvider.select((playback) => playback.trailer?.stage), (_, _) => _keepKeyboard());
 
     // Ordered: the progress bar and controls first, then whatever the slates hold (in
     // fullscreen, the queue's toggle and the queue). Reading order alone put a queue sliding
@@ -608,6 +625,7 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
                                       _VerticalVolume(
                                         key: playerVerticalVolumeKey,
                                         engine: widget.engine,
+                                        speaker: _speaker,
                                         onChanged: _wake,
                                       ),
                                     ),
@@ -793,7 +811,7 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
                 children: [
                   _TransportControls(engine: widget.engine, onWake: _wake, buildHoverable: _buildHoverable, enabled: !playback.isUnplayable),
                   _buildHoverable(
-                    _Volume(engine: widget.engine, compact: compact, onChanged: _wake),
+                    _Volume(engine: widget.engine, speaker: _speaker, compact: compact, onChanged: _wake),
                   ),
                   const SizedBox(width: 8),
                   // **One flex child between the clusters, not two**
@@ -928,7 +946,7 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
                 children: [
                   _TransportControls(engine: widget.engine, onWake: _wake, buildHoverable: _buildHoverable, enabled: !playback.isUnplayable),
                   _buildHoverable(
-                    _Volume(engine: widget.engine, compact: compact, onChanged: _wake),
+                    _Volume(engine: widget.engine, speaker: _speaker, compact: compact, onChanged: _wake),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -1055,6 +1073,7 @@ class _ControlIcon extends StatelessWidget {
     required this.label,
     required this.onPressed,
     this.action,
+    this.focusNode,
   });
 
   final Key iconKey;
@@ -1066,6 +1085,8 @@ class _ControlIcon extends StatelessWidget {
   /// tooltip's badge. See `ShortcutTooltip`.
   final PlayerAction? action;
 
+  final FocusNode? focusNode;
+
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).tokens;
@@ -1075,6 +1096,7 @@ class _ControlIcon extends StatelessWidget {
       action: action,
       child: IconButton(
         key: iconKey,
+        focusNode: focusNode,
         mouseCursor: onPressed == null ? SystemMouseCursors.basic : SystemMouseCursors.click,
         icon: Icon(icon, semanticLabel: label),
         color: tokens.onScrim,
@@ -1633,9 +1655,10 @@ class _Clock extends ConsumerWidget {
 /// The slider stays mounted at width zero rather than being swapped out, so open
 /// and close are one continuous motion.
 class _Volume extends ConsumerStatefulWidget {
-  const _Volume({required this.engine, required this.compact, required this.onChanged});
+  const _Volume({required this.engine, required this.speaker, required this.compact, required this.onChanged});
 
   final PlaybackEngine engine;
+  final FocusNode speaker;
 
   /// Icon only, and no hover reveal either. The slider is the first thing a
   /// narrow bar gives up, because `M` and the mute button both still work
@@ -1707,6 +1730,7 @@ class _VolumeState extends ConsumerState<_Volume> {
               children: [
                 _ControlIcon(
                   iconKey: playerMuteKey,
+                  focusNode: widget.speaker,
                   icon: volume == 0 ? Icons.volume_off : (volume < 50 ? Icons.volume_down : Icons.volume_up),
                   label: volume == 0 ? 'Unmute' : 'Mute',
                   action: PlayerAction.mute,
@@ -1758,9 +1782,10 @@ class _VolumeState extends ConsumerState<_Volume> {
 
 /// The speaker, with a slider that expands vertically upward on hover for vertical videos.
 class _VerticalVolume extends ConsumerStatefulWidget {
-  const _VerticalVolume({super.key, required this.engine, required this.onChanged});
+  const _VerticalVolume({super.key, required this.engine, required this.speaker, required this.onChanged});
 
   final PlaybackEngine engine;
+  final FocusNode speaker;
   final VoidCallback onChanged;
 
   @override
@@ -1847,6 +1872,7 @@ class _VerticalVolumeState extends ConsumerState<_VerticalVolume> {
                 ),
                 _ControlIcon(
                   iconKey: playerMuteKey,
+                  focusNode: widget.speaker,
                   icon: volume == 0 ? Icons.volume_off : (volume < 50 ? Icons.volume_down : Icons.volume_up),
                   label: volume == 0 ? 'Unmute' : 'Mute',
                   action: PlayerAction.mute,

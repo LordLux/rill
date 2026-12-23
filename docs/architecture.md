@@ -965,8 +965,11 @@ and a bubble above the pointer names the time and the chapter. The code is
     trailer's last moment would be heard.
   - **An ending that arrives after the stream took over is still the trailer's**
     (`_trailerOnEngine`). Taken for the stream's, it would play the next video in the queue.
-  - **The button and the player's controls pass keyboard focus to each other**: each is gone or
-    disabled while the other works, and focus would fall back to a button in the title bar (F52).
+  - **The keyboard's place stays in the player as a trailer comes and goes** (`_keepKeyboard`,
+    `player/controls.dart`): the control that had it is disabled or gone by the next frame, and
+    focus would fall back to a button in the title bar (F52). *Play trailer* takes it where there is
+    one, and otherwise the speaker, the one control that always works. The button takes it only
+    inside its own focus scope, because the page under the fullscreen player has one too.
 - **Chapters are one video's.** They are read from `videoInfoProvider` for the
   playing item's id, and the hover state is dropped when the item changes.
 - **Hover is mapped through the slider's own track**, which the theme's padding
