@@ -125,9 +125,12 @@ export function parseVideoDetail(raw: Json, context = 'video'): VideoDetail {
   // `isLiveContent: true` in 2026) that caught it there; `/next`'s own
   // `videoDetails` is sparser and did not carry the field for that video, but
   // nothing rules out a layout where it does.
-  const isLive =
-    get(details, 'isLive') === true ||
-    isObject(get(primary, 'viewCount', 'videoViewCountRenderer', 'isLive'));
+  //
+  // **Nor `videoViewCountRenderer.isLive`: it is `true` on a stream that has not started
+  // ("38 waiting") as well as on one that is on ("64 watching now")** — measured 2026-12-23,
+  // F70. Nothing structural on this response tells the two apart, so in practice this is
+  // false and `video.info` takes the answer from `/player`.
+  const isLive = get(details, 'isLive') === true;
 
   // A `/next` response carries no duration — `lengthSeconds` lives on the
   // `/player` response, and `videoPrimaryInfoRenderer` has no length text. Null

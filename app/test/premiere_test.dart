@@ -127,6 +127,8 @@ void main() {
     expect(find.byKey(premiereNotifyKey), findsOneWidget);
     expect(tester.widget<FilledButton>(find.byKey(premiereNotifyKey)).onPressed, isNull,
         reason: 'the reminder is not wired to YouTube yet, so it does not pretend to be');
+    // MUTATION: shorten the count as for any video, and the people waiting read "38 views".
+    expect(find.text('38 waiting'), findsOneWidget);
  
     disposeContainer();
   });

@@ -936,11 +936,14 @@ and a bubble above the pointer names the time and the chapter. The code is
   not lose it as it is pressed; the ticking number is kept from the screen reader, and the
   button's name says which of the two it is. Every open of a live stream is a new timeline,
   so a quality switch, an undo and a restored session land on live, never on an old position.
-- **A scheduled video is asked about once its time comes** (`data/scheduled_starts.dart`):
+- **A scheduled video is asked about around its start** (`data/scheduled_starts.dart`, F70):
   one timer for the soonest start in a list, `video.info` for that video, then six more
-  looks over about 40 minutes if the host is late. It lives on the feed's controller, not on
-  the tile, because a covered page is frozen; the premiere slate has one too, and opens the
-  video. The timer never runs longer than five minutes, because it does not count sleep.
+  looks over about 40 minutes if the host is late. A tile that gives its start only in words
+  is looked up for it once, at most ten to a page. It lives on the feed's controller, not on
+  the tile, because a covered page is frozen. The premiere slate has one too, and opens the
+  video; it looks before the start as well, because a host goes on early or moves it, from
+  every five minutes far from it to every 15 s around it. The timer never runs longer than
+  five minutes, because it does not count sleep.
 - **Chapters are one video's.** They are read from `videoInfoProvider` for the
   playing item's id, and the hover state is dropped when the item changes.
 - **Hover is mapped through the slider's own track**, which the theme's padding

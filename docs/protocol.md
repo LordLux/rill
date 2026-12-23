@@ -903,9 +903,16 @@ is carried across. `/next` stays on the authenticated `WEB` session, because a
 personalised sidebar, the like count and subscription state are what the cookie
 is for.
 
+**`VideoDetail.isLive` and `premiereAtMs` — from that same `/player`, measured
+2026-12-23 (`architecture.md` F70).** The watch page's own flag
+(`videoViewCountRenderer.isLive`) is `true` on a stream that is still waiting to
+start, and its start is prose, so both are `/player`'s where it answers. A host
+moves the start, so its number wins over any other.
+
 **`VideoDetail.viewCount` — the exact number, measured 2026-09-13.** Derived
 from `viewCountText`, the same string a client shows on hover, so a short form
-("1.8B views") and the exact one cannot disagree.
+("1.8B views") and the exact one cannot disagree. On a stream that is on, or
+waiting to start, it counts the people there now ("64 watching now").
 
 **`videoViewCountRenderer.originalViewCount` looks like the answer and mostly
 is not.** It is a bare integer string, but across 24 watch pages it was `"0"`

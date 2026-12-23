@@ -356,6 +356,7 @@ that do not exist yet.
 /docs             architecture.md, protocol.md, todo.md, tasks/
 /third_party      vendored packages carrying a local fix — media_kit_video (F28, F66)
 /tools/todo       `rill todo` and the rill-todo MCP server (.mcp.json) — a read-only view of docs/todo.md; `bun install` there for the MCP server only
+/tools/fake-live  a made-up YouTube under the real sidecar, with streams that start on time, late, early or at another time (F70)
 ```
 
 **`docs/todo.md` is the live backlog** — work that is agreed but not done, each
@@ -389,6 +390,7 @@ cd app && fvm flutter run -d windows   # debug build with hot reload
 rill build                      # compile sidecar and app, bundle, and stop (needs `nuget` on PATH: winget install Microsoft.NuGet)
 rill run                        # build, bundle, then launch the exe in this terminal
 rill open                       # launch the last release build as-is, no build
+bun tools/fake-live/main.ts [id]  # the last release build on that made-up YouTube, with settings of its own (needs ffmpeg)
 rill check                      # todo file check + text file (control character) check + flutter test guard + lint gate
 rill todo [n...] [-s soon] [-q text]   # read docs/todo.md: index, items by number, search
 # run `rill --help` for the full surface; `rill` works from any directory

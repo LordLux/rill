@@ -1,0 +1,77 @@
+/**
+ * A live HLS stream made on this machine: ffmpeg's test picture, which counts the time in a corner, and
+ * a tone.
+ *
+ * Laid out like YouTube's (sound in its own playlist, one playlist a height), because the sidecar and
+ * the player treat the two apart. Needs `ffmpeg` on PATH.
+ */
+
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+
+export interface LiveStream {
+  /** What `FAKE_LIVE_MEDIA` is set to. */
+  address: string;
+  stop(): void;
+}
+
+export async function startStream(folder: string, pictures: readonly string[]): Promise<LiveStream> {
+  rmSync(folder, { recursive: true, force: true });
+  mkdirSync(folder, { recursive: true });
+
+  const ffmpeg = Bun.spawn(
+    [
+      'ffmpeg', '-hide_banner', '-loglevel', 'error', '-re',
+      '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30',
+      '-re', '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000',
+      '-filter_complex', '[0:v]split=2[a][b];[b]scale=640:360[c]',
+      '-map', '[a]', '-map', '[c]', '-map', '1:a',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-g', '60', '-pix_fmt', 'yuv420p',
+      '-b:v:0', '1200k', '-b:v:1', '400k', '-c:a', 'aac', '-b:a', '96k',
+      '-f', 'hls', '-hls_time', '2', '-hls_list_size', '30', '-hls_flags', 'delete_segments+independent_segments',
+      '-hls_segment_filename', join(folder, '%v-%d.ts'),
+      '-master_pl_name', 'master.m3u8',
+      '-var_stream_map', 'v:0,agroup:sound,name:720 v:1,agroup:sound,name:360 a:0,agroup:sound,default:yes,name:sound',
+      join(folder, '%v.m3u8'),
+    ],
+    { stdin: 'ignore', stdout: 'ignore', stderr: 'inherit' },
+  );
+
+  for (const id of pictures) {
+    const hue = [...id].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % 360;
+    Bun.spawnSync(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720', '-vf', `hue=h=${hue}`, '-frames:v', '1', join(folder, `${id}.jpg`)]);
+  }
+
+  const server = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    async fetch(request) {
+      const { origin, pathname } = new URL(request.url);
+      const name = pathname.slice(1);
+      // One folder, plain names: nothing here reaches outside it.
+      if (!/^[\w-]+\.(m3u8|ts|jpg)$/.test(name)) return new Response(null, { status: 404 });
+      const path = join(folder, name);
+      if (!existsSync(path)) return new Response(null, { status: 404 });
+      if (name !== 'master.m3u8') return new Response(Bun.file(path));
+      // YouTube's lists whole addresses, and the sidecar takes them as they are.
+      const text = (await Bun.file(path).text()).replace(/^([\w-]+\.m3u8)$/gm, `${origin}/$1`).replace(/URI="([\w-]+\.m3u8)"/g, `URI="${origin}/$1"`);
+      return new Response(text, { headers: { 'content-type': 'application/vnd.apple.mpegurl' } });
+    },
+  });
+
+  // Until there are segments to list there is nothing to play.
+  const deadline = Date.now() + 20_000;
+  while (!existsSync(join(folder, 'master.m3u8')) || !existsSync(join(folder, 'sound.m3u8'))) {
+    if (ffmpeg.exitCode !== null) throw new Error(`ffmpeg stopped with ${ffmpeg.exitCode}`);
+    if (Date.now() > deadline) throw new Error('ffmpeg wrote no stream in 20 s');
+    await Bun.sleep(200);
+  }
+
+  return {
+    address: `http://127.0.0.1:${server.port}`,
+    stop() {
+      ffmpeg.kill();
+      void server.stop(true);
+    },
+  };
+}

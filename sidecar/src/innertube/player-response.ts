@@ -173,7 +173,9 @@ export async function getPlayerEntry(
     cache.delete(key);
   } else {
     const cached = cache.get(key);
-    if (cached && Date.now() - cached.fetchedAt < TTL_MS) return cached;
+    // Never "it has not started yet" from memory: that stops being true at a moment of the host's
+    // choosing, and a waiting screen asks again well inside the TTL (F70).
+    if (cached && !cached.result.isUpcoming && Date.now() - cached.fetchedAt < TTL_MS) return cached;
 
     const pending = inFlight.get(key);
     if (pending) return pending;

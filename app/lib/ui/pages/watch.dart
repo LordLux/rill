@@ -1015,7 +1015,10 @@ class _ActionsState extends ConsumerState<_Actions> {
     // is actually known. A feed tile carries "1.8M views" and nothing more, and
     // re-shortening that would be inventing precision the response never had;
     // there the row shows YouTube's own string with no tooltip.
-    final exactViews = detail?.viewCount;
+    //
+    // And not on a stream that is on or has not started: that number is people there now ("38 waiting",
+    // "64 watching now"), and the short form would call them views.
+    final exactViews = detail == null || detail.isLive || detail.premiereAtMs != null ? null : detail.viewCount;
     final shortViews = exactViews == null
         ? null
         : formatCompactViews(exactViews);
