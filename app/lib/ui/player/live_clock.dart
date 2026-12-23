@@ -13,7 +13,8 @@ import 'controls.dart' show formatClock;
 /// What the control bar shows for a live stream instead of `1:23 / 4:56` (issue #58).
 ///
 /// Live: how long the stream has been on, and a red dot. Behind: how far, and a grey one. A 24/7
-/// station has no beginning worth counting from, so it shows no clock while it is live.
+/// station has no beginning worth counting from, so it shows no clock while it is live; nor does a
+/// stream on for more than [longestUptime], which is what YouTube calls most stations.
 class LiveClock extends StatefulWidget {
   const LiveClock({
     super.key,
@@ -30,6 +31,8 @@ class LiveClock extends StatefulWidget {
   final Duration Function() lag;
   final bool Function() isBehind;
   final VoidCallback onGoLive;
+
+  static const Duration longestUptime = Duration(days: 1);
 
   /// When the broadcast began; null when YouTube did not say.
   final DateTime? startedAt;
@@ -64,7 +67,7 @@ class _LiveClockState extends State<LiveClock> {
     final uptime = started == null ? null : DateTime.now().difference(started);
     final clock = behind
         ? '-${formatClock(widget.lagOverride ?? widget.lag())}'
-        : widget.isStation || uptime == null || uptime.isNegative
+        : widget.isStation || uptime == null || uptime.isNegative || uptime > LiveClock.longestUptime
             ? null
             : formatClock(uptime);
     final tokens = Theme.of(context).tokens;
@@ -127,14 +130,14 @@ const Key liveDotKey = ValueKey('player-live-dot');
 
 @Preview(name: 'Live clock')
 Widget liveClockPreview() {
-  Widget clock({required bool station, required int lag, bool known = true}) => Padding(
+  Widget clock({required bool station, required int lag, bool known = true, int days = 0}) => Padding(
         padding: const EdgeInsets.all(4),
         child: LiveClock(
           lag: () => Duration(seconds: lag),
           isBehind: () => lag > 0,
           onGoLive: () {},
           isStation: station,
-          startedAt: known ? DateTime.now().subtract(const Duration(hours: 1, minutes: 24, seconds: 7)) : null,
+          startedAt: known ? DateTime.now().subtract(Duration(days: days, hours: 1, minutes: 24, seconds: 7)) : null,
         ),
       );
   return MaterialApp(
@@ -147,6 +150,7 @@ Widget liveClockPreview() {
           clock(station: false, lag: 0),
           clock(station: false, lag: 13),
           clock(station: false, lag: 0, known: false),
+          clock(station: false, lag: 0, days: 190),
           clock(station: true, lag: 0),
           clock(station: true, lag: 13),
         ],

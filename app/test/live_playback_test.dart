@@ -250,6 +250,19 @@ void main() {
       expect(find.text('-0:13'), findsOneWidget);
     });
 
+    testWidgets('a stream on for more than a day has no clock until it is behind', (tester) async {
+      // MUTATION: drop the limit and CNN's round-the-clock stream reads 4570:32:54.
+      await pump(tester, startedAt: DateTime.now().subtract(const Duration(hours: 24, minutes: 1)));
+      expect(find.text('LIVE'), findsOneWidget);
+      expect(find.textContaining(':'), findsNothing);
+      lag = const Duration(seconds: 13);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('-0:13'), findsOneWidget);
+
+      await pump(tester, startedAt: DateTime.now().subtract(const Duration(hours: 23, minutes: 58)));
+      expect(find.textContaining('23:58:'), findsOneWidget);
+    });
+
     testWidgets('the keyboard reaches it and presses it', (tester) async {
       await pump(tester);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);

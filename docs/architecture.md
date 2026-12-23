@@ -930,7 +930,8 @@ and a bubble above the pointer names the time and the chapter. The code is
   duration live, and this follows it, not just the ones with a `startTimestamp`.
 - **The live clock counts from the wall, not from the engine** (issue #58, F69). Live:
   how long the stream has been on and a red dot; behind: `-0:13` and a grey one; a 24/7
-  station has no clock while live. It is behind from 1.5 s, and "live" is where the open
+  station has no clock while live, and neither has a stream on for more than a day, because
+  YouTube labels most round-the-clock streams LIVE. It is behind from 1.5 s, and "live" is where the open
   started, some 15 s after the broadcast. LIVE is always a button, so the keyboard does
   not lose it as it is pressed; the ticking number is kept from the screen reader, and the
   button's name says which of the two it is. Every open of a live stream is a new timeline,
