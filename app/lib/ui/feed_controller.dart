@@ -11,7 +11,6 @@ import '../domain/video_detail.dart';
 import '../data/rpc/client.dart';
 import '../data/scheduled_starts.dart';
 import 'auth_controller.dart';
-import 'video_info.dart';
 
 /// Which RPC family a surface needs beyond `{method, hasChips}`.
 ///
@@ -381,8 +380,6 @@ class FeedController extends Notifier<FeedState> {
           ),
       ],
     );
-    // A watch page visited before the start is remembered as it was then.
-    ref.invalidate(videoInfoProvider(next.id));
   }
 
   /// Home's entry point, unchanged in name, signature and behaviour — an alias

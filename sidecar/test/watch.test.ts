@@ -337,14 +337,77 @@ describe('video.info', () => {
     expect(detail.id).toBe(VIDEO_ID);
   });
 
-  test('a live video keeps a null duration rather than borrowing one', async () => {
-    const next = rawNextBody() as Record<string, unknown>;
-    (next as { videoDetails?: unknown }).videoDetails = { videoId: VIDEO_ID, isLive: true };
+  // The three states of one scheduled stream, in the shapes YouTube sent on 2026-12-23 (F70).
+  // `/next` says `isLive: true` in the first two, which is why only `/player` is asked.
+  describe('a scheduled stream', () => {
+    const START_SECONDS = 1_790_000_000;
+    const nextSaying = (count: string, date: string): unknown => {
+      const next = rawNextBody() as {
+        contents: {
+          twoColumnWatchNextResults: {
+            results: { results: { contents: { videoPrimaryInfoRenderer: Record<string, unknown> }[] } };
+          };
+        };
+      };
+      const primary = next.contents.twoColumnWatchNextResults.results.results.contents[0]!.videoPrimaryInfoRenderer;
+      delete primary.relativeDateText;
+      primary.dateText = { simpleText: date };
+      primary.viewCount = { videoViewCountRenderer: { viewCount: { runs: [{ text: count }] }, isLive: true } };
+      return next;
+    };
+    const waitingPlayer = {
+      playabilityStatus: {
+        status: 'LIVE_STREAM_OFFLINE',
+        reason: 'This live event will begin in 14 minutes.',
+        liveStreamability: {
+          liveStreamabilityRenderer: {
+            offlineSlate: { liveStreamOfflineSlateRenderer: { scheduledStartTime: String(START_SECONDS) } },
+            pollDelayMs: '15000',
+          },
+        },
+      },
+      videoDetails: { videoId: VIDEO_ID, lengthSeconds: '0', isUpcoming: true, isLiveContent: true },
+    };
+    const livePlayer = {
+      playabilityStatus: { status: 'OK' },
+      streamingData: { hlsManifestUrl: 'https://manifest.googlevideo.com/api/manifest/hls_variant/x/index.m3u8' },
+      videoDetails: { videoId: VIDEO_ID, lengthSeconds: '0', isLive: true, isLiveContent: true },
+    };
 
-    const deps = videoDeps({ next });
-    const detail = await getVideoInfo(deps, VIDEO_ID);
-    expect(detail.isLive).toBe(true);
-    expect(detail.durationSeconds).toBeNull();
+    beforeEach(() => forgetPlayerResponse());
+
+    test('waiting: not live, and when it starts', async () => {
+      const deps = videoDeps({ next: nextSaying('38 waiting', 'Scheduled for Dec 23, 2026') });
+      deps.resolve.bodies['/player:VISIONOS'] = waitingPlayer;
+      const detail = await getVideoInfo(deps, VIDEO_ID);
+      // MUTATION: read `/next`'s `isLive` and a waiting stream is announced as on.
+      expect(detail.isLive).toBe(false);
+      expect(detail.premiereAtMs).toBe(START_SECONDS * 1000);
+    });
+
+    test('on: live, with no start time and no duration', async () => {
+      const deps = videoDeps({ next: nextSaying('64 watching now', 'Started streaming 2 minutes ago') });
+      deps.resolve.bodies['/player:VISIONOS'] = livePlayer;
+      const detail = await getVideoInfo(deps, VIDEO_ID);
+      expect(detail.isLive).toBe(true);
+      expect(detail.premiereAtMs).toBeNull();
+      expect(detail.durationSeconds).toBeNull();
+    });
+
+    test('it starts between two looks: the second one says so', async () => {
+      const deps = videoDeps({ next: nextSaying('38 waiting', 'Scheduled for Dec 23, 2026') });
+      deps.resolve.bodies['/player:VISIONOS'] = waitingPlayer;
+      expect((await getVideoInfo(deps, VIDEO_ID)).isLive).toBe(false);
+      deps.resolve.bodies['/player:VISIONOS'] = livePlayer;
+      // MUTATION: serve the waiting answer from the cache and this stays false for five minutes.
+      expect((await getVideoInfo(deps, VIDEO_ID)).isLive).toBe(true);
+    });
+
+    test('/player will not answer: nobody is told it is on', async () => {
+      const deps = videoDeps({ next: nextSaying('38 waiting', 'Scheduled for Dec 23, 2026') });
+      deps.resolve.bodies = {};
+      expect((await getVideoInfo(deps, VIDEO_ID)).isLive).toBe(false);
+    });
   });
 });
 

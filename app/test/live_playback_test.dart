@@ -160,21 +160,6 @@ void main() {
     expect(engine.playing, isTrue);
   });
 
-  test('the waiting screen opens the video once it has started', () async {
-    await RpcClient.instance.call('test.reset', {});
-    final scheduled = video('started1').copyWith(premiereAtMs: DateTime.now().millisecondsSinceEpoch - 60000);
-    await player().open(scheduled);
-    expect(state().isUpcoming, isTrue);
-    // MUTATION: drop `_waitForPremiere` and it waits for a click that never comes.
-    final deadline = DateTime.now().add(const Duration(seconds: 5));
-    while (state().source == null && DateTime.now().isBefore(deadline)) {
-      await Future<void>.delayed(const Duration(milliseconds: 25));
-    }
-    expect(state().source, isNotNull);
-    expect(state().isUpcoming, isFalse);
-    expect(engine.opened, hasLength(1));
-  });
-
   test('an ordinary video never takes the live path', () async {
     await player().open(video('aaa'));
     engine.setPlaying(true);

@@ -594,6 +594,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     liveEdge.reset();
     _premiere?.dispose();
     _premiere = null;
+    _forgetOldDetails(item.id);
     state = state.copyWith(
       item: item,
       source: null,
@@ -896,7 +897,15 @@ class PlaybackController extends Notifier<PlaybackState> {
     await _engine.stop();
   }
 
-  /// The slate of a video that has not started opens it once it does (todo 121).
+  /// A scheduled or live video's details are fetched again when it is opened again (see [videoInfoProvider]).
+  void _forgetOldDetails(String videoId) {
+    final details = videoInfoProvider(videoId);
+    if (!ref.exists(details)) return;
+    final AsyncValue(:isLoading, :value) = ref.read(details);
+    if (!isLoading && value != null && (value.isLive || value.premiereAtMs != null)) ref.invalidate(details);
+  }
+
+  /// The slate of a video that has not started opens it once it does, however early or late (todo 121).
   ScheduledStarts? _premiere;
 
   Future<void> _waitForPremiere() async {
@@ -906,18 +915,19 @@ class PlaybackController extends Notifier<PlaybackState> {
     bool stillHere() => !_disposed && generation == _generation && state.isUpcoming;
     Future<VideoDetail> lookUp(String id) async =>
         VideoDetail.fromJson(await RpcClient.instance.call('video.info', {'videoId': id}) as Map<String, dynamic>);
-    var at = item.premiereAtMs;
-    if (at == null) {
-      try {
-        at = (await ref.read(videoInfoProvider(item.id).future)).premiereAtMs;
-      } on Object {
-        // No time known: the slate says "soon" and waits for the viewer.
-      }
-      if (at == null || !stillHere()) return;
+    int? at;
+    try {
+      at = (await ref.read(videoInfoProvider(item.id).future)).premiereAtMs;
+    } on Object {
+      // The tile's own time, then.
     }
+    if (!stillHere()) return;
+    // The slate says "soon" with no time at all, and that is looked at like one that is due now.
+    at ??= item.premiereAtMs ?? DateTime.now().millisecondsSinceEpoch;
     _premiere?.dispose();
     _premiere = ScheduledStarts(
       lookUp: lookUp,
+      pace: ScheduledStarts.waitingPace,
       onChanged: (next) {
         if (!stillHere()) return;
         ref.invalidate(videoInfoProvider(next.id));

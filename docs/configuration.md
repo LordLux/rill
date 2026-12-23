@@ -108,3 +108,13 @@ This document lists all the environment variables read across the Rill project (
 | `LOCALAPPDATA` | `data/update/`, `data/ytdlp/` | Windows local app data path |
 | `PATH` | `data/ytdlp/ytdlp_paths.dart` | System PATH for finding yt-dlp |
 | `FLUTTER_TEST` | `ui/smtc_controller.dart`, etc. | Dart test environment flag |
+
+## Fake live streams (`tools/fake-live/`)
+
+`tools/fake-live/main.ts` and `scheduled_start_test.dart` set these; only the made-up YouTube reads them.
+
+| Variable | File | Purpose |
+| --- | --- | --- |
+| `FAKE_LIVE_MEDIA` | `youtube.ts` | Address of the local pictures and stream (`stream.ts`). Unset: they point nowhere, which does for a test without a player |
+| `FAKE_LIVE_VIDEOS` | `youtube.ts` | JSON list that replaces the videos in `videos.ts` |
+| `FAKE_LIVE_TRACE` | `youtube.ts` | `1`: log every request on stderr, answered or refused |

@@ -127,7 +127,17 @@ void main() {
     expect(find.byKey(premiereNotifyKey), findsOneWidget);
     expect(tester.widget<FilledButton>(find.byKey(premiereNotifyKey)).onPressed, isNull,
         reason: 'the reminder is not wired to YouTube yet, so it does not pretend to be');
+    // MUTATION: shorten the count as for any video, and the people waiting read "38 views".
+    expect(find.text('38 waiting'), findsOneWidget);
  
+    disposeContainer();
+  });
+
+  testWidgets('a stream that has started since its tile was made is a live one', (tester) async {
+    await open(tester, 'live1');
+    // MUTATION: go by the tile, and its comments are "turned off".
+    expect(find.textContaining('This is a live stream', findRichText: true), findsOneWidget);
+
     disposeContainer();
   });
 

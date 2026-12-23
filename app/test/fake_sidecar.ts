@@ -112,8 +112,6 @@ const CHAPTERS = [
 
 /** A live stream: no duration, a start time — the shape the scrubber remaps. */
 const LIVE_ID = 'live1';
-/** Scheduled when a page listed it, on by the time anything asks about it (todo 121). */
-const STARTED_ID = 'started1';
 // Task 39: a video with three audio tracks. Its answer carries the one `audioTrackId` asked for
 // (the original when none, or one it does not have), in every variant's audioUrl.
 const TRACKS_ID = 'tracks1';
@@ -319,8 +317,7 @@ rl.on('line', (line) => {
       // A premiere, keyed on the video id rather than a mode so one test can
       // hold both an ordinary video and an upcoming one — which is what the feed
       // does, and what the watch page has to switch between.
-      const early = req.params?.videoId === STARTED_ID && opens.filter((o) => o.videoId === STARTED_ID).length === 1;
-      if (req.params?.videoId === PREMIERE_ID || early) {
+      if (req.params?.videoId === PREMIERE_ID) {
         process.stdout.write(JSON.stringify({
           id: req.id,
           error: { code: 'VIDEO_UPCOMING', message: 'Premieres in 9 days', retry: 'no' },
@@ -449,9 +446,10 @@ rl.on('line', (line) => {
           channelId: 'chan_001',
           channelAvatarUrl: null,
           subscriberText: '1.2M subscribers',
-          durationSeconds: videoId === STARTED_ID ? null : 600,
-          isLive: videoId === STARTED_ID,
-          viewCountText: '31,000,000 views',
+          durationSeconds: videoId === LIVE_ID ? null : 600,
+          isLive: videoId === LIVE_ID,
+          viewCountText: videoId === PREMIERE_ID ? '38 waiting' : '31,000,000 views',
+          viewCount: videoId === PREMIERE_ID ? 38 : null,
           publishedText: '16 years ago',
           publishedDateText: 'Dec 6, 2009',
           likeText: '1.1M',
@@ -967,7 +965,6 @@ rl.on('line', (line) => {
             canWatchLater: true,
             canAddToQueue: true,
           }));
-      if (mode === 'scheduled') items.push({ ...items[0], id: STARTED_ID, durationSeconds: null, premiereAtMs: Date.now() - 60_000 });
       process.stdout.write(JSON.stringify({ id: req.id, result: { items, continuation: null } }) + '\n');
     } else if (req.method === 'test.searchLog') {
       process.stdout.write(JSON.stringify({
