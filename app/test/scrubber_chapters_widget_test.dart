@@ -695,6 +695,26 @@ void main() {
       expect(drawn.length, lessThanOrEqualTo(4));
       expect(drawn.map((d) => d.rect.height).toSet(), {ScrubberMetrics.trackHeight});
     });
+
+    // The fake's stream is an hour old and this viewer has half an hour of it: the right half.
+    testBar('a click lands on that moment of the broadcast, never before what was read', (tester) async {
+      await pumpWatching(tester, queue: ['live1']);
+      engine.setPlaying(true);
+      engine.emitDuration(const Duration(minutes: 30));
+      await emit(tester, position: const Duration(minutes: 30), buffer: const Duration(minutes: 30));
+      final b = bar(tester);
+      engine.seeks.clear();
+      // MUTATION: drop the offset and three quarters along is 45:00, which was never read.
+      await tester.tapAt(b.at(0.75), kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      expect(engine.seeks.single.inSeconds, closeTo(15 * 60, 20));
+
+      await emit(tester, position: const Duration(minutes: 30));
+      engine.seeks.clear();
+      await tester.tapAt(b.at(0.2), kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      expect(engine.seeks.single, Duration.zero);
+    });
   });
 
   group('in every layout', () {

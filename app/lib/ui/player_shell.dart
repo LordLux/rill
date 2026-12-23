@@ -766,7 +766,11 @@ class MiniPlayer extends ConsumerWidget {
                   final hold = playback.hold;
                   final duration = hold?.duration ?? engine.duration;
                   final position = hold?.position ?? snapshot.data ?? Duration.zero;
-                  final value = duration > Duration.zero
+                  // A live stream has no length: what the engine calls one is how far it has read (F69).
+                  final live = playback.source != null && playback.source!.durationMs == null;
+                  final value = live
+                      ? 1.0
+                      : duration > Duration.zero
                       ? position.inMilliseconds / duration.inMilliseconds
                       : 0.0;
                   return LinearProgressIndicator(

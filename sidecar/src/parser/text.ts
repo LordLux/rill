@@ -100,21 +100,29 @@ export function bestImageUrl(node: Json): string | null {
 // Durations and counts
 // ---------------------------------------------------------------------------
 
-/** "10:02" → 602, "1:02:03" → 3723, "0:15" → 15. Anything else → null. */
+const DURATION_SEP = '[.,\\u00A0\\u202F\\u2009\\u0027 ]';
+const DURATION_PATTERN = new RegExp(
+  `^(?:\\d{1,3}(:[0-5]\\d){1,2}|(?:\\d{1,3}(?:${DURATION_SEP}\\d{3})+|\\d{4,})(:[0-5]\\d){2})$`,
+);
+
+/**
+ * "10:02" → 602, "1:02:03" → 3723, "0:15" → 15, "1,000,000:00:00" → 3600000000.
+ * Anything else → null.
+ */
 export function durationToSeconds(value: unknown): number | null {
   const raw = text(value);
-  if (!raw) return null;
-  if (!/^\d{1,3}(:[0-5]\d){1,2}$/.test(raw)) return null;
+  if (!raw || !DURATION_PATTERN.test(raw)) return null;
 
-  return raw
+  const seconds = raw
     .split(':')
-    .map(Number)
+    .map((part) => Number(part.replace(/\D/g, '')))
     .reduce((total, part) => total * 60 + part, 0);
+  return Number.isSafeInteger(seconds) ? seconds : null;
 }
 
 /** True when a badge/overlay string is a duration rather than a label. */
 export function looksLikeDuration(value: string): boolean {
-  return /^\d{1,3}(:[0-5]\d){1,2}$/.test(value);
+  return DURATION_PATTERN.test(value);
 }
 
 /** "1,234 videos" → 1234, "50 videos" → 50, "Mix" → null. */

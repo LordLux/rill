@@ -595,28 +595,84 @@ describe('the ladder as openPlayback wires it', () => {
         ANDROID: rawPlayerBody({ client: 'ANDROID', withN: false }),
       });
 
-      const source = await openPlayback({ session, ...noYtDlp }, { videoId: 'aqz-KE-bpKQ' });
+      let fetches = 0;
+      const fetchText = async (): Promise<string> => {
+        fetches += 1;
+        return '';
+      };
+      const source = await openPlayback({ session, ...noYtDlp, fetchText }, { videoId: 'aqz-KE-bpKQ' });
 
       expect(source.transport).toBe('plain');
+      // Neither half of the live path runs for an ordinary video.
+      expect(fetches).toBe(0);
       expect(source.variants[0]!.audioUrl).not.toBeNull();
       expect(session.calls).toEqual(['VISIONOS']);
     },
   );
 
-  test('a live response with an hlsManifestUrl uses it, signed rather than cast', async () => {
-    const session = fakeSession({
+  /** What `inlinePlaylist` packed, line by line. */
+  const unpack = (url: string): string[] => {
+    expect(url).toStartWith('data:application/vnd.apple.mpegurl;base64,');
+    return Buffer.from(url.slice(url.indexOf(',') + 1), 'base64').toString('utf8').split('\n');
+  };
+  const MASTER = [
+    '#EXTM3U',
+    '#EXT-X-INDEPENDENT-SEGMENTS',
+    '#EXT-X-MEDIA:URI="https://m.test/audio/233?c=VISIONOS",TYPE=AUDIO,GROUP-ID="233",NAME="Default",DEFAULT=YES,AUTOSELECT=YES',
+    '#EXT-X-MEDIA:URI="https://m.test/audio/234?c=VISIONOS",TYPE=AUDIO,GROUP-ID="234",NAME="Default",DEFAULT=YES,AUTOSELECT=YES',
+    '#EXT-X-STREAM-INF:BANDWIDTH=290288,CODECS="avc1.42C00B,mp4a.40.5",RESOLUTION=256x144,FRAME-RATE=30,AUDIO="233",CLOSED-CAPTIONS=NONE',
+    'https://m.test/itag/269/a.m3u8?c=VISIONOS',
+    '#EXT-X-STREAM-INF:BANDWIDTH=5421721,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080,FRAME-RATE=60,AUDIO="234",CLOSED-CAPTIONS=NONE',
+    'https://m.test/itag/301/a.m3u8?c=VISIONOS&n=RAWN',
+    '#EXT-X-STREAM-INF:BANDWIDTH=390288,CODECS="avc1.42C00B,mp4a.40.2",RESOLUTION=256x144,FRAME-RATE=30,AUDIO="234",CLOSED-CAPTIONS=NONE',
+    'https://m.test/itag/269/b.m3u8?c=VISIONOS',
+    '',
+  ].join('\n');
+  const liveSession = () =>
+    fakeSession({
       VISIONOS: rawPlayerBodyWithHlsManifest({ client: 'VISIONOS', isLive: true }),
       ANDROID: rawPlayerBody({ client: 'ANDROID', withN: false }),
     });
 
-    const source = await openPlayback({ session, ...noYtDlp }, { videoId: 'aqz-KE-bpKQ' });
+  test('a live master becomes one small playlist per quality, best first', async () => {
+    const source = await openPlayback(
+      { session: liveSession(), ...noYtDlp, fetchText: async () => MASTER },
+      { videoId: 'aqz-KE-bpKQ' },
+    );
 
     expect(source.transport).toBe('hls');
-    // No audio track in an HLS variant — the manifest carries its own.
-    expect(source.variants[0]!.audioUrl).toBeNull();
-    // Hard invariant 2: even a client that carries no cipher today goes through
-    // `sign`, not a bare cast, so a day it starts carrying one is not silent.
-    expect(source.variants[0]!.videoUrl).toContain('manifest.googlevideo.com');
+    expect(source.durationMs).toBeNull();
+    expect(source.variants.map((v) => [v.height, v.fps, v.itag, v.videoCodec, v.audioCodec])).toEqual([
+      [1080, 60, 301, 'avc1.640028', 'mp4a.40.2'],
+      // The two 144p entries differ by their sound alone; the better one is kept.
+      [144, 30, 269, 'avc1.42C00B', 'mp4a.40.2'],
+    ]);
+    const lines = unpack(source.variants[0]!.videoUrl);
+    // MUTATION: put the whole master in and mpv opens all of it again (F69).
+    expect(lines.filter((line) => line.startsWith('#EXT-X-STREAM-INF'))).toHaveLength(1);
+    expect(lines.filter((line) => line.startsWith('#EXT-X-MEDIA:'))).toEqual([
+      expect.stringContaining('URI="https://m.test/audio/234?c=VISIONOS"') as unknown as string,
+    ]);
+    // Hard invariant 2: each address inside went through `sign`, not only the master's.
+    expect(lines).toContain('https://m.test/itag/301/a.m3u8?c=VISIONOS&n=n%28RAWN%29');
+  });
+
+  test('a live master that cannot be read is handed over whole, signed rather than cast', async () => {
+    const failures: Array<() => Promise<string>> = [
+      async () => {
+        throw new Error('offline');
+      },
+      async () => '<html>not a playlist</html>',
+    ];
+    for (const fetchText of failures) {
+      resetPlayerCache();
+      forgetPlayerResponse();
+      const source = await openPlayback({ session: liveSession(), ...noYtDlp, fetchText }, { videoId: 'aqz-KE-bpKQ' });
+      expect(source.transport).toBe('hls');
+      expect(source.variants).toHaveLength(1);
+      expect(source.variants[0]!.audioUrl).toBeNull();
+      expect(source.variants[0]!.videoUrl).toContain('https://manifest.googlevideo.com');
+    }
   });
 });
 

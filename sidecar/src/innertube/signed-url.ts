@@ -14,7 +14,8 @@
  *
  * ## Two doors, not one
  *
- * `sign` is the only function that *runs the cipher*. There is one other
+ * `sign` is the only function that *runs the cipher*. (`inlinePlaylist`, at the
+ * end, only wraps addresses that already crossed it.) There is one other
  * constructor, `adoptExternallyDeciphered`, because ladder tier 4 delegates
  * extraction to `yt-dlp`, which deciphers with its own implementation and hands
  * back a finished URL — there is nothing left for us to transform. It is a
@@ -200,4 +201,31 @@ export function adoptExternallyDeciphered(url: string, tool: string): SignedUrl 
   }
   log.debug(`adopted a URL deciphered by ${tool}`);
   return parsed.toString() as SignedUrl;
+}
+
+/**
+ * A one-rendition HLS master as an address of its own: a `data:` URL, no server
+ * (`playback/live-manifest.ts` says why a live stream needs one).
+ *
+ * The third door, and it signs nothing: every address inside has already crossed [sign], which
+ * is what the parameter types say. The app hands it to mpv as it is (`MediaKitEngine._openInline`,
+ * `architecture.md` F69). **Base64 hides the `ip=` inside from
+ * anything that strikes addresses by their shape**, so the app's `redactStreamIp` strikes the
+ * whole payload.
+ */
+export function inlinePlaylist(
+  picture: { streamInf: string; url: SignedUrl },
+  audio: { media: string; placeholder: string; url: SignedUrl } | null,
+): SignedUrl {
+  const lines = [
+    '#EXTM3U',
+    '#EXT-X-INDEPENDENT-SEGMENTS',
+    // A function, so a `$` in the address is not a replacement pattern.
+    ...(audio ? [audio.media.replace(audio.placeholder, () => audio.url)] : []),
+    picture.streamInf,
+    picture.url,
+    '',
+  ];
+  const payload = Buffer.from(lines.join('\n'), 'utf8').toString('base64');
+  return `data:application/vnd.apple.mpegurl;base64,${payload}` as SignedUrl;
 }
