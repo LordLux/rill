@@ -49,7 +49,7 @@ class SurfaceConfig {
   /// `chipBars[surface]` is never written for a surface that has none.
   final bool hasChips;
 
-  /// Whether an empty, unfiltered first page is ambiguous enough to need
+  /// Whether an empty first page is ambiguous enough to need
   /// `auth.verify` — home and subscriptions both go empty for "no
   /// recommendations yet" and for "the session is degraded", and only
   /// `auth.verify` tells those apart (protocol.md §3.1). Search's empty page
@@ -477,10 +477,10 @@ class FeedController extends Notifier<FeedState> {
       // explain — no recommendations yet, or a session the server stopped
       // honouring. Search has no such ambiguity: an empty page just means no
       // results, so this never runs there (`config.checkAuthOnEmpty`).
-      if (config.checkAuthOnEmpty &&
-          (response['items'] as List?)?.isEmpty == true &&
-          !isLoadMore &&
-          chipToken == null) {
+      //
+      // Under any chip, "All" (the empty token) included: a dead session empties
+      // every one of them, and "Nothing here yet." is the wrong thing to say then.
+      if (config.checkAuthOnEmpty && (response['items'] as List?)?.isEmpty == true && !isLoadMore) {
         final authResponse = await RpcClient.instance.call('auth.verify', {});
         if (generation != _generation) return;
         final stateStr = authResponse['state'] as String?;

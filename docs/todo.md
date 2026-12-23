@@ -20,36 +20,6 @@ finished and deleted, it would hand the same number out twice.
 
 ## Now
 
-### 125. Signed-in sessions expire after 10–20 minutes, and degraded-session handling misses three cases
-
-Reported 2026-12-22 during Task 42 hand-off: a fresh WebView2 sign-in succeeds immediately (home
-returns 90+ tiles; likes, Watch Later, subscribe and comment votes all land), then degrades — twice
-within ~10–23 minutes, and in a later run surviving ~3 hours (a like landed nearly 3 hours after
-sign-in) before `/like/like` answered HTTP `401` ~48 minutes later (`loggedOut=true` and
-`backgroundPromoRenderer` on Home, HTTP `401` on `/like/like` and `/subscription/unsubscribe`,
-`STATUS_FAILED` on `/browse/edit_playlist`).
-
-**Likely root cause:** every captured WebView2 jar includes Google's short-lived rotating cookies
-(`__Secure-1PSIDTS`, `__Secure-3PSIDTS`). Browsers keep them alive via `Set-Cookie` responses and
-`accounts.google.com/RotateCookies`, whereas `youtubei.js`'s `HTTPClient` holds the initial cookie
-string statically forever and ignores `Set-Cookie`. Measure against a live session whether updating
-cookies from `Set-Cookie`, calling `RotateCookies`, or omitting `*PSIDTS` keeps the session valid.
-
-**Three degraded-session handling gaps found in the same run:**
-1. `FeedController` (`app/lib/ui/feed_controller.dart`) only runs `auth.verify` on an empty feed
-   when `chipToken == null` — selecting any chip including **"All"** (`chipToken == ""`) skips
-   `auth.verify` and shows *"Nothing here yet."* instead of *"Your session expired"*.
-2. `/subscription/subscribe` (`sidecar/src/actions/interaction.ts`) answers HTTP 200 with a sign-in
-   modal and no top-level `status` field when degraded; `assertSucceeded`
-   (`sidecar/src/actions/shared.ts`) treats missing `status` as success, logging `subscribed` and
-   flipping the UI to *Subscribed* until *Unsubscribe* throws HTTP `401`.
-3. HTTP `401` on write actions (`interaction.ts`) neither logs `error.info` (response body) nor
-   triggers `auth.verify`, leaving the top bar showing the viewer as signed in after writes fail.
-
-**Done when:** a fresh WebView2 login stays valid past the 20-minute rotation window, empty home on
-any chip (including `"All"`) triggers `auth.verify`, degraded `/subscription/subscribe` is rejected
-instead of reporting success, and write `401`s log their body and re-verify auth.
-
 ### 44. Leaving audio-only can wedge: "playing", and nothing moves
 
 **Reported 2026-09-25, rare, never caught live, cause unknown.** Switching from
@@ -172,7 +142,9 @@ Two causes are still unknown; neither blocks anything.
    Record the answer in `architecture.md` and keep or drop the retry accordingly.
    Since 2026-11-17 the sidecar also logs `degraded home response: loggedOut=…`
    on each such attempt (F64): `true` means YouTube had not taken the cookies as a
-   login yet, `false` means it did and sent an empty home page.
+   login yet, `false` means it did and sent an empty home page. Since 2026-12-23
+   the page also waits for Google to finish binding the session before it copies the
+   jar (F68), so an attempt that is refused now is not the unfinished jar.
 2. **Comment votes: which failure it was is unmeasured.** The list is now
    re-fetched on every identity change, so a vote is always made on rows fetched
    under the identity voting, and the user confirmed votes stick. What the old

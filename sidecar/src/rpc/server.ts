@@ -788,6 +788,9 @@ async function handleRequest(request: RpcRequest) {
     if (nameOf(error) === 'AbortError') {
       // Aborted, don't send a response
     } else {
+      // YouTube refused the session on a call that needed it. The app asks
+      // `auth.status` when it sees this code; that has to be a fresh measurement.
+      if (hasCode(error, 'AUTH_REQUIRED')) browseAuth.doubt();
       emitError(id, error);
     }
   } finally {

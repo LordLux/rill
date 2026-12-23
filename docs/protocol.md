@@ -1940,7 +1940,7 @@ them has a `retry` value:
 
 | Code | `retry` | UI response |
 | --- | --- | --- |
-| `AUTH_REQUIRED` | `no` | Login flow |
+| `AUTH_REQUIRED` | `no` | Login flow. Also what a write answers when YouTube refuses the session it was sent with; the app then asks `auth.status` again (`architecture.md` §2.5) |
 | `BAD_REQUEST` | `no` | This is a client bug. Surface it — never retry, never swallow |
 | `STREAM_UNAVAILABLE` | `user` | "Unavailable" state on the video, with a retry affordance |
 | `VIDEO_UPCOMING` | `no` | The premiere slate: thumbnail, scheduled time, reminder. **Not** an error state |

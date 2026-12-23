@@ -28,10 +28,9 @@
  * explanation after all and the stop condition should be raised for real.
  */
 
-import { RpcError, messageOf } from '../errors.ts';
 import { logger } from '../log.ts';
 import type { Session } from '../innertube/session.ts';
-import { assertSucceeded, requireCookie } from './shared.ts';
+import { assertSucceeded, executeSignedIn, requireCookie } from './shared.ts';
 
 const log = logger('action');
 
@@ -57,15 +56,10 @@ async function setRating(
 ): Promise<Record<string, never>> {
   requireCookie(session, method);
 
-  let response: unknown;
-  try {
-    // `target` is an object, `{ videoId }` — not the bare video-id string a
-    // first version of this sent (see the file doc comment for why that
-    // looked plausible and was not).
-    response = await session.execute(RATING_ENDPOINT[target], { target: { videoId } });
-  } catch (error) {
-    throw new RpcError('UPSTREAM_ERROR', `${method} on ${videoId}: ${messageOf(error)}`);
-  }
+  // `target` is an object, `{ videoId }` — not the bare video-id string a
+  // first version of this sent (see the file doc comment for why that
+  // looked plausible and was not).
+  const response = await executeSignedIn(session, RATING_ENDPOINT[target], { target: { videoId } }, `${method} on ${videoId}`);
 
   assertSucceeded(response, `${method} on ${videoId}`);
   log.info(`${method} ${videoId} -> ${target}`);
@@ -91,18 +85,13 @@ export async function subscribe(
 ): Promise<Record<string, never>> {
   requireCookie(session, 'action.subscribe');
 
-  let response: unknown;
-  try {
-    // No `params` sent. youtubei.js's own `InteractionManager.subscribe` always
-    // sends a literal opaque params blob (`'EgIIAhgA'`) alongside `channelIds`;
-    // `SubscribeRequest`'s own type makes it optional, and guessing a wrong
-    // opaque value seemed worse than a bare request that either works or fails
-    // cleanly. If live testing shows subscribing fails where it should not,
-    // that blob is the first thing to try adding back.
-    response = await session.execute('/subscription/subscribe', { channelIds: [channelId] });
-  } catch (error) {
-    throw new RpcError('UPSTREAM_ERROR', `action.subscribe to ${channelId}: ${messageOf(error)}`);
-  }
+  // No `params` sent. youtubei.js's own `InteractionManager.subscribe` always
+  // sends a literal opaque params blob (`'EgIIAhgA'`) alongside `channelIds`;
+  // `SubscribeRequest`'s own type makes it optional, and guessing a wrong
+  // opaque value seemed worse than a bare request that either works or fails
+  // cleanly. If live testing shows subscribing fails where it should not,
+  // that blob is the first thing to try adding back.
+  const response = await executeSignedIn(session, '/subscription/subscribe', { channelIds: [channelId] }, `action.subscribe to ${channelId}`);
 
   assertSucceeded(response, `subscribing to ${channelId}`);
   log.info(`subscribed to ${channelId}`);
@@ -115,12 +104,7 @@ export async function unsubscribe(
 ): Promise<Record<string, never>> {
   requireCookie(session, 'action.unsubscribe');
 
-  let response: unknown;
-  try {
-    response = await session.execute('/subscription/unsubscribe', { channelIds: [channelId] });
-  } catch (error) {
-    throw new RpcError('UPSTREAM_ERROR', `action.unsubscribe from ${channelId}: ${messageOf(error)}`);
-  }
+  const response = await executeSignedIn(session, '/subscription/unsubscribe', { channelIds: [channelId] }, `action.unsubscribe from ${channelId}`);
 
   assertSucceeded(response, `unsubscribing from ${channelId}`);
   log.info(`unsubscribed from ${channelId}`);

@@ -43,6 +43,7 @@ import 'ui/player/launch_probe.dart';
 import 'ui/player_shell.dart';
 import 'ui/queue_controller.dart';
 import 'ui/semantics_probe.dart';
+import 'ui/session_probe.dart';
 import 'ui/standby_probe.dart';
 import 'ui/scroll_step.dart';
 import 'ui/session_restore.dart';
@@ -82,6 +83,14 @@ Future<void> main() async {
   // youtube.com, and exits. No account, no credentials.
   if (Platform.environment['RILL_AUTH_PROBE'] == '1') {
     runAuthProbe();
+    return;
+  }
+
+  // `RILL_SESSION_PROBE=<minutes,…>` renews the session in a WebView2 profile, asks
+  // YouTube about it, and exits. Names and verdicts only (`ui/session_probe.dart`).
+  final sessionProbe = Platform.environment['RILL_SESSION_PROBE']?.trim();
+  if (sessionProbe != null && sessionProbe.isNotEmpty) {
+    runSessionProbe(sessionProbe);
     return;
   }
 
@@ -206,6 +215,9 @@ Future<void> main() async {
   unawaited(container.read(authProvider.notifier).restore());
   // And again whenever the sidecar comes back from an exit or a restart.
   restoreAuthWhenSidecarRestarts(container);
+  // And measured again when YouTube refuses a call that needed the account.
+  recheckAuthWhenRefused(container);
+  keepSessionRenewed(container);
   // `RILL_COOKIE_DUMP=1`: the WebView2 jar, names only (Task 33 §1).
   unawaited(dumpCookieJar('startup'));
   // After the account (above), and not awaited: the last session's queue and page, if this start is to bring them

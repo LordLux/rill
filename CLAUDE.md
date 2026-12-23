@@ -986,6 +986,9 @@ the answer.
   app sets on the sidecar is re-sent from `RpcClient.onRestarted`
   (`restoreAuthWhenSidecarRestarts`); a new thing the sidecar remembers goes there too.
   yt-dlp restarts it only when `YT_DLP_PATH` changes. Playback sessions are `todo.md` 96.
+- **The session is bound to the WebView that signed in, and only that WebView can renew it — 2026-12-23.** Do not copy
+  the jar at the first complete read (Google replaces `*PSIDTS` a second later and the old one dies within minutes), and do
+  not try to renew from the sidecar: it has no key. `LoginPage._settled`, `WebSessionCookies.renew`, `architecture.md` F68.
 - **The session snapshot is removed before it is applied, and its writer starts after — 2026-11-09.** The app ends with
   `TerminateProcess`, so what a restart reads was written as things changed (`SessionWriter`, only while the setting is on).
   `restoreSessionOnStart` clears the stored copy first so a snapshot that crashes the app cannot be read again, and a

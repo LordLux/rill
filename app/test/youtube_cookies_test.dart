@@ -147,6 +147,11 @@ void main() {
       expect(line, isNot(contains('Europe.Rome')));
     });
 
+    test('a header reads back as the jar it was made from, values with `=` in them included', () {
+      const jar = {'SAPISID': 'a/b', 'SID': 'g.a000=', 'PREF': 'tz=Europe.Rome'};
+      expect(parseCookieHeader(cookieHeader(jar)), jar);
+    });
+
     test('says what is missing, which is what the log is for', () {
       expect(describe({'SID': 'x'}), contains('missing SAPISID'));
     });

@@ -45,6 +45,12 @@ class RpcClient {
   /// is logged, not thrown.
   Future<void> Function()? onRestarted;
 
+  /// Called when the sidecar refuses a call with `AUTH_REQUIRED`: there is no session,
+  /// or YouTube has stopped honouring the one there is. The app's idea of who is signed
+  /// in may be out of date then, and nothing else tells it. The caller still gets its
+  /// error; this is not awaited.
+  void Function()? onAuthRequired;
+
   /// Set when the next successful start is a restart, so [onRestarted] fires.
   bool _restartedStart = false;
 
@@ -522,6 +528,7 @@ class RpcClient {
               err['message'] as String,
               retryMode,
             ));
+            if (err['code'] == 'AUTH_REQUIRED') onAuthRequired?.call();
           } else {
             completer.complete(msg['result']);
           }
@@ -666,11 +673,18 @@ class RpcClient {
   Future<void> restart() async {
     // `killForTest` clears these for the next test; a restart is not that.
     final hook = onRestarted;
+    final authHook = onAuthRequired;
     final mock = mockCommand;
+    // The process going away is the only answer these will get, as in [_handleExit].
+    final inFlight = _pending.values.toList();
     await killForTestAndWait();
     onRestarted = hook;
+    onAuthRequired = authHook;
     mockCommand = mock;
     _restartedStart = true;
+    for (final completer in inFlight) {
+      completer.completeError(RpcException('UPSTREAM_ERROR', 'Sidecar restarted', RpcRetryMode.auto));
+    }
     await start();
   }
 
@@ -689,6 +703,7 @@ class RpcClient {
     mockCommand = null;
     _restartedStart = false;
     onRestarted = null;
+    onAuthRequired = null;
     _isFatalError = false;
     _isDisposed = false; // Reset for next test
   }

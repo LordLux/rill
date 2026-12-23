@@ -53,13 +53,13 @@
  * that is all that is known.
  */
 
-import { RpcError, messageOf } from '../errors.ts';
+import { RpcError } from '../errors.ts';
 import { logger } from '../log.ts';
 import type { Session } from '../innertube/session.ts';
 import { parseComments } from '../parser/comments.ts';
 import { get, str } from '../parser/tree.ts';
 import type { Comment } from '../types.ts';
-import { requireCookie } from './shared.ts';
+import { executeSignedIn, requireCookie } from './shared.ts';
 
 const log = logger('action');
 
@@ -132,15 +132,10 @@ export async function postComment(
   requireCookie(session, 'action.postComment');
   requireLength(commentText, 'action.postComment');
 
-  let response: unknown;
-  try {
-    response = await session.execute('/comment/create_comment', {
-      createCommentParams: createParams,
-      commentText,
-    });
-  } catch (error) {
-    throw new RpcError('UPSTREAM_ERROR', `action.postComment: ${messageOf(error)}`);
-  }
+  const response = await executeSignedIn(session, '/comment/create_comment', {
+    createCommentParams: createParams,
+    commentText,
+  }, 'action.postComment');
 
   const status = str(get(response, 'actionResult', 'status'));
   if (status !== null && status !== 'STATUS_SUCCEEDED') {
@@ -161,15 +156,10 @@ export async function replyToComment(
   requireCookie(session, 'action.replyToComment');
   requireLength(commentText, 'action.replyToComment');
 
-  let response: unknown;
-  try {
-    response = await session.execute('/comment/create_comment_reply', {
-      createReplyParams: replyParams,
-      commentText,
-    });
-  } catch (error) {
-    throw new RpcError('UPSTREAM_ERROR', `action.replyToComment: ${messageOf(error)}`);
-  }
+  const response = await executeSignedIn(session, '/comment/create_comment_reply', {
+    createReplyParams: replyParams,
+    commentText,
+  }, 'action.replyToComment');
 
   const status = str(get(response, 'actionResult', 'status'));
   if (status !== null && status !== 'STATUS_SUCCEEDED') {
@@ -185,12 +175,7 @@ export async function deleteComment(
 ): Promise<Record<string, never>> {
   requireCookie(session, 'action.deleteComment');
 
-  let response: unknown;
-  try {
-    response = await session.execute('/comment/perform_comment_action', { action: deleteParams });
-  } catch (error) {
-    throw new RpcError('UPSTREAM_ERROR', `action.deleteComment: ${messageOf(error)}`);
-  }
+  const response = await executeSignedIn(session, '/comment/perform_comment_action', { action: deleteParams }, 'action.deleteComment');
 
   const status = str(get(response, 'actions', '0', 'removeCommentAction', 'actionResult', 'status'));
   if (status !== null && status !== 'STATUS_SUCCEEDED') {
@@ -230,12 +215,7 @@ export async function rateComment(
 ): Promise<Record<string, never>> {
   requireCookie(session, 'action.rateComment');
 
-  let response: unknown;
-  try {
-    response = await session.execute('/comment/perform_comment_action', { action: params });
-  } catch (error) {
-    throw new RpcError('UPSTREAM_ERROR', `action.rateComment: ${messageOf(error)}`);
-  }
+  const response = await executeSignedIn(session, '/comment/perform_comment_action', { action: params }, 'action.rateComment');
 
   // `actionResults` — **plural**, and a sibling of `actions` rather than nested
   // inside one: `[{status: 'STATUS_SUCCEEDED', feedback: 'FEEDBACK_LIKE'}]`.

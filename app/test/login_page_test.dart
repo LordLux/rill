@@ -66,6 +66,9 @@ class ScriptedJar implements WebSessionCookies {
 
   @override
   Future<void> clear() async => clears++;
+
+  @override
+  Future<Map<String, String>?> renew() async => fail('the login page signs in, it does not renew');
 }
 
 const Map<String, String> completeJar = {'SAPISID': 'a', 'SID': 'b'};
@@ -151,7 +154,7 @@ void main() {
       final auth = ScriptedAuth([AuthStatus.degraded, AuthStatus.authenticated]);
       await openLogin(tester, auth, ScriptedJar([completeJar]));
 
-      await elapse(tester, const Duration(milliseconds: 2400)); // the poll, then into the wait
+      await elapse(tester, const Duration(milliseconds: 5600)); // the poll, the jar settling, then into the wait
       expect(auth.cookies, hasLength(1));
       expect(find.text('Checking with YouTube…'), findsWidgets);
       expect(find.textContaining(emptyFeedMessage), findsNothing);
@@ -228,7 +231,8 @@ void main() {
     testWidgets('each attempt reads the jar afresh and sends what it holds now', (tester) async {
       final auth = ScriptedAuth([AuthStatus.degraded, AuthStatus.authenticated]);
       final jar = ScriptedJar([
-        completeJar,
+        // The first read and the 3 s of the same jar that count as finished.
+        ...List.filled(7, completeJar),
         {...completeJar, 'LOGIN_INFO': 'c'},
       ]);
       final opened = await openLogin(tester, auth, jar);
@@ -240,6 +244,39 @@ void main() {
 
       expect(auth.cookies.first, isNot(contains('LOGIN_INFO')));
       expect(auth.cookies.last, contains('LOGIN_INFO=c'));
+    });
+
+    testWidgets('the session is copied after Google has bound it, not before (F68)', (tester) async {
+      // Measured 2026-12-22: `*PSIDTS` as first set, then replaced within two seconds
+      // together with `*PSIDRTS`. Mutation: without the wait `old` is sent and stored.
+      final auth = ScriptedAuth([AuthStatus.authenticated]);
+      final first = {...completeJar, '__Secure-1PSIDTS': 'old'};
+      final opened = await openLogin(tester, auth, ScriptedJar([
+        first,
+        first,
+        first,
+        {...completeJar, '__Secure-1PSIDTS': 'new', '__Secure-1PSIDRTS': 'r'},
+      ]));
+
+      for (var i = 0; i < 100 && !opened.popped; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+
+      expect(opened.result, true);
+      expect(auth.cookies.single, contains('__Secure-1PSIDTS=new'));
+    });
+
+    testWidgets('a jar that never stops changing is still sent', (tester) async {
+      final auth = ScriptedAuth([AuthStatus.authenticated]);
+      final opened = await openLogin(tester, auth, ScriptedJar([
+        for (var i = 0; i < 60; i++) {...completeJar, 'SIDCC': '$i'},
+      ]));
+
+      await elapse(tester, const Duration(seconds: 14));
+
+      expect(opened.popped, isTrue);
+      expect(auth.cookies, hasLength(1));
     });
 
     testWidgets('a jar that is not complete never reaches signIn', (tester) async {
