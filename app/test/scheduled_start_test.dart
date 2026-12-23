@@ -12,14 +12,17 @@ import 'package:rill/data/rpc/client.dart';
 import 'package:rill/data/scheduled_starts.dart';
 import 'package:rill/domain/feed_item.dart';
 import 'package:rill/domain/youtube_link.dart';
+import 'package:rill/ui/captions_controller.dart';
 import 'package:rill/ui/feed_controller.dart';
 import 'package:rill/ui/playback_controller.dart';
+import 'package:rill/ui/video_info.dart';
 
 import 'fake_engine.dart';
 
 const id = 'scheduled00';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late FakeEngine engine;
   late ProviderContainer container;
   PlaybackState state() => container.read(playbackProvider);
@@ -66,9 +69,13 @@ void main() {
   for (final (host, announced) in [('late', const Duration(minutes: -1)), ('early', const Duration(hours: 1))]) {
     test('the waiting screen opens the stream once it is on: the host is $host', () async {
       await boot(announced: announced);
+      CaptionsState captions() => container.read(captionsProvider);
+      captions();
       await container.read(playbackProvider.notifier).open(placeholderVideoItem(id));
       expect(state().isUpcoming, isTrue);
       expect(engine.opened, isEmpty);
+      await until(() => !captions().isLoadingTracks);
+      expect(captions().tracks, isEmpty);
 
       // MUTATION: take `isLive` from the watch page alone and this waits for ever.
       await until(() => engine.opened.isNotEmpty);
@@ -77,8 +84,37 @@ void main() {
       expect(state().error, isNull);
       expect(state().item!.isLive, isTrue);
       expect(state().source!.variants.map((variant) => variant.height), [720, 360]);
+
+      // MUTATION: ask for them only when the video changes.
+      await until(() => captions().tracks.isNotEmpty);
+      expect(captions().tracks.map((track) => track.languageCode), ['en']);
     }, timeout: const Timeout(Duration(minutes: 2)));
   }
+
+  test('opened again once it is on, its page does not keep what it said before', () async {
+    // Nobody stays to wait for it.
+    ScheduledStarts.waitingPace = (_, _) => const Duration(hours: 1);
+    await boot(announced: const Duration(minutes: 5));
+    final playback = container.read(playbackProvider.notifier);
+    final page = container.listen(videoInfoProvider(id), (_, _) {});
+    await playback.open(placeholderVideoItem(id));
+    await until(() => page.read().hasValue);
+    expect(page.read().value!.viewCountText, '23 waiting');
+
+    Future<bool> isOn() async =>
+        (await RpcClient.instance.call('video.info', {'videoId': id}) as Map<String, dynamic>)['isLive'] as bool;
+    while (!await isOn()) {}
+    await playback.open(placeholderVideoItem(id));
+    // MUTATION: open it without forgetting its details.
+    await until(() => page.read().value!.isLive);
+    expect(page.read().value!.viewCountText, '64 watching now');
+    expect(page.read().value!.premiereAtMs, isNull);
+
+    // Those are a moment's, too.
+    final again = playback.open(placeholderVideoItem(id));
+    expect(page.read().isLoading, isTrue);
+    await again;
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   Future<void> turnsLive(NotifierProvider<FeedController, FeedState> list, {required bool hasTime}) async {
     VideoItem? tile() => container.read(list).items.whereType<VideoItem>().where((item) => item.id == id).firstOrNull;

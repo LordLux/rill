@@ -12,7 +12,7 @@ import { join } from 'node:path';
 export interface LiveStream {
   /** What `FAKE_LIVE_MEDIA` is set to. */
   address: string;
-  stop(): void;
+  stop(): Promise<void>;
 }
 
 export async function startStream(folder: string, pictures: readonly string[]): Promise<LiveStream> {
@@ -69,9 +69,10 @@ export async function startStream(folder: string, pictures: readonly string[]): 
 
   return {
     address: `http://127.0.0.1:${server.port}`,
-    stop() {
+    async stop() {
       ffmpeg.kill();
-      void server.stop(true);
+      await Promise.all([ffmpeg.exited, server.stop(true)]);
+      rmSync(folder, { recursive: true, force: true });
     },
   };
 }

@@ -594,6 +594,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     liveEdge.reset();
     _premiere?.dispose();
     _premiere = null;
+    _forgetOldDetails(item.id);
     state = state.copyWith(
       item: item,
       source: null,
@@ -894,6 +895,14 @@ class PlaybackController extends Notifier<PlaybackState> {
     if (_disposed) return;
     if (state.isUpcoming) unawaited(_waitForPremiere());
     await _engine.stop();
+  }
+
+  /// A scheduled or live video's details are fetched again when it is opened again (see [videoInfoProvider]).
+  void _forgetOldDetails(String videoId) {
+    final details = videoInfoProvider(videoId);
+    if (!ref.exists(details)) return;
+    final AsyncValue(:isLoading, :value) = ref.read(details);
+    if (!isLoading && value != null && (value.isLive || value.premiereAtMs != null)) ref.invalidate(details);
   }
 
   /// The slate of a video that has not started opens it once it does, however early or late (todo 121).

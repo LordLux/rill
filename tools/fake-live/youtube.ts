@@ -84,6 +84,11 @@ function player(video: FakeVideo): unknown {
   return {
     playabilityStatus: { status: 'OK', playableInEmbed: true },
     streamingData: { expiresInSeconds: '21540', adaptiveFormats: [], hlsManifestUrl: `${media}/master.m3u8` },
+    captions: {
+      playerCaptionsTracklistRenderer: {
+        captionTracks: [{ baseUrl: `https://www.youtube.com/api/timedtext?v=${video.id}&lang=en`, name: run('English'), vssId: '.en', languageCode: 'en' }],
+      },
+    },
     videoDetails: { ...videoDetails, isLive: true },
   };
 }
@@ -205,6 +210,7 @@ function answer(url: URL, body: string | null): { type: string; text: string } |
   if (url.hostname.endsWith('youtube.com') || url.hostname === 'youtubei.googleapis.com') {
     if (url.pathname === '/sw.js_data') return { type: 'application/json', text: sessionData() };
     if (url.pathname === '/iframe_api') return { type: 'text/javascript', text: String.raw`var scriptUrl = 'https:\/\/www.youtube.com\/s\/player\/fa4e11fe\/www-widgetapi.vflset\/www-widgetapi.js';` };
+    if (url.pathname === '/api/timedtext') return json({ events: [{ tStartMs: 0, dDurationMs: 3_600_000, segs: [{ utf8: 'A made-up caption.' }] }] });
     if (url.pathname.startsWith('/s/player/')) return { type: 'text/javascript', text: 'var _yt_player={};(function(g){var a={signatureTimestamp:20000,b:1};})(_yt_player);' };
     const endpoint = /^\/youtubei\/v1\/(.+)$/.exec(url.pathname)?.[1];
     if (endpoint === undefined) return null;

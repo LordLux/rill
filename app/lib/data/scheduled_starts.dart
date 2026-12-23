@@ -53,8 +53,8 @@ class ScheduledStarts {
   /// The waiting screen's, where someone is sitting in front of it. It looks before the start as well,
   /// because a host can go on early or move it.
   ///
-  /// A twentieth of the distance to the announced start: every 15 s around it, as YouTube's own player
-  /// does (`pollDelayMs`, F70), and every 5 minutes at the most. That is some 70 looks in the first
+  /// A twentieth of the distance to the announced start: every 15 s around it, which is YouTube's own
+  /// `pollDelayMs` (F70), and every 5 minutes at the most. That is some 70 looks in the first
   /// hour after it, and anonymous calls are throttled at about 180 an hour (F20).
   static StartPace waitingPace = (late, _) {
     const least = Duration(seconds: 15);

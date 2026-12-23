@@ -252,9 +252,12 @@ class CaptionsController extends Notifier<CaptionsState> {
       _styleDebounce?.cancel();
     });
 
-    ref.listen(playbackProvider.select((playback) => playback.item?.id), (previous, next) {
-      if (previous == next) return;
-      unawaited(_load(next));
+    ref.listen(playbackProvider.select((playback) => (playback.item?.id, playback.isUpcoming)), (previous, next) {
+      // A scheduled video has none until it starts, so they are asked for again then.
+      final (id, isUpcoming) = next;
+      final started = previous != null && previous.$2 && !isUpcoming;
+      if (previous?.$1 == id && !started) return;
+      unawaited(_load(id));
     });
 
     final current = ref.read(playbackProvider).item?.id;

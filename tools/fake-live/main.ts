@@ -12,6 +12,7 @@
  */
 
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startStream } from './stream.ts';
 import { videos } from './videos.ts';
@@ -34,7 +35,8 @@ if (!existsSync(join(release, 'rill.exe'))) {
 const roaming = process.env['APPDATA'];
 if (!roaming) throw new Error('APPDATA is not set');
 
-const stream = startStream(join(folder, 'stream'), videos.map((video) => video.id));
+// Not under `app`: something written there every second keeps the analyser busy, and the lint gate never ends.
+const stream = startStream(join(tmpdir(), 'rill-fake-live'), videos.map((video) => video.id));
 // Awaited below; without this a failure before then ends the process with no message of its own.
 stream.catch(() => {});
 
@@ -79,5 +81,5 @@ const running = Bun.spawn([exe], {
 });
 console.error(`fake-live: running, pid ${running.pid}; close the window to stop`);
 await running.exited;
-stop();
+await stop();
 process.exit(0);

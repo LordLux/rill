@@ -133,6 +133,14 @@ void main() {
     disposeContainer();
   });
 
+  testWidgets('a stream that has started since its tile was made is a live one', (tester) async {
+    await open(tester, 'live1');
+    // MUTATION: go by the tile, and its comments are "turned off".
+    expect(find.textContaining('This is a live stream', findRichText: true), findsOneWidget);
+
+    disposeContainer();
+  });
+
   testWidgets('an ordinary failure still gets the failure screen', (tester) async {
     // MUTATION: render the slate for every error rather than for `isUpcoming`
     // and this fails — a dead video would offer a reminder for a premiere that

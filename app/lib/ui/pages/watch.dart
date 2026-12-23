@@ -268,7 +268,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                     if (detail != null && detail.commentsContinuation == null)
                       FocusTraversalOrder(
                         order: WatchFocusOrder.comments,
-                        child: _commentsDisabledSliver(item, scheme),
+                        child: _commentsDisabledSliver(detail, scheme),
                       ),
                   ] else ...[
                     // Fixed max height and collapsible on its own (queue_panel.dart),
@@ -343,7 +343,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                       if (detail != null && detail.commentsContinuation == null)
                         FocusTraversalOrder(
                           order: WatchFocusOrder.comments,
-                          child: _commentsDisabledSliver(item, scheme),
+                          child: _commentsDisabledSliver(detail, scheme),
                         ),
                     ],
                   ],
@@ -378,7 +378,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
 
   /// Shared between the two-column rail and the narrow layout's Comments tab
   /// — the "turned off" state doesn't depend on which one is showing it.
-  Widget _commentsDisabledSliver(VideoItem item, ColorScheme scheme) {
+  Widget _commentsDisabledSliver(VideoDetail detail, ColorScheme scheme) {
     return SliverToBoxAdapter(
       child: Padding(
         padding: const EdgeInsets.only(bottom: 24, left: 16),
@@ -387,7 +387,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
           text: TextSpan(
             children: [
               // TODO only show if NOT live
-              if (item.isLive)
+              if (detail.isLive)
                 TextSpan(
                   text: 'Comments are not available. This is a live stream.',
                   style: TextStyle(color: scheme.onSurfaceVariant),
