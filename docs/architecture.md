@@ -1199,11 +1199,12 @@ link resolved to and is matched by either. Different channels stack. **A bare `@
 in the search box** tries the channel first; when it is not one, the search results take that
 page's place in the stack, so Back does not pass through a dead page.
 
-**A search inside a channel keeps focus and says what it found** (2026-12-23). A `TextField` whose
+**A search inside a channel keeps focus, and its result line is not spoken** (2026-12-23). A `TextField` whose
 action is `search` gives focus up on Enter unless it has an `onEditingComplete`, and with focus
 nowhere the next Tab started again at the title bar. The result line ("Results for …", "No results
-for …") is one live region that stays mounted from the moment the search starts and only changes its
-words: Windows announces a live region whose name changes, not one that has just appeared.
+for …") is one live region that stays mounted from the moment the search starts and only changes its words.
+The changed name reaches the accessibility tree, but Narrator did not speak it, with results or
+without (tried by hand 2026-12-23). Left as it is, by decision: Tab or the arrows reach the line.
 
 **A name laid over text needs a node of its own.** `LinkifiedText` puts an invisible Tab stop over
 each link; without `Semantics(container: true)` its name merged into whatever held the text, and a

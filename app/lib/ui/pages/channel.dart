@@ -892,12 +892,14 @@ class _Posts extends ConsumerWidget {
         );
 
     final Widget body = switch (view) {
-      PostsView.list => ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: _listWidth),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 16,
-            children: [for (final post in posts) PostListCard(key: ValueKey(post.id), post: post, linkAuthor: linked(post))],
+      PostsView.list => Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: _listWidth),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 16,
+              children: [for (final post in posts) PostListCard(key: ValueKey(post.id), post: post, linkAuthor: linked(post))],
+            ),
           ),
         ),
       PostsView.grid => LayoutBuilder(

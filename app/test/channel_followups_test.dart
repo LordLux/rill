@@ -279,6 +279,10 @@ void main() {
       expect(find.byType(PostListCard), findsNWidgets(3));
       expect(widths, hasLength(1));
       expect(lefts, hasLength(1));
+      // In the middle of the page, which is wider than a post.
+      final page = tester.getRect(find.byKey(ChannelKeys.content));
+      expect(page.width, greaterThan(widths.single + 100));
+      expect(tester.getCenter(find.byType(PostListCard).first).dx, moreOrLessEquals(page.center.dx, epsilon: 1));
       // As tall as what it says: no room kept for a picture it does not have.
       expect(tester.getSize(find.byType(PostListCard).first).height, lessThan(140));
     });
