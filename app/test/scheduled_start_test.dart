@@ -339,12 +339,19 @@ void main() {
         withdrawn: {'asks': 7},
         unanswered: [4, 5],
       );
+      var looks = 0;
+      ScheduledStarts.waitingPace = (_, asked) {
+        looks = asked;
+        return const Duration(milliseconds: 250);
+      };
       final stages = <TrailerStage?>[];
       container.listen(playbackProvider.select((state) => state.trailer?.stage), (_, now) => stages.add(now));
       await watch();
-      await until(() => state().trailer == null);
+      // The looks begin at the fourth ask, so this is past the one that withdraws it.
+      await until(() => looks >= 6);
       // MUTATION: go by the missing id alone, and it is gone at the fourth ask and back at the sixth.
       expect(stages, [TrailerStage.ready, TrailerStage.opening, TrailerStage.onScreen, null]);
+      expect(state().trailer, isNull);
       expect(engine.playing, isFalse);
       expect(engine.opened, hasLength(1));
       expectStillWaiting();
