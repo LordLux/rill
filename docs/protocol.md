@@ -817,6 +817,7 @@ interface VideoDetail {
   chapters: Chapter[];                // ascending; empty is ordinary
   isMembersOnly: boolean;             // structural; the members slate reads this
   premiereAtMs: number | null;        // unix ms; null unless it is a premiere
+  trailerVideoId: string | null;      // only while it has not started, and most have none
   related: FeedItem[];                // the watch page's rail
   relatedContinuation: string | null; // → video.related
   commentsContinuation: string | null; // → video.comments
@@ -908,6 +909,19 @@ is for.
 (`videoViewCountRenderer.isLive`) is `true` on a stream that is still waiting to
 start, and its start is prose, so both are `/player`'s where it answers. A host
 moves the start, so its number wins over any other.
+
+**`VideoDetail.trailerVideoId` — the host's trailer, from the same `/player`
+(measured 2026-12-23, `architecture.md` F70).** While a stream waits to start,
+that answer can hold the trailer's own player answer, at
+`playabilityStatus.errorScreen.ypcTrailerRenderer.playerResponse`: a binary
+protobuf as base64url text, with stream addresses in it. Only the trailer's id
+leaves the sidecar, read by its path (field 11, then field 1; the waiting
+stream's own id comes earlier in it). The app opens it like any other video, as
+a preload (§3.6), so it has no session and nothing about it can be reported.
+
+`null` is the ordinary answer, and what any other shape gives. YouTube also
+withdraws a trailer before the start: that is `null` with `premiereAtMs` still
+set. Both `null` is a `/player` that did not answer, and says nothing.
 
 **`VideoDetail.viewCount` — the exact number, measured 2026-09-13.** Derived
 from `viewCountText`, the same string a client shows on hover, so a short form
@@ -1810,8 +1824,8 @@ It is `no` because retrying cannot beat a clock, and that is the one case where
 is the opposite of `STREAM_UNAVAILABLE`'s: **do not offer a retry**, show the
 scheduled time and a reminder. It arrives with YouTube's own prose as its message
 ("Premieres in 9 days"), which is enough to render the slate before `video.info`
-answers; the machine-readable time is `VideoDetail.premiereAtMs` (§3.3), on a
-call the watch page already makes.
+answers; the machine-readable time is `VideoDetail.premiereAtMs` (§3.3) and the
+host's trailer `trailerVideoId`, on a call the watch page already makes.
 
 **`VIDEO_MEMBERS_ONLY` is `VIDEO_UPCOMING`'s shape, for a different clock —
 added 2026-09-09.** A members-only video exists and works; it is behind the

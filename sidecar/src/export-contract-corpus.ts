@@ -202,6 +202,7 @@ function sanitiseVideoDetail(detail: VideoDetail): VideoDetail {
     channelAvatarUrl: 'https://fake.url/avatar1.jpg',
     subscriberText: detail.subscriberText === null ? null : 'Sanitised Subscribers 1',
     likeText: detail.likeText === null ? null : 'Sanitised Likes 1',
+    trailerVideoId: detail.trailerVideoId === null ? null : 'vid_002',
     related: detail.related.map(sanitiseItem),
     // Song credits name real recordings and real performers, and the cover is
     // a real Google image id — all four replaced, none truncated. Indexed so a

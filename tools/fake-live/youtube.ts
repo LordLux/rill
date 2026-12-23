@@ -1,6 +1,6 @@
 /**
  * A YouTube that runs on this machine, with a few made-up videos that start on time, start late, move
- * to another time, or are on already (`videos.ts`).
+ * to another time, have a trailer, or are on already (`videos.ts`).
  *
  * Preloaded into the **real** sidecar (`bun --preload tools/fake-live/youtube.ts sidecar/src/main.ts`),
  * where it replaces `fetch`. Everything from the parser to the resolve ladder is then the code the app
@@ -16,7 +16,7 @@
  * `FAKE_LIVE_VIDEOS`: JSON, replaces the list in `videos.ts`.
  */
 
-import { videos, type FakeVideo } from './videos.ts';
+import { trailerSizes, videos, type FakeTrailer, type FakeVideo, type When } from './videos.ts';
 
 // Bun reads `.env` by itself, and a developer's holds a real session cookie.
 delete process.env['YT_COOKIE'];
@@ -34,9 +34,50 @@ function beginning(video: FakeVideo): number {
 /** How often the player was asked about each video. */
 const asks = new Map<string, number>();
 
-function isOn(video: FakeVideo): boolean {
-  if (typeof video.starts === 'number') return Date.now() - beginning(video) >= video.starts;
-  return (asks.get(video.id) ?? 0) > video.starts.asks;
+function reached(video: FakeVideo, when: When): boolean {
+  if (typeof when === 'number') return Date.now() - beginning(video) >= when;
+  return (asks.get(video.id) ?? 0) > when.asks;
+}
+const isOn = (video: FakeVideo) => reached(video, video.starts);
+
+/** The trailer on the waiting page, where YouTube puts it, or nothing if there is none or no more. */
+function errorScreen(video: FakeVideo): unknown {
+  const { trailer } = video;
+  if (!trailer || (trailer.withdrawn !== undefined && reached(video, trailer.withdrawn))) return {};
+  // One protobuf field: a text or a message by its length, a number as a varint.
+  const varint = (value: number): number[] => (value < 128 ? [value] : [(value & 127) | 128, ...varint(value >>> 7)]);
+  const field = (id: number, content: string | number[] | number): number[] => {
+    if (typeof content === 'number') return [...varint(id * 8), ...varint(content)];
+    const bytes = typeof content === 'string' ? [...Buffer.from(content, 'utf8')] : content;
+    return [...varint(id * 8 + 2), ...varint(bytes.length), ...bytes];
+  };
+  // The trailer's own player answer. The waiting video's id is in it too, and earlier (6.8.1).
+  const answer = [
+    ...field(2, field(1, 0)),
+    ...field(4, field(2, field(2, `${media}/${trailer.id}-720.mp4`))),
+    ...field(6, field(8, field(1, video.id))),
+    ...field(11, [...field(1, trailer.id), ...field(15, 'A trailer'), ...field(16, trailer.seconds)]),
+  ];
+  return { ypcTrailerRenderer: { playerResponse: Buffer.from(answer).toString('base64url'), fullVideoMessage: run('Trailer') } };
+}
+
+/** The trailer opened as a video, which is all it is. */
+function trailerPlayer(trailer: FakeTrailer): unknown {
+  const { id, seconds } = trailer;
+  const length = { approxDurationMs: String(seconds * 1000) };
+  return {
+    playabilityStatus: { status: 'OK', playableInEmbed: true },
+    streamingData: {
+      expiresInSeconds: '21540',
+      adaptiveFormats: [
+        ...trailerSizes(trailer).map((size, index) => (
+          { itag: index === 0 ? 136 : 134, mimeType: 'video/mp4; codecs="avc1.4d401f"', ...size, fps: 30, bitrate: size.height * 1700, url: `${media}/${id}-${size.height}.mp4`, ...length }
+        )),
+        { itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', audioQuality: 'AUDIO_QUALITY_MEDIUM', audioSampleRate: '48000', audioChannels: 2, bitrate: 96_000, url: `${media}/${id}-sound.m4a`, ...length },
+      ],
+    },
+    videoDetails: { videoId: id, title: 'A trailer', lengthSeconds: String(seconds), channelId: CHANNEL.id, author: CHANNEL.name },
+  };
 }
 
 function announcedSeconds(video: FakeVideo): number {
@@ -70,6 +111,7 @@ function player(video: FakeVideo): unknown {
         status: 'LIVE_STREAM_OFFLINE',
         reason: `This live event will begin in ${minutes} minutes.`,
         playableInEmbed: true,
+        errorScreen: errorScreen(video),
         liveStreamability: {
           liveStreamabilityRenderer: {
             videoId: video.id,
@@ -217,6 +259,8 @@ function answer(url: URL, body: string | null): { type: string; text: string } |
     const asked = JSON.parse(body ?? '{}') as { videoId?: string };
     const video = all.find((candidate) => candidate.id === asked.videoId);
     if (endpoint === 'player' && video) return json(player(video));
+    const trailer = all.find((candidate) => candidate.trailer?.id === asked.videoId)?.trailer;
+    if (endpoint === 'player' && trailer) return json(trailerPlayer(trailer));
     if (endpoint === 'next' && video) return json(next(video));
     if (endpoint === 'browse') return json(home());
     if (endpoint === 'search') return json(search());

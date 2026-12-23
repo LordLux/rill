@@ -394,6 +394,34 @@ describe('video.info', () => {
       expect(detail.durationSeconds).toBeNull();
     });
 
+    test('waiting, with a trailer: its id, and none of the addresses that came with it', async () => {
+      const text = (id: number, content: string | Buffer) => {
+        const bytes = Buffer.from(content);
+        return Buffer.concat([Buffer.from([id * 8 + 2, bytes.length]), bytes]);
+      };
+      const answer = Buffer.concat([text(4, 'https://r1.googlevideo.com/videoplayback?itag=136'), text(11, text(1, 'tr4iler-_00'))]);
+      const deps = videoDeps({ next: nextSaying('38 waiting', 'Scheduled for Dec 23, 2026') });
+      deps.resolve.bodies['/player:VISIONOS'] = {
+        ...waitingPlayer,
+        playabilityStatus: {
+          ...waitingPlayer.playabilityStatus,
+          errorScreen: { ypcTrailerRenderer: { playerResponse: answer.toString('base64url') } },
+        },
+      };
+      const detail = await getVideoInfo(deps, VIDEO_ID);
+      expect(detail.trailerVideoId).toBe('tr4iler-_00');
+      // Hard invariant 2. MUTATION: ship the renderer itself and this finds the address.
+      expect(JSON.stringify(detail)).not.toContain(answer.toString('base64url'));
+      expect(JSON.stringify(detail)).not.toContain('googlevideo');
+
+      // The host withdraws it before the start. The start is still known, which is how the app
+      // tells this from a `/player` that would not answer.
+      deps.resolve.bodies['/player:VISIONOS'] = waitingPlayer;
+      expect(await getVideoInfo(deps, VIDEO_ID)).toMatchObject({ trailerVideoId: null, premiereAtMs: START_SECONDS * 1000 });
+      deps.resolve.bodies = {};
+      expect(await getVideoInfo(deps, VIDEO_ID)).toMatchObject({ trailerVideoId: null, premiereAtMs: null });
+    });
+
     test('it starts between two looks: the second one says so', async () => {
       const deps = videoDeps({ next: nextSaying('38 waiting', 'Scheduled for Dec 23, 2026') });
       deps.resolve.bodies['/player:VISIONOS'] = waitingPlayer;

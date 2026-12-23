@@ -118,6 +118,8 @@ abstract class VideoDetail with _$VideoDetail {
     /// When a premiere starts, unix ms. The watch page's slate reads this;
     /// `playback.open`'s `VIDEO_UPCOMING` says only *that* it is a premiere.
     int? premiereAtMs,
+    /// The host's trailer while the stream has not started, an ordinary video. Null is ordinary.
+    String? trailerVideoId,
     @Default(<FeedItem>[]) List<FeedItem> related,
     String? relatedContinuation,
     String? commentsContinuation,
