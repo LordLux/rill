@@ -311,8 +311,9 @@ jobs:
           path: dist
 
       # One model call, wrapped in a template that lives in code. It writes body.md (the release
-      # body) and notes.txt (the manifest's notes), and it never fails the release: with no key,
-      # or on any error, it writes the plain commit list instead and says why on stderr.
+      # body) and notes.txt (the manifest's notes), and it never fails the release: with no key, on
+      # an error, or when Gemini is still busy after about ten minutes (which is how long this step
+      # can sit here), it writes the commit titles instead and says why on stderr.
       - name: Write the release notes
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
