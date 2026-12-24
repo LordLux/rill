@@ -2299,13 +2299,28 @@ YouTube Music's own search (`todo.md` 45); third-party cover APIs were rejected
   A bullet has to cite a commit that was in the input (the mechanical form of
   "never invent a change"); only a small markdown subset survives (no HTML, no
   link outside this repository, no @mention but the owner's); and every failure —
-  no key, an HTTP error, a reply that does not parse — falls back to the plain
-  commit list with the reason on stderr, so **notes can never block a release**.
+  no key, an HTTP error, a reply that does not parse — falls back to the commit
+  titles with the reason on stderr, so **notes can never block a release**.
   The key travels in the `x-goog-api-key` header only and is redacted from
   anything printed. The same bullets feed the manifest's `notes`, minus "Under the
   hood". `notes-preview.yml` (Actions → *release notes preview*) shows what the next
   release would say without releasing anything, and is also the only check that the
   live API still accepts the request: the tests run against a local stand-in.
+- **A busy Gemini is waited for, and what it falls back to has to read well by
+  itself (2026-12-24).** Of the first 42 releases made with this step, 17 went out with
+  the raw commit list, and the job logs give one cause: a busy Gemini. 15 ended in
+  `503 … currently experiencing high demand` and 2 (v0.9.0, v0.19.0) in our own 90 s
+  timeout. The script made six tries with 32 s of waits, so the faster Gemini refused,
+  the sooner it gave up (v0.21.0: 36 s in all), and from the fourth try on it asked
+  without the schema. Now up to nine tries, all the same request, are spread over ten
+  minutes, which holds a release up by eleven and a half minutes at most, and each
+  failed try is a line in the log. There are few of them because a refused request
+  counts against the quota too (Google's billing page). Waiting does not cure a long
+  spell: v0.13.0, v0.14.0 and v0.15.0 were all refused, over 49 minutes on 2026-10-24.
+  So the fallback drops a title's type and sorts by it: `feat` goes under New Features,
+  `perf` under Improvements and `fix` under Fixes; `build`, `chore`, `ci`, `docs`,
+  `refactor`, `style` and `test` are left out; any other title stays whole, under
+  Changes.
 - **What CI checks about the package.** The sidecar is byte-compared with the
   one built and started (it must print `event.ready`) before packaging; then the
   installer is installed silently, its files are checked, the *installed* sidecar
