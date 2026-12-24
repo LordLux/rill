@@ -12,6 +12,7 @@
  */
 
 import type { PlayerAudioTrack } from '../types.ts';
+import { decodeBase64Url, readMessage } from './protobuf.ts';
 import { isObject, str, type JsonObject } from './tree.ts';
 
 /** `acont=original:lang=en-US` → `{acont: 'original', lang: 'en-US'}`. */
@@ -39,19 +40,17 @@ function xtagsFromAddress(address: string | null): Record<string, string> | null
 
 /**
  * The format's own `xtags` field: base64url protobuf, a repeated message (field 1) of
- * `{1: key, 2: value}` strings. Decoded by hand because it is that small; anything that does not
- * read as exactly that answers null.
+ * `{1: key, 2: value}` strings. Anything that does not read as exactly that answers null.
  */
 export function decodeXtagsField(encoded: string | null): Record<string, string> | null {
   if (!encoded) return null;
   try {
-    const bytes = Buffer.from(encoded.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
     const out: Record<string, string> = {};
-    for (const entry of readMessage(bytes)) {
+    for (const entry of readTexts(decodeBase64Url(encoded))) {
       if (entry.field !== 1) continue;
       let key: string | null = null;
       let value: string | null = null;
-      for (const part of readMessage(entry.bytes)) {
+      for (const part of readTexts(entry.bytes)) {
         if (part.field === 1) key = part.bytes.toString('utf8');
         if (part.field === 2) value = part.bytes.toString('utf8');
       }
@@ -63,30 +62,12 @@ export function decodeXtagsField(encoded: string | null): Record<string, string>
   }
 }
 
-/** Length-delimited fields only (wire type 2), which is all `xtags` holds; anything else throws. */
-function readMessage(buffer: Buffer): Array<{ field: number; bytes: Buffer }> {
-  const fields: Array<{ field: number; bytes: Buffer }> = [];
-  let i = 0;
-  const varint = (): number => {
-    let value = 0;
-    let shift = 0;
-    for (;;) {
-      if (i >= buffer.length || shift > 28) throw new Error('bad varint');
-      const byte = buffer[i++]!;
-      value |= (byte & 0x7f) << shift;
-      if ((byte & 0x80) === 0) return value;
-      shift += 7;
-    }
-  };
-  while (i < buffer.length) {
-    const tag = varint();
-    if ((tag & 7) !== 2) throw new Error('not a length-delimited field');
-    const length = varint();
-    if (i + length > buffer.length) throw new Error('field overruns the message');
-    fields.push({ field: tag >> 3, bytes: buffer.subarray(i, i + length) });
-    i += length;
-  }
-  return fields;
+/** A message of texts and messages only, which is all `xtags` holds; a number in it throws. */
+function readTexts(message: Buffer): Array<{ field: number; bytes: Buffer }> {
+  return readMessage(message).map(({ field, bytes }) => {
+    if (!bytes) throw new Error('a number where a text belongs');
+    return { field, bytes };
+  });
 }
 
 /**

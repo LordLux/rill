@@ -62,3 +62,14 @@ Future<void> settleWithSidecar(WidgetTester tester, {Duration timeout = sidecarW
   await waitForSidecar(tester, timeout: timeout);
   await tester.pumpAndSettle();
 }
+
+/// [settleWithSidecar], once [done]: for an answer that itself makes the next call, as the
+/// details of a video with a trailer do.
+Future<void> settleUntil(WidgetTester tester, bool Function() done) async {
+  final deadline = DateTime.now().add(sidecarWaitLimit);
+  while (!done() && DateTime.now().isBefore(deadline)) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+    await tester.pump();
+  }
+  await settleWithSidecar(tester);
+}

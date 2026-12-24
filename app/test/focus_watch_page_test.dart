@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rill/data/rpc/client.dart';
+import 'package:rill/data/scheduled_starts.dart';
 import 'package:rill/domain/feed_item.dart';
 import 'package:rill/ui/audio_mode_controller.dart';
 import 'package:rill/ui/auth_controller.dart';
@@ -100,14 +101,14 @@ void main() {
 
   tearDown(finish);
 
-  Future<void> openWatch(WidgetTester tester, {List<String> alsoQueue = const []}) async {
+  Future<void> openWatch(WidgetTester tester, {String id = 'vid-1', List<String> alsoQueue = const []}) async {
     tester.view.physicalSize = const Size(1400, 1000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(UncontrolledProviderScope(container: container, child: const TestApp()));
     await tester.pumpAndSettle();
-    openWatchIn(container, video('vid-1'));
+    openWatchIn(container, video(id));
     for (final id in alsoQueue) {
       container.read(queueProvider.notifier).addToQueue(video(id));
     }
@@ -175,6 +176,71 @@ void main() {
         expect(walk.indexOf('TRY-AGAIN'), allOf(greaterThanOrEqualTo(0), lessThan(mute)), reason: 'Try again before the controls: $walk');
         finish();
       });
+    }
+
+    // A trailer disables play and the seek bar as it goes, and its button goes as one starts.
+    for (final (where, fullscreen) in [('', false), (' in fullscreen', true)]) {
+      for (final (control, what, then) in [
+        ('player-scrubber', 'ends', 'premiere-trailer'),
+        ('player-play-pause', 'ends', 'premiere-trailer'),
+        ('player-mute', 'ends', 'player-mute'),
+        ('premiere-trailer', 'plays', 'player-mute'),
+        for (final what in ['is withdrawn', 'makes way for the stream'])
+          for (final control in ['player-scrubber', 'player-play-pause', 'premiere-trailer'])
+            (control, what, what != 'is withdrawn' && control == 'player-play-pause' ? control : 'player-mute'),
+      ]) {
+        testWidgets('a trailer $what$where, the keyboard on $control: it is on $then', (tester) async {
+          TrailerStage? stage() => container.read(playbackProvider).trailer?.stage;
+          Future<void> until(bool Function() done) async {
+            final deadline = DateTime.now().add(sidecarWaitLimit);
+            while (!done() && DateTime.now().isBefore(deadline)) {
+              await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+              await tester.pump(const Duration(milliseconds: 100));
+            }
+            expect(done(), isTrue);
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+
+          final pace = ScheduledStarts.waitingPace;
+          addTearDown(() => ScheduledStarts.waitingPace = pace);
+          ScheduledStarts.waitingPace = (_, _) => const Duration(milliseconds: 100);
+          // With a video before it, so that there is a *Previous* next to the control the keyboard loses.
+          await openWatch(tester, alsoQueue: ['premiere2']);
+          container.read(playbackProvider.notifier).next();
+          await until(() => stage() == TrailerStage.onScreen);
+          if (fullscreen) {
+            container.read(playerViewProvider.notifier).toggleFullscreen();
+            await tester.pumpAndSettle();
+          }
+          Future<void> end() async {
+            engine.completeAtEnd();
+            await until(() => stage() == TrailerStage.ready);
+          }
+
+          if (control == 'premiere-trailer') await end();
+          for (var i = 0; i < 60 && focused() != control; i++) {
+            await tabThrough(tester, 1);
+          }
+          expect(focused(), control);
+          switch (what) {
+            case 'ends':
+              await end();
+            case 'plays':
+              await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+              await until(() => stage() == TrailerStage.onScreen);
+            default:
+              final state = what == 'is withdrawn' ? 'withdrawn' : 'started';
+              await tester.runAsync(() => RpcClient.instance.call('test.trailed', {'state': state}));
+              await until(() => stage() == null && !container.read(playbackProvider).isLoading);
+              expect(container.read(playbackProvider).isUpcoming, state == 'withdrawn');
+          }
+          // MUTATION: leave it to Flutter, and it is on the account button, which Space then presses.
+          expect(focused(), then);
+          // MUTATION: let the button take it wherever it is, and it is on the page's, under the player.
+          expect(FocusManager.instance.primaryFocus!.enclosingScope!.debugLabel == 'fullscreen player', fullscreen);
+          finish();
+        });
+      }
     }
 
     testWidgets('a queue row is named on the node that takes focus, and its handle on its own', (tester) async {

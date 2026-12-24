@@ -356,7 +356,7 @@ that do not exist yet.
 /docs             architecture.md, protocol.md, todo.md, tasks/
 /third_party      vendored packages carrying a local fix — media_kit_video (F28, F66)
 /tools/todo       `rill todo` and the rill-todo MCP server (.mcp.json) — a read-only view of docs/todo.md; `bun install` there for the MCP server only
-/tools/fake-live  a made-up YouTube under the real sidecar, with streams that start on time, late, early or at another time (F70)
+/tools/fake-live  a made-up YouTube under the real sidecar, with streams that start on time, late, early or at another time, and with trailers (F70)
 ```
 
 **`docs/todo.md` is the live backlog** — work that is agreed but not done, each

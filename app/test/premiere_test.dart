@@ -6,10 +6,14 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rill/data/rpc/client.dart';
 import 'package:rill/domain/feed_item.dart';
+import 'package:rill/ui/audio_mode_controller.dart';
+import 'package:rill/ui/player/action_feedback.dart';
+import 'package:rill/ui/player/controls.dart';
 import 'package:rill/ui/player/player_slates.dart';
 import 'package:rill/ui/playback_controller.dart';
 import 'package:rill/ui/player/view_mode.dart';
@@ -24,6 +28,9 @@ import 'sidecar_idle.dart';
 /// Matches `PREMIERE_ID` / `PREMIERE_AT_MS` in `fake_sidecar.ts`.
 const String premiereId = 'premiere1';
 const int premiereAtMs = 1787670000000;
+
+/// Matches `TRAILED_ID` there: a premiere with a trailer.
+const String trailedId = 'premiere2';
 
 VideoItem video(String id, {int? premiereAt}) => VideoItem(
       kind: 'video',
@@ -127,6 +134,7 @@ void main() {
     expect(find.byKey(premiereNotifyKey), findsOneWidget);
     expect(tester.widget<FilledButton>(find.byKey(premiereNotifyKey)).onPressed, isNull,
         reason: 'the reminder is not wired to YouTube yet, so it does not pretend to be');
+    expect(find.byKey(premiereTrailerKey), findsNothing, reason: 'this one has no trailer');
     // MUTATION: shorten the count as for any video, and the people waiting read "38 views".
     expect(find.text('38 waiting'), findsOneWidget);
  
@@ -187,6 +195,103 @@ void main() {
     expect(container.read(playbackProvider).errorCode, isNull);
  
     disposeContainer();
+  });
+
+  // -------------------------------------------------------------------------
+  // Its trailer. When it plays, and that it is nobody's watch: scheduled_start_test.dart
+  // -------------------------------------------------------------------------
+
+  group('its trailer', () {
+    TrailerStage? stage() => container.read(playbackProvider).trailer?.stage;
+    Future<void> untilOnScreen(WidgetTester tester) async {
+      await settleUntil(tester, () => stage() == TrailerStage.onScreen);
+      expect(stage(), TrailerStage.onScreen);
+    }
+
+    IconData speaker(WidgetTester tester) =>
+        tester.widget<Icon>(find.descendant(of: find.byKey(playerMuteKey), matching: find.byType(Icon))).icon!;
+
+    testWidgets('has the picture to itself, but for a label that clicks go through', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await open(tester, trailedId);
+      await untilOnScreen(tester);
+      expect(find.byKey(premiereSlateKey), findsNothing);
+
+      final label = tester.getRect(find.byKey(trailerLabelKey));
+      expect(label.bottom, lessThanOrEqualTo(tester.getRect(find.byKey(playerControlsBarKey)).top));
+      final spoken = 'Trailer. ${premiereText(premiereAtMs, null)}';
+      expect(tester.getSemantics(find.bySemanticsLabel(spoken)), isSemantics(label: spoken, isLiveRegion: true));
+      semantics.dispose();
+
+      expect(engine.playing, isTrue);
+      await tester.tapAt(label.center);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(engine.playing, isFalse, reason: 'a click on the picture pauses it, there too');
+
+      disposeContainer();
+    });
+
+    testWidgets('its speaker is off, and says so, until it is pressed', (tester) async {
+      await open(tester, trailedId);
+      await untilOnScreen(tester);
+      expect((speaker(tester), engine.audibleVolume), (Icons.volume_off, 0));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+      await tester.pump();
+      expect((speaker(tester), engine.audibleVolume), (Icons.volume_up, 100));
+      expect(container.read(actionFeedbackProvider)!.detail, '100%');
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+      await tester.pump();
+      expect((speaker(tester), engine.audibleVolume), (Icons.volume_off, 0));
+      expect(container.read(actionFeedbackProvider)!.detail, 'Muted');
+      await tester.pumpAndSettle();
+
+      disposeContainer();
+    });
+
+    testWidgets('has a button once it is over, which audio-only has not', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await open(tester, trailedId);
+      await untilOnScreen(tester);
+      engine.completeAtEnd();
+      await tester.pumpAndSettle();
+      expect(find.byKey(trailerLabelKey), findsNothing);
+      expect(find.byKey(premiereSlateKey), findsOneWidget);
+      final button = find.byKey(premiereTrailerKey);
+      expect(tester.getRect(button).bottom, lessThanOrEqualTo(tester.getRect(find.byKey(playerControlsBarKey)).top));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      semantics.dispose();
+
+      await tester.tap(button);
+      await tester.pump();
+      expect(stage(), TrailerStage.opening);
+      // MUTATION: disable it while the trailer loads, and the keyboard loses its place.
+      expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+      await untilOnScreen(tester);
+      expect(find.byKey(trailerLabelKey), findsOneWidget);
+
+      await tester.runAsync(() => container.read(audioModeProvider.notifier).setMode(true));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500)); // something there always moves
+      expect(find.byKey(premiereNotifyKey), findsOneWidget);
+      expect(button, findsNothing);
+
+      disposeContainer();
+    });
+
+    testWidgets('is named in the miniplayer, which has no label', (tester) async {
+      await open(tester, trailedId);
+      await untilOnScreen(tester);
+      toMiniPlayerIn(container);
+      await tester.pumpAndSettle();
+      Finder line(String text) => find.descendant(of: find.byType(MiniPlayer), matching: find.text(text));
+      expect(line('Trailer · Channel'), findsOneWidget);
+      engine.completeAtEnd();
+      await tester.pumpAndSettle();
+      expect(line('Channel'), findsOneWidget);
+
+      disposeContainer();
+    });
   });
 
   // -------------------------------------------------------------------------

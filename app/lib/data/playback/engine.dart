@@ -197,6 +197,12 @@ abstract class PlaybackEngine {
   double get outputGain;
   Future<void> setOutputGain(double gain);
 
+  /// Silence that is not the viewer's: a scheduled stream's trailer starts by itself without sound
+  /// (`architecture.md` F70). Like [outputGain] it leaves [volume] alone, and it is a switch of its
+  /// own because the sleep timer writes the gain whenever it is set or turned off.
+  bool get muted;
+  Future<void> setMuted(bool muted);
+
   /// One frame forward (`direction > 0`) or back — the `,` and `.` keys.
   ///
   /// A distinct operation from [seek] rather than a seek of 1/fps, because
@@ -558,7 +564,7 @@ class MediaKitEngine implements SwapSlot {
   @override
   int? get height => _height;
   @override
-  double get volume => _gain < 1 ? (_setting ?? _volume) : _volume;
+  double get volume => _gain < 1 || _muted ? (_setting ?? _volume) : _volume;
 
   /// Open a variant: video first, then the audio track attached to it.
   ///
@@ -1189,8 +1195,10 @@ class MediaKitEngine implements SwapSlot {
   Future<void> setVolume(double volume) {
     trace?.call('setVolume $volume');
     _setting = volume;
-    return _player.setVolume(volume * _gain);
+    return _applyVolume(volume);
   }
+
+  Future<void> _applyVolume(double setting) => _player.setVolume(_muted ? 0 : setting * _gain);
 
   /// The volume last asked for, while a gain below 1 makes mpv's own differ from it. Null until
   /// [setVolume] is first called, when mpv's is the setting.
@@ -1206,9 +1214,20 @@ class MediaKitEngine implements SwapSlot {
   @override
   Future<void> setOutputGain(double gain) {
     _gain = gain.clamp(0.0, 1.0);
-    final setting = _setting ?? _volume;
-    _setting = setting;
-    return _player.setVolume(setting * _gain);
+    return _applyVolume(_setting ??= _volume);
+  }
+
+  bool _muted = false;
+
+  @override
+  bool get muted => _muted;
+
+  /// Never called on a slot either, like [setOutputGain].
+  @override
+  Future<void> setMuted(bool muted) {
+    final setting = _setting ??= _volume;
+    _muted = muted;
+    return _applyVolume(setting);
   }
 
   /// mpv's own `frame-step` / `frame-back-step`.

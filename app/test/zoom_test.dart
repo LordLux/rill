@@ -397,6 +397,20 @@ void main() {
       expect(zoom().steps, 0);
     });
 
+    test('a trailer is a video of its own', () async {
+      await open('premiere2'); // the fake sidecar's, with a trailer
+      await settle(400);
+      expect(container.read(playbackProvider).trailer!.stage, TrailerStage.onScreen);
+      zoomer()
+        ..setMode(ZoomMode.cover)
+        ..zoomBy(2);
+      expect(zoom().steps, 2);
+      // MUTATION: go by the item alone, and the stream starts in the trailer's crop.
+      engine.completeAtEnd();
+      await settle();
+      expect((zoom().mode, zoom().steps), (ZoomMode.auto, 0));
+    });
+
     test('a quality switch, a retry, audio-only and a swapped player keep it', () async {
       await open('aaa');
       zoomer()

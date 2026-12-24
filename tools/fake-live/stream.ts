@@ -1,13 +1,14 @@
 /**
  * A live HLS stream made on this machine: ffmpeg's test picture, which counts the time in a corner, and
- * a tone.
+ * a tone. The trailers are files, with another picture and a higher tone, so eye and ear can tell.
  *
- * Laid out like YouTube's (sound in its own playlist, one playlist a height), because the sidecar and
+ * Laid out like YouTube's (sound on its own, one playlist or file a height), because the sidecar and
  * the player treat the two apart. Needs `ffmpeg` on PATH.
  */
 
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { trailerSizes, type FakeTrailer } from './videos.ts';
 
 export interface LiveStream {
   /** What `FAKE_LIVE_MEDIA` is set to. */
@@ -15,7 +16,7 @@ export interface LiveStream {
   stop(): Promise<void>;
 }
 
-export async function startStream(folder: string, pictures: readonly string[]): Promise<LiveStream> {
+export async function startStream(folder: string, pictures: readonly string[], trailers: readonly FakeTrailer[] = []): Promise<LiveStream> {
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true });
 
@@ -42,6 +43,20 @@ export async function startStream(folder: string, pictures: readonly string[]): 
     Bun.spawnSync(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720', '-vf', `hue=h=${hue}`, '-frames:v', '1', join(folder, `${id}.jpg`)]);
   }
 
+  for (const trailer of trailers) {
+    const out = (name: string) => ['-t', String(trailer.seconds), '-movflags', '+faststart', join(folder, `${trailer.id}-${name}`)];
+    const made = Bun.spawnSync(
+      [
+        'ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=30',
+        '-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=48000',
+        ...trailerSizes(trailer).flatMap(({ width, height }) => ['-map', '0:v', '-vf', `scale=-2:${height},crop=${width}:${height}`, '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '60', '-pix_fmt', 'yuv420p', ...out(`${height}.mp4`)]),
+        '-map', '1:a', '-c:a', 'aac', '-b:a', '96k', ...out('sound.m4a'),
+      ],
+      { stderr: 'inherit' },
+    );
+    if (!made.success) throw new Error('ffmpeg made no trailer');
+  }
+
   const server = Bun.serve({
     port: 0,
     hostname: '127.0.0.1',
@@ -49,9 +64,21 @@ export async function startStream(folder: string, pictures: readonly string[]): 
       const { origin, pathname } = new URL(request.url);
       const name = pathname.slice(1);
       // One folder, plain names: nothing here reaches outside it.
-      if (!/^[\w-]+\.(m3u8|ts|jpg)$/.test(name)) return new Response(null, { status: 404 });
+      if (!/^[\w-]+\.(m3u8|ts|jpg|mp4|m4a)$/.test(name)) return new Response(null, { status: 404 });
       const path = join(folder, name);
       if (!existsSync(path)) return new Response(null, { status: 404 });
+      // A file is read in parts: the player asks for the picture from wherever the sound is.
+      const from = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get('range') ?? '');
+      if (/\.(mp4|m4a)$/.test(name)) {
+        const file = Bun.file(path);
+        const start = Number(from?.[1] ?? 0);
+        const end = Math.min(from?.[2] ? Number(from[2]) + 1 : file.size, file.size);
+        if (start >= end) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${file.size}` } });
+        return new Response(file.slice(start, end), {
+          status: from ? 206 : 200,
+          headers: { 'accept-ranges': 'bytes', ...(from ? { 'content-range': `bytes ${start}-${end - 1}/${file.size}` } : {}) },
+        });
+      }
       if (name !== 'master.m3u8') return new Response(Bun.file(path));
       // YouTube's lists whole addresses, and the sidecar takes them as they are.
       const text = (await Bun.file(path).text()).replace(/^([\w-]+\.m3u8)$/gm, `${origin}/$1`).replace(/URI="([\w-]+\.m3u8)"/g, `URI="${origin}/$1"`);

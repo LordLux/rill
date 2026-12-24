@@ -521,6 +521,11 @@ export interface VideoDetail {
    * page already makes.
    */
   premiereAtMs: number | null;
+  /**
+   * The host's trailer, while the stream has not started; opened like any other video. Null is
+   * ordinary: most have none, and YouTube withdraws one before the start (`architecture.md` F70).
+   */
+  trailerVideoId: string | null;
   /** Sidebar / up-next tiles, already flattened to the same DTOs as any feed. */
   related: FeedItem[];
   relatedContinuation: string | null;
@@ -831,6 +836,8 @@ export interface PlayerResult {
   isMembersOnly: boolean;
   /** When it starts, unix ms. Null even when [isUpcoming] — see the parser. */
   scheduledStartMs: number | null;
+  /** {@link VideoDetail.trailerVideoId}. */
+  trailerVideoId: string | null;
   /**
    * True when the *adaptive* ladder lacks both a URL and a cipher — the
    * SABR-only case. Defined over adaptive formats only; see

@@ -47,8 +47,8 @@ export interface VideoDeps {
 }
 
 /**
- * What `/player` knows and `/next` does not: the duration, the start time of a video that has
- * not started, and whether it is on right now. `null`/`false` if it will not say.
+ * What `/player` knows and `/next` does not: the duration, the start time and the trailer of a
+ * video that has not started, and whether it is on right now. `null`/`false` if it will not say.
  *
  * Never throws. A refused or unplayable `/player` is `playback.open`'s problem
  * to report — it has a five-rung ladder and an error contract for exactly that —
@@ -58,7 +58,7 @@ export interface VideoDeps {
 async function fromPlayer(
   deps: VideoDeps,
   videoId: string,
-): Promise<{ durationSeconds: number | null; premiereAtMs: number | null; isLive: boolean }> {
+): Promise<Pick<VideoDetail, 'durationSeconds' | 'premiereAtMs' | 'trailerVideoId' | 'isLive'>> {
   try {
     const response = await getPlayerResponse(deps.resolve, videoId, 'VISIONOS');
     return {
@@ -68,11 +68,12 @@ async function fromPlayer(
       // timestamp; `/player` carries the timestamp. Read out of a response this
       // call already makes, so a premiere costs no extra round trip.
       premiereAtMs: response.scheduledStartMs,
+      trailerVideoId: response.trailerVideoId,
       isLive: response.isLive && !response.isUpcoming,
     };
   } catch (error) {
     log.warn(`${videoId}: /player gave no duration (${messageOf(error)})`);
-    return { durationSeconds: null, premiereAtMs: null, isLive: false };
+    return { durationSeconds: null, premiereAtMs: null, trailerVideoId: null, isLive: false };
   }
 }
 
@@ -110,6 +111,7 @@ export async function getVideoInfo(deps: VideoDeps, videoId: string): Promise<Vi
     durationSeconds: isLive ? null : (detail.durationSeconds ?? player.durationSeconds),
     // `/player` first: it has the time as a number, and a host moves it (F70).
     premiereAtMs: isLive ? null : (player.premiereAtMs ?? detail.premiereAtMs),
+    trailerVideoId: isLive ? null : player.trailerVideoId,
     // An id is what every follow-up call keys on. A layout that hides it in a
     // place the parser does not know about would otherwise produce a detail
     // nothing can act on, silently.

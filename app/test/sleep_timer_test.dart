@@ -309,6 +309,19 @@ void main() {
       expect(timer.isOn, isTrue);
     });
 
+    test('the clock of a trailer ends none of the chapters of the video it is for', () async {
+      // `premiere2` has the same chapters, and has not started.
+      queue.addToQueue(video('premiere2'));
+      await settle(600);
+      expect(playback.trailer!.stage, TrailerStage.onScreen);
+      sleep.endOfChapter();
+      engine.emitPosition(const Duration(seconds: 89, milliseconds: 500));
+      engine.emitPosition(const Duration(seconds: 90, milliseconds: 200));
+      await settle(50);
+      expect(timer.isOn, isTrue);
+      expect(engine.playing, isTrue);
+    });
+
     test('the last chapter ends at the real ending, and nothing autoplays', () async {
       await playChapters();
       engine.emitPosition(const Duration(seconds: 500));

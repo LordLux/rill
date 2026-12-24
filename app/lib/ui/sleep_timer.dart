@@ -271,6 +271,7 @@ class SleepTimerController extends Notifier<SleepTimerState> {
   Duration? _videoPosition(Duration enginePosition) {
     final playback = ref.read(playbackProvider);
     if (playback.isLoading || playback.item == null || playback.item!.id != _videoId) return null;
+    if (playback.isUpcoming) return null; // its trailer's clock, not its own
     // From the hold during a reopen, when the engine says zero (§2.7).
     return playback.hold?.position ?? enginePosition;
   }

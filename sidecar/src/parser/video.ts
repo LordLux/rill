@@ -214,6 +214,8 @@ export function parseVideoDetail(raw: Json, context = 'video'): VideoDetail {
     // the fixture corpus to pin a path against. Null here is ordinary —
     // `video.info` falls back to the `/player` half, which is the reliable one.
     premiereAtMs: premiereStartMs(body),
+    // `/next` says nothing about a trailer (F70); `video.info` has it from `/player`.
+    trailerVideoId: null,
     related: related.items as FeedItem[],
     relatedContinuation: related.continuation,
     commentsContinuation: findCommentsContinuation(body),
