@@ -1,4 +1,4 @@
-# rill — build, run, package and check the app. `rill --help` for the full surface.
+﻿# rill — build, run, package and check the app. `rill --help` for the full surface.
 # This file is the only implementation; rill.bat forwards to it so cmd works too.
 
 # Any failing cmdlet or missing command stops the script. Without this, a
@@ -201,8 +201,10 @@ try {
         # No tracked text file may hold a control character (a "\a" a shell turned into a BEL).
         Invoke-Step 'text files check' { bun test tools/check-text-files.test.ts }
         Invoke-Step 'text files' { bun tools/check-text-files.ts }
-        # The pull request workflow runs the release gate's steps, copied; they must stay the same.
+        # The pull request workflow runs the release gate's jobs, copied; they must stay the same.
         Invoke-Step 'workflow gate sync' { bun test tools/workflow-gate-sync.test.ts }
+        # Which pull requests may skip the Windows gate jobs (tools/ci-changes.ts).
+        Invoke-Step 'ci changes' { bun test tools/ci-changes.test.ts }
         Set-Location 'app'
         Invoke-Step 'test_suite_guard.dart' { fvm dart run tool/test_suite_guard.dart }
         Invoke-Step 'lint_gate.dart' { fvm dart run tool/lint_gate.dart }
