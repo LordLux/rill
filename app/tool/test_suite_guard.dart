@@ -37,7 +37,19 @@
 ///
 ///     cd app && dart run tool/test_suite_guard.dart
 ///
-/// Arguments are passed through to `flutter test`.
+/// Arguments are passed through to `flutter test`, except `--shard=K/N`.
+///
+/// **`--shard=K/N`** (1-based) runs every Nth file of `test/`, starting at the
+/// Kth, so CI can spread the suite over N runners (2026-12-18). It splits by
+/// *file*, not `flutter test`'s own `--total-shards`, which splits by test: that
+/// compiles every file on every shard, and a file whose tests all land on other
+/// shards would load, produce nothing, and trip the zero-test check above. Here
+/// each file is in exactly one shard, so the check still means what it says.
+/// The split is the sorted path list, round-robin, so it is the same on every
+/// runner without them talking to each other.
+///
+/// Every run ends with the slowest files (load + run), because a slow suite is
+/// usually a few files, and nobody can find them from a total.
 library;
 
 import 'dart:async';
@@ -49,12 +61,41 @@ Future<void> main(List<String> args) async {
   // would silently test against whatever is on PATH.
   final useFvm = File('.fvmrc').existsSync() || File('../.fvmrc').existsSync();
   final executable = useFvm ? 'fvm' : 'flutter';
+
+  final shardArgs = args.where((arg) => arg.startsWith('--shard=')).toList();
+  final passThrough = args.where((arg) => !arg.startsWith('--shard=')).toList();
+  final shardFiles = <String>[];
+  if (shardArgs.isNotEmpty) {
+    final match = RegExp(r'^--shard=(\d+)/(\d+)$').firstMatch(shardArgs.last);
+    final index = int.tryParse(match?.group(1) ?? '');
+    final total = int.tryParse(match?.group(2) ?? '');
+    if (shardArgs.length > 1 || index == null || total == null || total < 1 || index < 1 || index > total) {
+      stderr.writeln('test_suite_guard: expected one --shard=K/N with 1 <= K <= N, got ${shardArgs.join(' ')}');
+      exit(64);
+    }
+    if (passThrough.any((arg) => arg.endsWith('.dart') || Directory(arg).existsSync())) {
+      stderr.writeln('test_suite_guard: --shard picks the files itself; do not pass paths with it');
+      exit(64);
+    }
+    final all = _testFiles();
+    for (var i = index - 1; i < all.length; i += total) {
+      shardFiles.add(all[i]);
+    }
+    stdout.writeln('test_suite_guard: shard $index/$total, ${shardFiles.length} of ${all.length} files');
+    if (shardFiles.isEmpty) {
+      // `flutter test` with no paths would run the whole suite, not none of it.
+      stdout.writeln('test_suite_guard: more shards than files; nothing to run here');
+      exit(0);
+    }
+  }
+
   final arguments = <String>[
     if (useFvm) 'flutter',
     'test',
     '--reporter',
     'json',
-    ...args,
+    ...passThrough,
+    ...shardFiles,
   ];
 
   final process = await Process.start(
@@ -85,6 +126,13 @@ Future<void> main(List<String> args) async {
   /// error, so a failure that happened once in a long run was a name and nothing
   /// to read (2026-10-19, `todo.md` 94). Kept so the lines can be shown under it.
   final testPrints = <int, List<String>>{};
+  /// Suite id -> when it appeared, and when its last test (the load included)
+  /// finished, in the reporter's milliseconds since the run began.
+  final suiteStarted = <int, int>{};
+  final suiteFinished = <int, int>{};
+  /// Every test id -> its suite, the synthesised ones too: a load's end is part
+  /// of what a file costs.
+  final suiteOfTest = <int, int>{};
   final failures = <String>[];
   var sawAnyEvent = false;
 
@@ -109,6 +157,8 @@ Future<void> main(List<String> args) async {
         if (id != null && path != null) {
           suitePaths[id] = path;
           testsPerSuite[id] ??= 0;
+          final time = decoded['time'] as int?;
+          if (time != null) suiteStarted[id] ??= time;
         }
       case 'testStart':
         final test = decoded['test'] as Map<String, Object?>?;
@@ -117,6 +167,8 @@ Future<void> main(List<String> args) async {
         // The runner synthesises a test per suite for the load itself, and one
         // per top-level fixture. Neither is a test anyone wrote.
         if (suiteId == null) continue;
+        final anyTestId = test?['id'] as int?;
+        if (anyTestId != null) suiteOfTest[anyTestId] = suiteId;
         if (name.startsWith('loading ') ||
             name.startsWith('tearDownAll') ||
             name.startsWith('setUpAll')) {
@@ -137,6 +189,12 @@ Future<void> main(List<String> args) async {
         final message = (decoded['error'] as String? ?? '').trim();
         if (id != null && message.isNotEmpty) testErrors.putIfAbsent(id, () => message);
       case 'testDone':
+        final doneSuite = suiteOfTest[decoded['testID'] as int?];
+        final doneTime = decoded['time'] as int?;
+        if (doneSuite != null && doneTime != null) {
+          final previous = suiteFinished[doneSuite];
+          if (previous == null || doneTime > previous) suiteFinished[doneSuite] = doneTime;
+        }
         if (decoded['result'] != 'success' && decoded['hidden'] != true) {
           final id = decoded['testID'] as int?;
           final name = testNames[id] ??
@@ -176,6 +234,7 @@ Future<void> main(List<String> args) async {
     'test_suite_guard: ${suitePaths.length} suites, $total tests, '
     '${failures.length} not passing.',
   );
+  _printSlowest(suitePaths, suiteStarted, suiteFinished);
 
   if (failures.isNotEmpty) {
     stderr.writeln('');
@@ -202,6 +261,38 @@ Future<void> main(List<String> args) async {
   }
 
   exit(testExit);
+}
+
+/// Every `*_test.dart` under `test/`, as `flutter test` would find them, sorted
+/// so that every shard computes the same list.
+List<String> _testFiles() {
+  final root = Directory('test');
+  if (!root.existsSync()) {
+    stderr.writeln('test_suite_guard: no test/ directory here (run it from app/)');
+    exit(64);
+  }
+  return [
+    for (final entity in root.listSync(recursive: true))
+      if (entity is File && entity.path.endsWith('_test.dart')) entity.path.replaceAll(r'\', '/'),
+  ]..sort();
+}
+
+/// The files that took longest, load included. With `--concurrency` above 1
+/// they overlap, so these are each file's own span, not shares of the total.
+void _printSlowest(Map<int, String> paths, Map<int, int> started, Map<int, int> finished, {int count = 10}) {
+  final spans = <(String, int)>[
+    for (final entry in paths.entries)
+      if (started[entry.key] != null && finished[entry.key] != null)
+        (entry.value, finished[entry.key]! - started[entry.key]!),
+  ]..sort((a, b) => b.$2.compareTo(a.$2));
+  if (spans.isEmpty) return;
+  final cwd = Directory.current.path.replaceAll(r'\', '/');
+  stdout.writeln('test_suite_guard: slowest files (load + run):');
+  for (final (path, ms) in spans.take(count)) {
+    var shown = path.replaceAll(r'\', '/');
+    if (shown.startsWith('$cwd/')) shown = shown.substring(cwd.length + 1);
+    stdout.writeln('  ${(ms / 1000).toStringAsFixed(1).padLeft(6)} s  $shown');
+  }
 }
 
 /// The last of what a failed test printed, which is where its real exception is.

@@ -1,9 +1,15 @@
 # The release gate's checks, on every pull request.
 #
 # The release workflow runs them after a merge, so a red test used to show up on main, with a
-# release held up behind it. This runs them first. The steps are the release workflow's `gate`
-# job, copied: `tools/workflow-gate-sync.test.ts` fails if the two ever differ, and runs as one
-# of the steps, so a change to one has to be made to both.
+# release held up behind it. This runs them first. The jobs are the release workflow's gate
+# jobs (repo-checks, sidecar, app-lint, app-tests), copied: `tools/workflow-gate-sync.test.ts`
+# fails if they differ in anything but `needs:` and `if:`, and runs in repo-checks, so a change
+# to one has to be made to both.
+#
+# What differs is the `changes` job. repo-checks always runs; the three Windows jobs are skipped
+# when every changed file is one none of them reads (`tools/ci-changes.ts` has the list and the
+# reasons: a docs/todo.md edit skips them, a CLAUDE.md or docs/protocol.md edit does not, because
+# contract-docs.test.ts reads those). The release gate never skips: it runs everything on main.
 #
 # Actions minutes are free on a public repository. The Windows runner is the same
 # (windows-latest, Visual Studio 2026) as the release gate and the dev machine. A new push to
@@ -27,9 +33,48 @@ env:
   FVM_VERSION: '3.2.1'
 
 jobs:
-  gate:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tests: ${{ steps.c.outputs.tests }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2 # the merge commit and its first parent, main as the PR would merge into it
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - id: c
+        run: echo "tests=$(bun tools/ci-changes.ts --base HEAD^1)" >> "$GITHUB_OUTPUT"
+
+  repo-checks:
     runs-on: windows-latest # see the note above `jobs:` in release.yml
-    timeout-minutes: 60
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Todo file - unique item numbers, all below "Next number" (needs no install)
+        run: bun test tools/todo/parse.test.ts
+      - name: Text files - no control characters in any tracked text file (needs no install)
+        run: |
+          bun test tools/check-text-files.test.ts
+          bun tools/check-text-files.ts
+      - name: Workflows - the pull request gate is the release gate (needs no install)
+        run: bun test tools/workflow-gate-sync.test.ts
+      - name: Workflows - which pull requests may skip the Windows jobs (needs no install)
+        run: bun test tools/ci-changes.test.ts
+
+  sidecar:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.tests != 'false' }} # if `changes` fails, run
+    runs-on: windows-latest # see the note above `jobs:` in release.yml
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -39,17 +84,50 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
           fvm-version: ${{ env.FVM_VERSION }}
+          flutter: 'false'
       - name: Sidecar - check (typecheck, lint, tests)
         working-directory: sidecar
         run: bun run check
-      - name: Todo file - unique item numbers, all below "Next number" (needs no install)
-        run: bun test tools/todo/parse.test.ts
-      - name: Text files - no control characters in any tracked text file (needs no install)
-        run: |
-          bun test tools/check-text-files.test.ts
-          bun tools/check-text-files.ts
-      - name: Workflows - the pull request gate is the release gate (needs no install)
-        run: bun test tools/workflow-gate-sync.test.ts
+
+  app-lint:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.tests != 'false' }} # if `changes` fails, run
+    runs-on: windows-latest # see the note above `jobs:` in release.yml
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/toolchain
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          fvm-version: ${{ env.FVM_VERSION }}
+      - name: App - lint plugin dependencies
+        working-directory: app/tool/rill_lints
+        run: fvm dart pub get
+      - name: App - lint gate
+        working-directory: app
+        run: fvm dart run tool/lint_gate.dart
+
+  app-tests:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.tests != 'false' }} # if `changes` fails, run
+    runs-on: windows-latest # see the note above `jobs:` in release.yml
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false # every shard's failures, not only the first one's
+      matrix:
+        shard: [1, 2, 3, 4] # the guard splits test/ by file: each file runs on exactly one
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/toolchain
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          fvm-version: ${{ env.FVM_VERSION }}
       - name: Sidecar - build (the app's tests run the compiled one)
         working-directory: sidecar
         run: bun run build
@@ -58,7 +136,4 @@ jobs:
         run: fvm dart pub get
       - name: App - tests (guarded; concurrency 2 as on the dev machine, see CLAUDE.md)
         working-directory: app
-        run: fvm dart run tool/test_suite_guard.dart --concurrency=2
-      - name: App - lint gate
-        working-directory: app
-        run: fvm dart run tool/lint_gate.dart
+        run: fvm dart run tool/test_suite_guard.dart --concurrency=2 --shard=${{ matrix.shard }}/${{ strategy.job-total }}

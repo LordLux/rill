@@ -4,6 +4,12 @@ description: >-
   workflow's gate and build jobs both need them. Run it after checkout, on Windows.
 
 inputs:
+  flutter:
+    description: >-
+      'false' stops after Bun and the sidecar's dependencies: the sidecar job needs nothing
+      else, and the Flutter SDK is most of this action's five minutes.
+    required: false
+    default: 'true'
   bun-version:
     description: The Bun the sidecar is checked and compiled with.
     required: true
@@ -36,6 +42,7 @@ runs:
       run: test "$(bun --version)" = "$BUN_VERSION"
 
     - name: Install fvm and the pinned Flutter SDK
+      if: inputs.flutter == 'true'
       shell: bash
       env:
         FVM_VERSION: ${{ inputs.fvm-version }}
@@ -43,6 +50,7 @@ runs:
         choco install fvm --version="$FVM_VERSION" -y --no-progress
         cd app && fvm install
     - name: App - dependencies and codegen
+      if: inputs.flutter == 'true'
       shell: bash
       working-directory: app
       run: |
