@@ -584,9 +584,10 @@ the answer.
   showing one frame at a pointer position and nothing else.
 - **Browse and resolve are different clients.** Browse and report as `WEB` with
   cookies; resolve streams anonymously, asking as `VISIONOS` (ladder tier 1),
-  then yt-dlp, then `ANDROID`'s 360p itag 18 (which had nothing on 2026-12-24, while
-  yt-dlp asked as `VISIONOS` too: F71). **`MWEB` is not a playback tier**
-  — it left the ladder on 2026-08-19 (`architecture.md` §2.4), and nothing in
+  then `IOS_PRODUCER` (1080p at most; youtubei.js does not know it, so `session.ts`
+  writes that request itself: F72), then yt-dlp, then `ANDROID`'s 360p itag 18 (which
+  had nothing on 2026-12-24, while yt-dlp asked as `VISIONOS` too: F71).
+  **`MWEB` is not a playback tier** — it left the ladder on 2026-08-19 (`architecture.md` §2.4), and nothing in
   the ladder deciphers since. **Tier 1 was `ANDROID_VR` until
   2026-08-18** — it now requires a PO token and is no longer viable
   (`architecture.md` F11), so any note here still naming it is stale. Do not attempt to bridge CPNs between
@@ -605,11 +606,13 @@ the answer.
 - **`/player` can say `OK` and the stream server still refuse every address in it, for
   some identities — measured 2026-12-24 (`architecture.md` F71).** Only mpv finds out
   (403), so the app says `refused: true` on its next `playback.open` and the sidecar asks
-  again as somebody new. A plain retry gets the same addresses out of the cache. It is
+  again as somebody new, up to three times, then as `IOS_PRODUCER`, which lets the same
+  people in (F72). A plain retry gets the same addresses out of the cache. It is
   the asker that is refused, not the video: replace the whole identity
   (`refreshIdentity`; the visitor id alone was not tried), never the signed-in session's.
-  Do not go by the `fexp` flag, which is F20's retired re-mint. When every identity is
-  refused, nothing sits underneath (`todo.md` 128).
+  Do not go by the `fexp` flag, which is F20's retired re-mint: `IOS_PRODUCER`'s addresses
+  carry it and play. A PO token does not help. **Only an open-ended request shows a
+  refusal**; the first bytes are served to everybody.
 - **When `app/pubspec.yaml` is first created**, pin
   `media_kit_libs_windows_video: 1.0.11` exactly (not caret). A bump lands
   modern FFmpeg and reintroduces the F13 seek freeze. See §2.4.
@@ -1015,8 +1018,8 @@ a screen reader or only a keyboard can use it, and check it the way `architectur
 
 ## Current state
 
-Phase 1: plain URLs — `VISIONOS`, with yt-dlp and a 360p `ANDROID` floor behind
-it — no SABR, no media proxy. Phase 2 (SABR → local DASH
+Phase 1: plain URLs — `VISIONOS`, with `IOS_PRODUCER`, yt-dlp and a 360p `ANDROID` floor
+behind it — no SABR, no media proxy. Phase 2 (SABR → local DASH
 bridge) is specified but **not** to be built speculatively.
 
 Findings in `architecture.md` are dated where they were measured. They are

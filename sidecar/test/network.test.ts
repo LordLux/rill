@@ -480,6 +480,37 @@ describe.if(ONLINE)('tier 1 — VISIONOS', () => {
 
 // ---------------------------------------------------------------------------
 
+describe.if(ONLINE)('tier 2 — IOS_PRODUCER', () => {
+  test(
+    'plain files, no n, and an open-ended range answered for picture and sound (F72)',
+    async () => {
+      // The one client asked by hand (`executeAsProducer`), so no youtubei.js update will follow
+      // YouTube when it drops this version of it. The ladder would not say so either: tier 2 is
+      // reached only by the people who are refused tier 1's addresses.
+      const entry = await getPlayerEntry(session, VIDEO, 'IOS_PRODUCER');
+      const source = await tierPlainAdaptive({ session }, VIDEO, 'IOS_PRODUCER', null, entry);
+      const best = source.variants[0]!;
+      expect(best.height).toBeGreaterThanOrEqual(1080);
+
+      for (const url of [best.videoUrl, best.audioUrl!]) {
+        const parsed = new URL(url);
+        expect(parsed.searchParams.get('c')).toBe('IOS_PRODUCER');
+        expect(parsed.searchParams.has('n')).toBe(false);
+        const abort = new AbortController();
+        try {
+          const response = await fetch(url, { headers: { range: 'bytes=0-' }, signal: abort.signal });
+          expect(response.status).toBe(206);
+        } finally {
+          abort.abort();
+        }
+      }
+    },
+    2 * MINUTE,
+  );
+});
+
+// ---------------------------------------------------------------------------
+
 describe.if(ONLINE)('tier 2 — MWEB, and the decipher path', () => {
   test(
     'a deciphered n streams unthrottled',

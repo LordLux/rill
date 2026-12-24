@@ -62,11 +62,17 @@ function errorScreen(video: FakeVideo): unknown {
   return { ypcTrailerRenderer: { playerResponse: Buffer.from(answer).toString('base64url'), fullVideoMessage: run('Trailer') } };
 }
 
+/** Who asks, and as which client. */
+interface Asker {
+  who: string;
+  client: string;
+}
+
 /** A video that is a file: a trailer opened as one, which is all it is, or an ordinary video. */
-function filePlayer(file: FakeFile, videoId: string, title: string, who: string): unknown {
+function filePlayer(file: FakeFile, videoId: string, title: string, { who, client }: Asker): unknown {
   const length = { approxDurationMs: String(file.seconds * 1000) };
   // Signed for the one who asked, as YouTube's are, and it is by that that they are refused (`stream.ts`).
-  const signed = new URLSearchParams({ v: videoId, who, fexp: '51000001,51000002', ip: '203.0.113.7' });
+  const signed = new URLSearchParams({ v: videoId, who, c: client, fexp: '51000001,51000002', ip: '203.0.113.7' });
   return {
     playabilityStatus: { status: 'OK', playableInEmbed: true },
     streamingData: {
@@ -96,11 +102,11 @@ const CHANNEL = { name: 'Fake Live', id: 'UCfakeLiveChannel0000000' };
 const picture = (id: string) => ({ thumbnails: [{ url: `${media}/${id}.jpg`, width: 1280, height: 720 }] });
 
 /** Null for an ask that gets no answer. */
-function player(video: FakeVideo, who: string): unknown {
+function player(video: FakeVideo, asker: Asker): unknown {
   const ask = (asks.get(video.id) ?? 0) + 1;
   asks.set(video.id, ask);
   if (video.unanswered?.includes(ask)) return null;
-  if (video.file) return filePlayer(video.file, video.id, video.title, who);
+  if (video.file) return filePlayer(video.file, video.id, video.title, asker);
   const videoDetails = {
     videoId: video.id,
     title: video.title,
@@ -270,16 +276,16 @@ function answer(url: URL, body: string | null): { type: string; text: string } |
     if (url.pathname.startsWith('/s/player/')) return { type: 'text/javascript', text: 'var _yt_player={};(function(g){var a={signatureTimestamp:20000,b:1};})(_yt_player);' };
     const endpoint = /^\/youtubei\/v1\/(.+)$/.exec(url.pathname)?.[1];
     if (endpoint === undefined) return null;
-    const asked = JSON.parse(body ?? '{}') as { videoId?: string; context?: { client?: { rolloutToken?: string } } };
+    const asked = JSON.parse(body ?? '{}') as { videoId?: string; context?: { client?: { rolloutToken?: string; clientName?: string } } };
     // By the rollout token and not by the visitor id: it is what half a new identity would keep.
-    const who = asked.context?.client?.rolloutToken ?? 'nobody';
+    const asker = { who: asked.context?.client?.rolloutToken ?? 'nobody', client: asked.context?.client?.clientName ?? 'none' };
     const video = all.find((candidate) => candidate.id === asked.videoId);
     if (endpoint === 'player' && video) {
-      const said = player(video, who);
+      const said = player(video, asker);
       return said === null ? null : json(said);
     }
     const trailer = all.find((candidate) => candidate.trailer?.id === asked.videoId)?.trailer;
-    if (endpoint === 'player' && trailer) return json(filePlayer(trailer, trailer.id, 'A trailer', who));
+    if (endpoint === 'player' && trailer) return json(filePlayer(trailer, trailer.id, 'A trailer', asker));
     if (endpoint === 'config') return json({});
     if (endpoint === 'next' && video) return json(next(video));
     if (endpoint === 'browse') return json(home());

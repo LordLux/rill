@@ -554,9 +554,9 @@ describe('the ladder as openPlayback wires it', () => {
     expect(best.videoCodec).toStartWith('avc1');
     expect(best.audioCodec).toStartWith('mp4a');
 
-    // Tiers 2, 4 and 5 all want the ANDROID response; between them they cost one
-    // call, not three.
-    expect(session.calls).toEqual(['VISIONOS', 'ANDROID']);
+    // Tiers 4 and 5 both want the ANDROID response; between them they cost one
+    // call, not two.
+    expect(session.calls).toEqual(['VISIONOS', 'IOS_PRODUCER', 'ANDROID']);
   });
 
   test('a SABR-only tier 1 does not mint a visitor id on its way past', async () => {
@@ -576,7 +576,7 @@ describe('the ladder as openPlayback wires it', () => {
     const source = await openPlayback({ session, ...noYtDlp }, { videoId: 'aqz-KE-bpKQ' });
     expect(new URL(source.variants[0]!.videoUrl).searchParams.get('c')).toBe('ANDROID');
     // One VISIONOS call, not two: no retry happened.
-    expect(session.calls).toEqual(['VISIONOS', 'ANDROID']);
+    expect(session.calls).toEqual(['VISIONOS', 'IOS_PRODUCER', 'ANDROID']);
   });
 
   test('an hlsManifestUrl on an ordinary (non-live) response is ignored — the 2026-09-10 regression',
@@ -808,7 +808,7 @@ describe('a throttle is RATE_LIMITED, not "would not open" — decided 2026-09-1
     expect(hasCode(failure, 'RATE_LIMITED')).toBe(true);
     // Tier 1 retried once with a fresh visitor id before being believed, and
     // the ladder still reached tier 5's ANDROID response.
-    expect(session.calls).toEqual(['VISIONOS', 'VISIONOS', 'ANDROID']);
+    expect(session.calls).toEqual(['VISIONOS', 'VISIONOS', 'IOS_PRODUCER', 'ANDROID']);
   });
 
   test('a throttled tier 1 is rescued by the 360p floor when ANDROID still answers', async () => {
@@ -825,6 +825,7 @@ describe('a throttle is RATE_LIMITED, not "would not open" — decided 2026-09-1
     const ageGate = { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm your age' };
     const session = fakeSession({
       VISIONOS: rawPlayerBody({ client: 'VISIONOS', ...ageGate }),
+      IOS_PRODUCER: rawPlayerBody({ client: 'IOS_PRODUCER', ...ageGate }),
       ANDROID: rawPlayerBody({ client: 'ANDROID', ...ageGate }),
     });
     const failure = await failureOf(openPlayback({ session, ...noYtDlp }, { videoId: 'aqz-KE-bpKQ' }));

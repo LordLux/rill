@@ -425,8 +425,9 @@ class PlaybackController extends Notifier<PlaybackState> {
   /// That parameter, for the one call about to go out.
   bool? _takeRefused(String videoId) => _refused.remove(videoId) ? true : null;
 
-  /// How many newcomers to YouTube one [open] asks as. Each is a new draw and takes well under a
-  /// second, and about one in four was refused like the one before it (`architecture.md` F71).
+  /// How many times one [open] has the sidecar ask as somebody new. It answers with addresses the
+  /// stream server does not refuse (`architecture.md` F71), so the second time is for when it could
+  /// not tell.
   static const int _newcomers = 3;
 
   /// Videos the sidecar has been restarted for. Once each per session: it takes seconds and loses
@@ -630,8 +631,8 @@ class PlaybackController extends Notifier<PlaybackState> {
   /// of going to 0:00 of 0:00 for as long as the engine takes. A first load has no clock to keep.
   ///
   /// **Addresses that will not open are not the end of it** (`architecture.md` F71). YouTube's
-  /// stream server refuses everything some of its visitors are given, so the sidecar asks again as
-  /// somebody new, [_newcomers] times, and is restarted after that, before the viewer hears of it.
+  /// stream server refuses everything some of its visitors are given, so the sidecar is told and
+  /// finds others, [_newcomers] times, and is restarted after that, before the viewer hears of it.
   /// The log says which of them it took.
   Future<void> open(VideoItem item, {bool wantPlaying = true, bool keepClock = false}) async {
     // *Try again* and the "No sound" retry ask as somebody new from the first try on.

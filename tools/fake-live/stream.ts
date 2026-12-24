@@ -9,7 +9,7 @@
 
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileSizes, type FakeFile } from './videos.ts';
+import { fileSizes, type FakeFile, type FakeVideo } from './videos.ts';
 
 export interface LiveStream {
   /** What `FAKE_LIVE_MEDIA` is set to. */
@@ -17,8 +17,8 @@ export interface LiveStream {
   stop(): Promise<void>;
 }
 
-/** [refuses] is how many people each video turns away, by its id. */
-export async function startStream(folder: string, pictures: readonly string[], files: readonly FakeFile[] = [], refuses: ReadonlyMap<string, number> = new Map()): Promise<LiveStream> {
+/** [videos] says who is turned away from which. */
+export async function startStream(folder: string, pictures: readonly string[], files: readonly FakeFile[] = [], videos: readonly FakeVideo[] = []): Promise<LiveStream> {
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true });
 
@@ -62,11 +62,13 @@ export async function startStream(folder: string, pictures: readonly string[], f
   /** Who has come for each video, in that order. Kept here because a restarted sidecar forgets. */
   const callers = new Map<string, string[]>();
   /** YouTube refuses a person and not a request (F20, F71): the same one is turned away every time. */
-  function turnsAway(video: string | null, who: string | null): boolean {
-    if (video === null || who === null) return false;
-    const seen = callers.get(video) ?? [];
-    if (!seen.includes(who)) callers.set(video, [...seen, who]);
-    return (seen.includes(who) ? seen.indexOf(who) : seen.length) < (refuses.get(video) ?? 0);
+  function turnsAway(signed: URLSearchParams): boolean {
+    const video = videos.find(({ id }) => id === signed.get('v'));
+    const who = signed.get('who');
+    if (!video?.refuses || who === null || (signed.get('c') !== 'VISIONOS' && !video.refusesEveryClient)) return false;
+    const seen = callers.get(video.id) ?? [];
+    if (!seen.includes(who)) callers.set(video.id, [...seen, who]);
+    return (seen.includes(who) ? seen.indexOf(who) : seen.length) < video.refuses;
   }
 
   const server = Bun.serve({
@@ -79,7 +81,7 @@ export async function startStream(folder: string, pictures: readonly string[], f
       if (!/^[\w-]+\.(m3u8|ts|jpg|mp4|m4a)$/.test(name)) return new Response(null, { status: 404 });
       const path = join(folder, name);
       if (!existsSync(path)) return new Response(null, { status: 404 });
-      if (turnsAway(searchParams.get('v'), searchParams.get('who'))) return new Response(null, { status: 403 });
+      if (turnsAway(searchParams)) return new Response(null, { status: 403 });
       // A file is read in parts: the player asks for the picture from wherever the sound is.
       const from = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get('range') ?? '');
       if (/\.(mp4|m4a)$/.test(name)) {

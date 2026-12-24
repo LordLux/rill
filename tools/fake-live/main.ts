@@ -37,7 +37,7 @@ if (!roaming) throw new Error('APPDATA is not set');
 
 // Not under `app`: something written there every second keeps the analyser busy, and the lint gate never ends.
 const files = new Map(videos.flatMap((video) => video.trailer ?? video.file ?? []).map((file) => [file.id, file]));
-const stream = startStream(join(tmpdir(), 'rill-fake-live'), videos.map((video) => video.id), [...files.values()], new Map(videos.map((video) => [video.id, video.refuses ?? 0])));
+const stream = startStream(join(tmpdir(), 'rill-fake-live'), videos.map((video) => video.id), [...files.values()], videos);
 // Awaited below; without this a failure before then ends the process with no message of its own.
 stream.catch(() => {});
 

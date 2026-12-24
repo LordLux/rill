@@ -172,12 +172,58 @@ export async function createSession(options: SessionOptions | string = {}): Prom
       return readVisitorId(innertube);
     },
     async execute(endpoint, params = {}) {
+      if (params['client'] === 'IOS_PRODUCER') return executeAsProducer(innertube.session.context, endpoint, params);
       // parse:false is not negotiable — see F2.
       const response = await innertube.actions.execute(endpoint, { ...params, parse: false });
       const body = response as { data?: unknown };
       return body?.data ?? response;
     },
   };
+}
+
+/** What YouTube Create, YouTube's app for making videos, says it is. */
+const IOS_PRODUCER = {
+  clientName: 'IOS_PRODUCER',
+  clientVersion: '0.147.945',
+  platform: 'MOBILE',
+  deviceMake: 'Apple',
+  deviceModel: 'iPhone16,2',
+  osName: 'iPhone',
+  osVersion: '18.3.2.22D82',
+  userAgent: 'com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+  // What the session's own client says about its browser. `undefined` is not sent.
+  browserName: undefined,
+  browserVersion: undefined,
+  configInfo: undefined,
+};
+
+/**
+ * A request as `IOS_PRODUCER`, which youtubei.js refuses to make: it does not know that client.
+ *
+ * As the same person the session is to every other one, so [refreshIdentity] changes who asks here
+ * too. Raw like the rest (F2), and with no cookie to send: resolution is anonymous.
+ */
+export async function executeAsProducer(
+  context: Innertube['session']['context'],
+  endpoint: string,
+  params: Record<string, unknown>,
+): Promise<unknown> {
+  const response = await fetch(`https://www.youtube.com/youtubei/v1${endpoint}?prettyPrint=false`, {
+    method: 'POST',
+    headers: {
+      Accept: '*/*',
+      'Content-Type': 'application/json',
+      Origin: 'https://www.youtube.com',
+      'User-Agent': IOS_PRODUCER.userAgent,
+      'X-Goog-Visitor-Id': context.client.visitorData ?? '',
+      'X-Youtube-Client-Name': '92',
+      'X-Youtube-Client-Version': IOS_PRODUCER.clientVersion,
+    },
+    // `client` is our own word for which client to be, not a field of the request.
+    body: JSON.stringify({ ...params, client: undefined, context: { ...context, client: { ...context.client, ...IOS_PRODUCER } } }),
+  });
+  if (!response.ok) throw new RpcError('UPSTREAM_ERROR', `${endpoint} as IOS_PRODUCER answered HTTP ${response.status}`);
+  return response.json();
 }
 
 // ---------------------------------------------------------------------------
@@ -261,8 +307,8 @@ export async function refreshIdentity(
  * The clients the sidecar issues `/player` calls as.
  *
  * `VISIONOS` is ladder tier 1 (F5, F11): plain URLs with no `n`, ranges and
- * bare GETs accepted, and it seeks on the libmpv media_kit ships. `MWEB` is
- * tier 2 and the only client with a proven decipher path.
+ * bare GETs accepted, and it seeks on the libmpv media_kit ships. `MWEB` left
+ * the ladder on 2026-08-19 and is the only client with a proven decipher path.
  *
  * `WEB` is here for `playback.report`, not for streaming — F3 has it SABR-only.
  * The tracking URLs a watch is reported through carry request-scoped parameters
@@ -276,11 +322,14 @@ export async function refreshIdentity(
  * `playback/age-restricted.ts`, `architecture.md` A12, F48. The PO token it
  * uses was minted and verified for `WEB_CREATOR` specifically; nothing here
  * has tested whether it transfers to another client.
+ *
+ * `IOS_PRODUCER` is ladder tier 2: plain files the stream server gives to the people it refuses
+ * `VISIONOS`'s (F72). No storyboards, captions or dubs, and nothing above 1080p.
  */
-export type PlayerClient = 'WEB' | 'MWEB' | 'VISIONOS' | 'ANDROID' | 'WEB_CREATOR';
+export type PlayerClient = 'WEB' | 'MWEB' | 'VISIONOS' | 'IOS_PRODUCER' | 'ANDROID' | 'WEB_CREATOR';
 
 /** Every value of `PlayerClient`, for anything that has to sweep them all. */
-export const PLAYER_CLIENTS: readonly PlayerClient[] = ['WEB', 'MWEB', 'VISIONOS', 'ANDROID', 'WEB_CREATOR'];
+export const PLAYER_CLIENTS: readonly PlayerClient[] = ['WEB', 'MWEB', 'VISIONOS', 'IOS_PRODUCER', 'ANDROID', 'WEB_CREATOR'];
 
 /**
  * The payload a raw `/player` call needs.

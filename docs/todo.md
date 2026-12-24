@@ -70,40 +70,24 @@ Task 37 on purpose: adding `badgeViewModel` to a whole-body scan would make the
 related-rail false positive worse. **Done** when the badge is read from the
 watch page's own owner/title area (capture one), with a fixture.
 
-### 128. Nothing is left to play when YouTube refuses every `VISIONOS` address
+### 128. When everybody is refused as `VISIONOS`: previews, and more than 1080p
 
-**Found 2026-12-24 (`architecture.md` F71).** YouTube's stream server refuses every
-address some anonymous visitors are given, 7 of 24 new ones that day. Rill asks again
-as somebody new, which works for as long as most of them are let through. F20 looked
-the same on `ANDROID_VR`, and went from a quarter of the sessions to all of them
-between 2026-08-13 and 2026-08-18.
+**Cut down 2026-12-24.** A video whose `VISIONOS` addresses YouTube refuses to everybody
+now plays as another client, up to 1080p (`architecture.md` F71, F72). Two things are left.
 
-**If this one does too, nothing plays.** The same day `ANDROID` had no progressive
-format and no address at all for two public videos, so there was no 360p floor, and
-yt-dlp resolved as `VISIONOS` itself. Every open would then take five resolutions and
-a sidecar restart to reach the slate, and F20 met YouTube's throttle at about 180
-resolutions an hour. **In the logs** it is `new addresses (3 of 3); retry failed` on
-video after video, with `52227522` in the `fexp` of the `open` lines.
+- **A hover preview does not say that its addresses were refused**, so for about three
+  identities in ten previews stay thumbnails until a video has been opened
+  (`hover_preview.dart`). `playback.open` already takes `refused` together with
+  `preload`; it is the preview that never says it.
+- **Nothing is above 1080p once everybody is refused.** The HLS playlists in the same
+  refused `VISIONOS` answers were served, up to 2160p60, and the shipped libmpv played one
+  (F72). Do not build it before that day: yt-dlp reports that `ANDROID_VR`'s playlists were
+  refused as well, days after its files. In the logs that day is `tier 2 (IOS_PRODUCER
+  plain adaptive)` on every open. Measure again then, before building: the last segment of
+  a long video, for an identity that is refused.
 
-**Measure first, with few requests: it is somebody's own connection.**
-
-- **Does a PO token make such an address play?** `playback/po-token.ts` mints one, bound
-  to the video id; what the stream server wants it bound to is not known. **F49 is the
-  trap**: `/player` took a token and the stream did not play. Only an open-ended request
-  answered with 206 counts, and then mpv playing. F49's one failure may have been a
-  refusal of this kind, since nobody looked at its flags.
-- **Is there another client** whose addresses play for such an identity?
-- **What does yt-dlp do about it** once it is refused too? It follows these closely.
-
-If none of it plays, that is what Phase 2 is for (`architecture.md` §3), and not before.
-Two things are settled: smaller requests do not help (F10, F71), and going by the flag
-instead of the refusal is F20's retired re-mint.
-
-**Also open:** a hover preview does not say that its addresses were refused, so for such
-an identity previews stay thumbnails until a video is opened (`hover_preview.dart`).
-
-**Done when** the release build plays a video for an identity whose addresses carry
-`52227522`, or F71 says what was tried and that none of it does.
+**Done when** a hover preview plays for a refused identity, and the second is built or
+ruled out on the day it matters.
 
 ### 56. Sign-in and sign-out: two questions left after Task 31
 
