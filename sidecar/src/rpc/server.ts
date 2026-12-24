@@ -460,9 +460,12 @@ async function handleRequest(request: RpcRequest) {
       const playlistId = optionalString(params, 'playlistId', 'playback.open');
       // Task 39: the audio track to carry, by YouTube's id (`protocol.md` §3.5).
       const audioTrackId = optionalString(params, 'audioTrackId', 'playback.open');
+      // mpv could not open the addresses of this video's last answer (F71). This is not the re-mint
+      // above under another name: that one guessed from a flag, this acts on what the app reports.
+      const refused = params?.refused === true;
       const { openPlayback } = await import('../playback/resolve.ts');
       const session = await getResolveSession();
-      const openParams = { videoId, preload: params?.preload === true, playlistId, audioTrackId };
+      const openParams = { videoId, preload: params?.preload === true, playlistId, audioTrackId, refused };
       let result;
       try {
         // No `poTokens` here — the anonymous ladder stays token-free, on

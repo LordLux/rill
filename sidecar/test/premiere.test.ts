@@ -17,7 +17,7 @@
  * branches look would pass here and fail in the app.
  */
 
-import { describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { premiereStartMs } from '../src/parser/premiere.ts';
 import { parsePlayer } from '../src/parser/player.ts';
 import { mapClassicVideo } from '../src/parser/items.ts';
@@ -123,6 +123,117 @@ describe('parsePlayer on a premiere', () => {
     });
     expect(parsed.isUpcoming).toBe(false);
     expect(parsed.scheduledStartMs).toBeNull();
+  });
+});
+
+/** One protobuf field: a text or a message by its length, a number as a varint. */
+function field(id: number, content: string | Uint8Array | number): Uint8Array {
+  const varint = (value: number): number[] => (value < 128 ? [value] : [(value & 127) | 128, ...varint(value >>> 7)]);
+  if (typeof content === 'number') return Uint8Array.from([...varint(id * 8), ...varint(content)]);
+  const bytes = typeof content === 'string' ? Buffer.from(content, 'utf8') : content;
+  return Uint8Array.from([...varint(id * 8 + 2), ...varint(bytes.length), ...bytes]);
+}
+/** One field of a fixed size, 4 or 8 bytes, which no reader needs and every reader has to step over. */
+const fixed = (id: number, size: 4 | 8) => Uint8Array.from([id * 8 + (size === 8 ? 1 : 5), ...new Array<number>(size).fill(0xff)]);
+const message = (...parts: Uint8Array[]) => Uint8Array.from(Buffer.concat(parts));
+
+/**
+ * The trailer's player answer, laid out as measured on 2026-12-23 with everything in it invented:
+ * the stream's own id comes first (6.8.1), then text of the same length, then `videoDetails` (11).
+ */
+describe("a waiting stream's trailer", () => {
+  const STREAM = 'mYJshNOfv_w';
+  const TRAILER = 'tr4iler-_00';
+  const ADDRESS = 'https://r1.googlevideo.com/videoplayback?expire=1&itag=136';
+  const before = [
+    field(1, field(1, 'visitor \u{1F3AC}\u00ff\u00fe')),
+    field(2, field(1, 0)),
+    field(4, field(2, field(2, ADDRESS))),
+    field(6, field(8, field(1, STREAM))),
+    fixed(9, 8),
+    fixed(9, 4),
+    field(10, field(1, 'Azerbaijani')),
+  ];
+  const details = field(11, message(field(1, TRAILER), field(15, 'A trailer'), field(16, 38)));
+  const after = [field(21, 2 ** 31 - 1), field(69, 'end')];
+  const whole = message(...before, details, ...after);
+
+  const waiting = (playerResponse: unknown, more: object = {}) => ({
+    playabilityStatus: {
+      status: 'LIVE_STREAM_OFFLINE',
+      errorScreen: { ypcTrailerRenderer: { playerResponse, fullVideoMessage: { runs: [{ text: 'Trailer' }] } } },
+    },
+    videoDetails: { videoId: STREAM, isUpcoming: true },
+    ...more,
+  });
+  const trailerOf = (bytes: Uint8Array) => parsePlayer(waiting(Buffer.from(bytes).toString('base64url'))).trailerVideoId;
+
+  // One that cannot be read is logged, and these make hundreds.
+  const logged: string[] = [];
+  let stderr: ReturnType<typeof spyOn>;
+  beforeEach(() => {
+    logged.length = 0;
+    stderr = spyOn(process.stderr, 'write').mockImplementation((chunk: unknown) => logged.push(String(chunk)) > 0);
+  });
+  afterEach(() => stderr.mockRestore());
+
+  test("is its id: not the stream's own, and not the first text of the right length", () => {
+    expect(trailerOf(whole)).toBe(TRAILER);
+  });
+
+  test('padded or not, in either base64 alphabet', () => {
+    const plain = Buffer.from(whole).toString('base64');
+    const urlSafe = plain.replace(/\+/g, '-').replace(/\//g, '_');
+    // Both alphabets are in play, or this proves nothing.
+    expect(urlSafe).not.toBe(plain);
+    for (const text of [plain, urlSafe, urlSafe.replace(/=+$/, '')]) {
+      expect(parsePlayer(waiting(text)).trailerVideoId).toBe(TRAILER);
+    }
+  });
+
+  test('most have none, and that is an ordinary answer', () => {
+    for (const errorScreen of [undefined, {}, { ypcTrailerRenderer: {} }]) {
+      expect(parsePlayer(waiting(null, { playabilityStatus: { status: 'LIVE_STREAM_OFFLINE', errorScreen } })).trailerVideoId).toBeNull();
+    }
+  });
+
+  test('anything unexpected is no trailer, and never a throw', () => {
+    for (const text of [null, 7, {}, '', '!!!', 'AAAA', 'WgtBQkM', '\u00ff\u00fe']) {
+      expect(parsePlayer(waiting(text)).trailerVideoId).toBeNull();
+    }
+    const cases: Record<string, Uint8Array> = {
+      'no videoDetails': message(...before, ...after),
+      'two of them': message(...before, details, details, ...after),
+      'a number in their place': message(...before, field(11, 5), ...after),
+      'no id in them': message(...before, field(11, field(15, 'A trailer')), ...after),
+      'two ids': message(field(11, message(field(1, TRAILER), field(1, TRAILER)))),
+      'an id that is not one': message(field(11, field(1, 'https://a.b'))),
+      'an id of another length': message(field(11, field(1, `${TRAILER}0`))),
+      "the stream's own id": message(field(11, field(1, STREAM))),
+      'a kind of field that no longer exists': message(details, Uint8Array.from([13 * 8 + 3])),
+    };
+    for (const [name, bytes] of Object.entries(cases)) expect(trailerOf(bytes), name).toBeNull();
+  });
+
+  test('cut off or damaged anywhere, it is the right id, another id or none, and never a throw', () => {
+    for (let length = 0; length < whole.length; length++) {
+      expect([TRAILER, null]).toContain(trailerOf(whole.slice(0, length)));
+    }
+    for (let at = 0; at < whole.length; at++) {
+      const damaged = Uint8Array.from(whole);
+      damaged[at] = 0xff;
+      expect(trailerOf(damaged) ?? TRAILER).toMatch(/^[\w-]{11}$/);
+    }
+    // It says so in the log, and quotes nothing: there are stream addresses in there.
+    expect(logged.length).toBeGreaterThan(0);
+    for (const line of logged) expect(line).toMatch(/could not be read: [a-z', \d]+\n$/);
+  });
+
+  test('only while it waits: a film that is not bought has a trailer in the same place', () => {
+    const text = Buffer.from(whole).toString('base64url');
+    const film = { playabilityStatus: { ...waiting(text).playabilityStatus, status: 'UNPLAYABLE' }, videoDetails: { videoId: STREAM } };
+    expect(parsePlayer(film).isUpcoming).toBe(false);
+    expect(parsePlayer(film).trailerVideoId).toBeNull();
   });
 });
 

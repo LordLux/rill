@@ -1,23 +1,31 @@
 import 'dart:async';
+import 'dart:math';
 
 import '../domain/feed_item.dart';
 import '../domain/video_detail.dart';
 
-/// Asks again about scheduled videos once their start time comes (todo 121).
+/// How long to wait before looking at a scheduled video again. [late] is how long ago its announced
+/// start was, negative before it; [asked] is how many looks found it still waiting. Null stops looking.
+typedef StartPace = Duration? Function(Duration late, int asked);
+
+/// Asks again about scheduled videos around their start time (todo 121).
 ///
 /// A list is fetched before the start and nothing re-reads it, so its tile went on saying
 /// "Scheduled for…" over a stream that was on. This holds **one** timer for the soonest of the
-/// videos it was given, looks that video up when it is due, and hands back the tile it is now.
-/// A host is often late, so a video that has not started is asked about again after each of
-/// [lateRetries], and then left alone.
+/// videos it was given, looks that video up when [pace] says to, and hands back the tile it is now.
+///
+/// A tile of the newer kind gives its start only in words, so it is first looked up for the time.
 class ScheduledStarts {
-  ScheduledStarts({required this.lookUp, required this.onChanged, DateTime Function()? now}) : _now = now ?? DateTime.now;
+  ScheduledStarts({required this.lookUp, required this.onChanged, StartPace? pace, DateTime Function()? now})
+      : pace = pace ?? listPace,
+        _now = now ?? DateTime.now;
 
   /// `video.info`: a read, never a watch.
   final Future<VideoDetail> Function(String videoId) lookUp;
 
   /// The tile as it is now: live, already over, or moved to another time.
   final void Function(VideoItem item) onChanged;
+  final StartPace pace;
   final DateTime Function() _now;
 
   /// YouTube flips a stream over a few seconds after its host does.
@@ -32,6 +40,33 @@ class ScheduledStarts {
     Duration(minutes: 20),
   ];
 
+  /// A list's: one look just after the start and, because a host is often late, six more over about
+  /// 40 minutes. A video that is late already was fetched a moment ago, so it waits like one just
+  /// asked about; asking at once is a loop with no pause in it when two answers disagree.
+  ///
+  /// Mutable, like [waitingPace], only so a test need not wait for it.
+  static StartPace listPace = (late, asked) {
+    if (late < startGrace) return startGrace - late;
+    return asked <= lateRetries.length ? lateRetries[max(asked, 1) - 1] : null;
+  };
+
+  /// The waiting screen's, where someone is sitting in front of it. It looks before the start as well,
+  /// because a host can go on early or move it.
+  ///
+  /// A twentieth of the distance to the announced start: every 15 s around it, which is YouTube's own
+  /// `pollDelayMs` (F70), and every 5 minutes at the most. That is some 70 looks in the first
+  /// hour after it, and anonymous calls are throttled at about 180 an hour (F20).
+  static StartPace waitingPace = (late, _) {
+    const least = Duration(seconds: 15);
+    const most = Duration(minutes: 5);
+    final wait = late.abs() ~/ 20;
+    return wait < least ? least : (wait > most ? most : wait);
+  };
+
+  /// How many tiles of one page are looked up for their start, and how far apart.
+  static const int mostLookUps = 10;
+  static const Duration lookUpGap = Duration(milliseconds: 500);
+
   /// The longest one timer runs. A timer does not count the time the computer slept, so the
   /// clock is looked at again at least this often; nothing is requested.
   static const Duration _longestWait = Duration(minutes: 5);
@@ -40,23 +75,39 @@ class ScheduledStarts {
   Timer? _timer;
   bool _disposed = false;
 
+  /// Whether [item] looks scheduled and does not say for when. Nothing on the newer kind of tile marks
+  /// it, but every other video has a length: of 1 037 recorded tiles four had none and were not live,
+  /// one of them scheduled (F70).
+  static bool _startUnknown(VideoItem item) =>
+      item.premiereAtMs == null && item.durationSeconds == null && !item.isLive && !item.isShort && !item.isPromoted;
+
   /// Follow the scheduled videos among [items], and stop following the rest.
   void watch(Iterable<VideoItem> items) {
     if (_disposed) return;
-    final scheduled = {for (final item in items) if (item.premiereAtMs != null) item.id: item};
+    final scheduled = {for (final item in items) if (item.premiereAtMs != null || _startUnknown(item)) item.id: item};
     _waiting.removeWhere((id, _) => !scheduled.containsKey(id));
+    // Most of a long list without a length is a layout whose lengths are not read, not scheduled streams.
+    final unknown = items.where(_startUnknown).length;
+    var lookUps = unknown > mostLookUps && unknown * 2 > items.length ? mostLookUps : 0;
     for (final item in scheduled.values) {
       final known = _waiting[item.id];
       if (known != null && known.item.premiereAtMs == item.premiereAtMs) {
         known.item = item;
-      } else {
-        _waiting[item.id] = _Scheduled(item, _dueFor(item.premiereAtMs!));
+      } else if (item.premiereAtMs != null) {
+        _waiting[item.id] = _plan(_Scheduled(item));
+      } else if (lookUps < mostLookUps) {
+        _waiting[item.id] = _Scheduled(item)..due = _now().add(lookUpGap * ++lookUps);
       }
     }
     _arm();
   }
 
-  DateTime _dueFor(int premiereAtMs) => DateTime.fromMillisecondsSinceEpoch(premiereAtMs).add(startGrace);
+  _Scheduled _plan(_Scheduled entry) {
+    final at = entry.at;
+    final now = _now();
+    final wait = at == null ? null : pace(now.difference(DateTime.fromMillisecondsSinceEpoch(at)), entry.asked);
+    return entry..due = wait == null ? null : now.add(wait);
+  }
 
   void _arm() {
     _timer?.cancel();
@@ -92,22 +143,33 @@ class ScheduledStarts {
     entry.asking = false;
     // The list moved on while this was being asked.
     if (_disposed || !identical(_waiting[entry.item.id], entry)) return;
+    // Still no start for it. It is looked up again when the list is next read.
+    if (detail == null && entry.at == null) {
+      _waiting.remove(entry.item.id);
+      return;
+    }
 
-    final next = detail == null ? null : _changed(entry.item, detail);
+    final next = detail == null ? null : _changed(entry, detail);
     if (next == null) {
-      entry.due = entry.asked < lateRetries.length ? _now().add(lateRetries[entry.asked]) : null;
-      entry.asked++;
+      // Looked up for its start. Without one it is an ordinary video, and is left alone.
+      if (entry.at == null) {
+        entry.at = detail?.premiereAtMs;
+      } else {
+        entry.asked++;
+      }
+      _plan(entry);
     } else if (next.premiereAtMs == null) {
       _waiting.remove(next.id);
     } else {
-      _waiting[next.id] = _Scheduled(next, _dueFor(next.premiereAtMs!));
+      _waiting[next.id] = _plan(_Scheduled(next));
     }
     _arm();
     if (next != null) onChanged(next);
   }
 
-  /// [item] as [detail] says it is now, or null when it is still waiting to start.
-  VideoItem? _changed(VideoItem item, VideoDetail detail) {
+  /// The tile as [detail] says it is now, or null when it is still waiting to start.
+  VideoItem? _changed(_Scheduled entry, VideoDetail detail) {
+    final item = entry.item;
     if (detail.isLive) {
       return item.copyWith(
         isLive: true,
@@ -115,10 +177,16 @@ class ScheduledStarts {
         durationSeconds: null,
         viewCountText: detail.viewCountText,
         publishedText: null,
+        badges: const [], // "Upcoming"
       );
     }
+    final known = entry.at;
+    if (known == null) return null;
     final at = detail.premiereAtMs;
-    if (at != null) return at > _now().millisecondsSinceEpoch && at != item.premiereAtMs ? item.copyWith(premiereAtMs: at) : null;
+    if (at != null) {
+      // The words on the newer kind of tile are the old time.
+      return at > _now().millisecondsSinceEpoch && at != known ? item.copyWith(premiereAtMs: at, publishedText: null) : null;
+    }
     // Neither scheduled nor live. A length says it has been and gone; without one nothing is
     // known, because the half of the answer that carries the time can be missing.
     final length = detail.durationSeconds;
@@ -128,6 +196,7 @@ class ScheduledStarts {
       durationSeconds: length,
       viewCountText: detail.viewCountText,
       publishedText: detail.publishedText,
+      badges: const [],
     );
   }
 
@@ -140,9 +209,12 @@ class ScheduledStarts {
 }
 
 class _Scheduled {
-  _Scheduled(this.item, this.due);
+  _Scheduled(this.item) : at = item.premiereAtMs;
 
   VideoItem item;
+
+  /// The announced start; null until it has been looked up, on a tile that gives it only in words.
+  int? at;
 
   /// When to ask next; null once it has been asked about enough.
   DateTime? due;

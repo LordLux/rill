@@ -24,6 +24,9 @@ import 'auth_controller.dart';
 /// before a sign-out keeps saying "Subscribed". The previous value stays readable
 /// while the new one loads (`AsyncValue.value` survives a rebuild), so the page
 /// does not blank and nothing downstream reopens playback.
+///
+/// **And when a scheduled or live video is opened again** (`PlaybackController.open`, F70): how
+/// many are waiting or watching, and since when, is out of date by then.
 final videoInfoProvider = FutureProvider.family<VideoDetail, String>((ref, videoId) async {
   ref.watch(authIdentityProvider);
   final response = await RpcClient.instance.call('video.info', {'videoId': videoId});

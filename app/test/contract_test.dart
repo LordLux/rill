@@ -54,6 +54,7 @@ const videoDetailKeys = <String>{
   'chapters',
   'isMembersOnly',
   'premiereAtMs',
+  'trailerVideoId',
   'related',
   'relatedContinuation',
   'commentsContinuation',
@@ -413,6 +414,7 @@ void main() {
       // The nullable pair that means two different things — see the model.
       expect(detail.isLive, isFalse);
       expect(detail.premiereAtMs, isNull);
+      expect(detail.trailerVideoId, isNull);
     });
 
     test('MUTATION: an unknown key fails, and the failure names it', () {

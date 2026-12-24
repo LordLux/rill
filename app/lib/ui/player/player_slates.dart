@@ -1,12 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/widget_previews.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/video_detail.dart';
 import '../../domain/feed_item.dart';
+import '../../theme/accent.dart';
+import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../audio_mode_controller.dart';
+import '../focus_ring.dart';
 import 'audio_mode_view.dart';
 import '../auth_controller.dart';
 import '../pages/login_page.dart';
@@ -15,12 +19,15 @@ import '../video_info.dart';
 
 const Key premiereSlateKey = ValueKey('premiere-slate');
 const Key premiereNotifyKey = ValueKey('premiere-notify');
+const Key premiereTrailerKey = ValueKey('premiere-trailer');
+const Key trailerLabelKey = ValueKey('trailer-label');
 const Key membersOnlySlateKey = ValueKey('members-only-slate');
 const Key membersOnlyJoinKey = ValueKey('members-only-join');
 const Key ageVerificationSlateKey = ValueKey('age-verification-slate');
 const Key ageVerificationSignInKey = ValueKey('age-verification-sign-in');
 const Key noSoundNoticeKey = ValueKey('no-sound-notice');
 const Key noSoundRetryKey = ValueKey('no-sound-retry');
+const Key unavailableRetryKey = ValueKey('unavailable-retry');
 const Key switchingNoteKey = ValueKey('switching-note');
 
 /// How far up from the player's bottom edge a slate's content has to start to
@@ -76,6 +83,8 @@ bool isMembersOnlyFailure(PlaybackState playback, VideoDetail? detail) {
 /// The time comes from `video.info` (`premiereAtMs`), falling back to YouTube's
 /// own prose on the error message ("Premieres in 9 days"). One of the two is
 /// always present, which is why this need not wait on `video.info` to draw.
+///
+/// While the host's trailer is on screen, all that is left of it is a [TrailerLabel].
 class PremiereSlate extends ConsumerWidget {
   const PremiereSlate({super.key, required this.playback});
 
@@ -89,8 +98,10 @@ class PremiereSlate extends ConsumerWidget {
     final detail = item == null
         ? null
         : ref.watch(videoInfoProvider(item.id)).value;
-    final premiereAt = detail?.premiereAtMs;
+    final when = premiereText(detail?.premiereAtMs, playback.error);
     final thumbnailUrl = item?.thumbnailUrl;
+    final trailer = playback.trailer;
+    if (trailer?.stage == TrailerStage.onScreen) return TrailerLabel(when: when);
 
     return Stack(
       key: premiereSlateKey,
@@ -138,7 +149,7 @@ class PremiereSlate extends ConsumerWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  premiereText(premiereAt, playback.error),
+                  when,
                   style: TextStyle(
                     color: tokens.onScrim,
                     fontSize: 20,
@@ -146,20 +157,137 @@ class PremiereSlate extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 12),
-                // Disabled, like the captions button: the affordance is real,
-                // the reminder is not wired to YouTube yet, and a button that
-                // looks like it worked and did nothing is the worse of the two.
-                FilledButton.icon(
-                  key: premiereNotifyKey,
-                  onPressed: null,
-                  icon: const Icon(Icons.notifications_none, size: 18),
-                  label: const Text('Notify me'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    // Audio-only has no picture to show it on.
+                    if (trailer != null && !ref.watch(audioModeProvider))
+                      _SlateButton(
+                        builder: (focus) => FilledButton.icon(
+                          key: premiereTrailerKey,
+                          focusNode: focus,
+                          // Enabled while the trailer loads too: a disabled button cannot hold the
+                          // focus, and the player's spinner says that it is loading.
+                          onPressed: () => unawaited(ref.read(playbackProvider.notifier).playTrailer()),
+                          icon: const Icon(Icons.play_arrow, size: 18),
+                          label: const Text('Play trailer'),
+                        ),
+                      ),
+                    // Disabled, like the captions button: the affordance is real,
+                    // the reminder is not wired to YouTube yet, and a button that
+                    // looks like it worked and did nothing is the worse of the two.
+                    FilledButton.icon(
+                      key: premiereNotifyKey,
+                      onPressed: null,
+                      icon: const Icon(Icons.notifications_none, size: 18),
+                      label: const Text('Notify me'),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
         ),
       ],
+    );
+  }
+}
+
+/// A slate's button: *Play trailer*, *Try again*. What puts the slate up, the end of the trailer or a
+/// video that will not open, disables play and the seek bar, and this takes the keyboard over from
+/// them. When it goes itself, a control of the bar takes over (`PlayerControls`).
+class _SlateButton extends StatefulWidget {
+  const _SlateButton({required this.builder});
+
+  final Widget Function(FocusNode focus) builder;
+
+  @override
+  State<_SlateButton> createState() => _SlateButtonState();
+}
+
+class _SlateButtonState extends State<_SlateButton> {
+  final FocusNode _focus = FocusNode(debugLabel: 'slate button');
+
+  @override
+  void initState() {
+    super.initState();
+    // The control that has the keyboard is disabled by the end of this frame, if nothing is left for
+    // it to control.
+    // Only within the same scope: under the fullscreen player the page has a button too, unseen.
+    final had = FocusManager.instance.primaryFocus;
+    KeyboardNavigation.focusAfterOpen(
+      _focus,
+      stillWanted: () => mounted && had?.canRequestFocus == false && had?.enclosingScope == _focus.enclosingScope,
+    );
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(_focus);
+}
+
+/// Says that what is playing is the trailer, and when the video itself starts.
+///
+/// Pointer-transparent: under it the trailer is paused, scrubbed and turned up like any video.
+class TrailerLabel extends StatelessWidget {
+  const TrailerLabel({super.key, required this.when});
+
+  final String when;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).tokens;
+    return IgnorePointer(
+      child: Align(
+        alignment: Alignment.bottomLeft,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, playerControlsClearance + 8),
+          // One node, said once as the trailer comes up.
+          child: Semantics(
+            container: true,
+            liveRegion: true,
+            label: 'Trailer. $when',
+            child: ExcludeSemantics(
+              child: DecoratedBox(
+                key: trailerLabelKey,
+                decoration: BoxDecoration(
+                  color: tokens.scrim.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: Text.rich(
+                      TextSpan(
+                        text: 'Trailer',
+                        style: TextStyle(color: tokens.onScrim, fontSize: 13, fontWeight: FontWeight.w600),
+                        children: [
+                          TextSpan(
+                            text: '  $when',
+                            style: TextStyle(
+                              color: tokens.onScrim.withValues(alpha: 0.8),
+                              fontWeight: FontWeight.w400,
+                            ),
+                          ),
+                        ],
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -455,9 +583,13 @@ class UnavailableSlate extends ConsumerWidget {
               ),
               if (playback.canRetry) ...[
                 const SizedBox(height: 16),
-                ElevatedButton(
-                  onPressed: () => ref.read(playbackProvider.notifier).retry(),
-                  child: const Text('Try again'),
+                _SlateButton(
+                  builder: (focus) => ElevatedButton(
+                    key: unavailableRetryKey,
+                    focusNode: focus,
+                    onPressed: () => ref.read(playbackProvider.notifier).retry(),
+                    child: const Text('Try again'),
+                  ),
                 ),
               ],
             ],
@@ -619,3 +751,39 @@ class PlayerSlates extends ConsumerWidget {
     return injectMaterial ? Material(type: MaterialType.transparency, child: stack) : stack;
   }
 }
+
+class _PreviewPlayback extends PlaybackController {
+  @override
+  PlaybackState build() => const PlaybackState();
+}
+
+@Preview(name: 'Waiting screen: a trailer to play, and one playing')
+Widget premiereSlatePreview() => ProviderScope(
+      overrides: [playbackProvider.overrideWith(_PreviewPlayback.new)],
+      child: MaterialApp(
+        theme: buildRillTheme(kDefaultAccent),
+        home: Scaffold(
+          body: Wrap(
+            spacing: 16,
+            runSpacing: 16,
+            children: [
+              for (final stage in [TrailerStage.ready, TrailerStage.onScreen])
+                SizedBox(
+                  width: 640,
+                  height: 360,
+                  child: ColoredBox(
+                    color: buildRillTheme(kDefaultAccent).tokens.scrim,
+                    child: PremiereSlate(
+                      playback: PlaybackState(
+                        error: 'Premieres in 9 days',
+                        errorCode: 'VIDEO_UPCOMING',
+                        trailer: PremiereTrailer(videoId: 'trailer', stage: stage),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );

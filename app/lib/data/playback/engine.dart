@@ -197,6 +197,12 @@ abstract class PlaybackEngine {
   double get outputGain;
   Future<void> setOutputGain(double gain);
 
+  /// Silence that is not the viewer's: a scheduled stream's trailer starts by itself without sound
+  /// (`architecture.md` F70). Like [outputGain] it leaves [volume] alone, and it is a switch of its
+  /// own because the sleep timer writes the gain whenever it is set or turned off.
+  bool get muted;
+  Future<void> setMuted(bool muted);
+
   /// One frame forward (`direction > 0`) or back — the `,` and `.` keys.
   ///
   /// A distinct operation from [seek] rather than a seek of 1/fps, because
@@ -282,11 +288,12 @@ enum VideoSwitch {
   unsupported,
 }
 
-/// The opening words of the `StateError` raised when mpv refuses the stream.
+/// The opening words of the `StateError` raised when mpv cannot open the stream, followed by the
+/// HTTP status where a server gave one: `mpv could not open the stream (HTTP 403): …`.
 ///
 /// The message that follows quotes the signed URL being opened, whose `ip=` is the viewer's own
-/// address — so every log of it goes through [redactStreamIp] first, and the controller keys the
-/// todo 119 restart experiment on this string (`playback_controller.dart`).
+/// address — so every log of it goes through [redactStreamIp] first. The controller asks the
+/// sidecar for other addresses on this string (`architecture.md` F71).
 const String mpvOpenFailed = 'mpv could not open the stream';
 
 /// An [PlaybackEngine.open] that a newer open or a stop overtook before it finished.
@@ -358,15 +365,12 @@ class MediaKitEngine implements SwapSlot {
   /// [logLevel] is for measurement harnesses only. mpv at `v` is the level that
   /// shows stream opens and cache events — the per-track evidence no property
   /// exposes, because `demuxer-cache-state` describes one demuxer and an
-  /// external audio track is a second one. It is off in the app.
+  /// external audio track is a second one. The app runs at `warn`, one step above
+  /// media_kit's own default, which is where [_httpError] comes from.
   MediaKitEngine({MPVLogLevel? logLevel}) {
     // `libass: true` is not optional, and its default is the reason captions
     // rendered as plain text for two tasks. See [kNoFlutterSubtitles].
-    _player = Player(
-      configuration: logLevel == null
-          ? const PlayerConfiguration(libass: kLibassEnabled)
-          : PlayerConfiguration(libass: kLibassEnabled, logLevel: logLevel),
-    );
+    _player = Player(configuration: PlayerConfiguration(libass: kLibassEnabled, logLevel: logLevel ?? MPVLogLevel.warn));
     _video = VideoController(_player);
     unawaited(_player.handle.then((handle) => _handle = handle));
 
@@ -390,8 +394,19 @@ class MediaKitEngine implements SwapSlot {
       _player.stream.width.listen((value) => _width = value),
       _player.stream.height.listen((value) => _height = value),
       _player.stream.volume.listen((value) => _volume = value),
+      _player.stream.log.listen((line) {
+        final status = _httpErrorLine.firstMatch(line.text)?.group(1);
+        if (status != null) _httpError = int.parse(status);
+      }),
     ]);
   }
+
+  /// What the server answered instead of the stream being opened, null when none did. mpv's error
+  /// says only `Failed to open`; ffmpeg logs the status, as a warning, just before it.
+  int? _httpError;
+  static final _httpErrorLine = RegExp(r'HTTP error (\d{3})');
+
+  StateError _openFailure(String detail) => StateError('$mpvOpenFailed${_httpError == null ? '' : ' (HTTP $_httpError)'}: $detail');
 
   late final Player _player;
   late final VideoController _video;
@@ -440,7 +455,7 @@ class MediaKitEngine implements SwapSlot {
   /// polls nothing.
   NativePlayer get diagnostics => _player.platform as NativePlayer;
 
-  /// mpv's own log lines. Empty unless the engine was built with a `logLevel`.
+  /// mpv's own log lines, at the engine's `logLevel`.
   Stream<PlayerLog> get logStream => _player.stream.log;
 
   /// mpv's error channel — failures it reports rather than logs. Diagnostics.
@@ -558,7 +573,7 @@ class MediaKitEngine implements SwapSlot {
   @override
   int? get height => _height;
   @override
-  double get volume => _gain < 1 ? (_setting ?? _volume) : _volume;
+  double get volume => _gain < 1 || _muted ? (_setting ?? _volume) : _volume;
 
   /// Open a variant: video first, then the audio track attached to it.
   ///
@@ -723,6 +738,7 @@ class MediaKitEngine implements SwapSlot {
     final clock = Stopwatch()..start();
     var loadfileMs = 0;
     while (true) {
+      _httpError = null;
       await native.command(['change-list', 'audio-files', 'clr', '']);
       if (audioAtLoad) await native.command(['change-list', 'audio-files', 'append', audioUrl!]);
       if (audioMain) {
@@ -759,9 +775,7 @@ class MediaKitEngine implements SwapSlot {
         // an open that would have failed anyway.
         await Future.any([
           _player.stream.duration.firstWhere((d) => d > Duration.zero),
-          _player.stream.error.first.then((error) {
-            throw StateError('$mpvOpenFailed: $error');
-          }),
+          _player.stream.error.first.then((error) => throw _openFailure(error)),
           superseded.future.then((_) => throw const OpenSuperseded()),
         ]).timeout(const Duration(seconds: 20));
         break;
@@ -1010,11 +1024,16 @@ class MediaKitEngine implements SwapSlot {
   Future<void> _addVideo(String url) async {
     final native = _player.platform as NativePlayer;
     final before = _selectedVideoId();
+    _httpError = null;
     await native.command(['video-add', url, 'select']);
     // The command returns normally for a URL that would not open (media_kit only logs it), so
     // a new numeric `vid` is the proof the track exists.
     final id = await _newVideoId(before);
-    if (id == null) throw StateError('the video stream would not open');
+    if (id == null) {
+      const detail = 'the video stream would not open';
+      // Refused by the server, it is the failure [open] has a name for. Otherwise mpv did not say why.
+      throw _httpError == null ? StateError(detail) : _openFailure(detail);
+    }
     _addedVideoIds.add(id);
     // Read now, not before the command: the old track plays on while the new one is fetched
     // (up to several seconds), and a target taken at the start sent the clock back by that
@@ -1189,8 +1208,10 @@ class MediaKitEngine implements SwapSlot {
   Future<void> setVolume(double volume) {
     trace?.call('setVolume $volume');
     _setting = volume;
-    return _player.setVolume(volume * _gain);
+    return _applyVolume(volume);
   }
+
+  Future<void> _applyVolume(double setting) => _player.setVolume(_muted ? 0 : setting * _gain);
 
   /// The volume last asked for, while a gain below 1 makes mpv's own differ from it. Null until
   /// [setVolume] is first called, when mpv's is the setting.
@@ -1206,9 +1227,20 @@ class MediaKitEngine implements SwapSlot {
   @override
   Future<void> setOutputGain(double gain) {
     _gain = gain.clamp(0.0, 1.0);
-    final setting = _setting ?? _volume;
-    _setting = setting;
-    return _player.setVolume(setting * _gain);
+    return _applyVolume(_setting ??= _volume);
+  }
+
+  bool _muted = false;
+
+  @override
+  bool get muted => _muted;
+
+  /// Never called on a slot either, like [setOutputGain].
+  @override
+  Future<void> setMuted(bool muted) {
+    final setting = _setting ??= _volume;
+    _muted = muted;
+    return _applyVolume(setting);
   }
 
   /// mpv's own `frame-step` / `frame-back-step`.

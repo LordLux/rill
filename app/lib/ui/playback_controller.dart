@@ -84,6 +84,47 @@ class PlaybackHold {
   String toString() => 'PlaybackHold($position of $duration)';
 }
 
+enum TrailerStage {
+  /// Not on the player: the thumbnail, with a button that plays it.
+  ready,
+
+  /// On its way to the player, with no picture yet. Still the thumbnail.
+  opening,
+  onScreen,
+}
+
+/// The host's trailer for a video that has not started (`architecture.md` F70).
+///
+/// **It never becomes the video.** [PlaybackState.item], `source` and `sessionId` go on being the
+/// scheduled video's, and that is what keeps it out of the history, the queue, the saved session and
+/// the page's title.
+@immutable
+class PremiereTrailer {
+  const PremiereTrailer({required this.videoId, this.stage = TrailerStage.ready, this.muted = true});
+
+  final String videoId;
+  final TrailerStage stage;
+
+  /// Silent until the viewer turns its sound on, because it starts by itself. Their own volume does
+  /// not move, and the video itself opens with sound.
+  final bool muted;
+
+  bool get isOnPlayer => stage != TrailerStage.ready;
+
+  PremiereTrailer copyWith({TrailerStage? stage, bool? muted}) =>
+      PremiereTrailer(videoId: videoId, stage: stage ?? this.stage, muted: muted ?? this.muted);
+
+  @override
+  bool operator ==(Object other) =>
+      other is PremiereTrailer && other.videoId == videoId && other.stage == stage && other.muted == muted;
+
+  @override
+  int get hashCode => Object.hash(videoId, stage, muted);
+
+  @override
+  String toString() => 'PremiereTrailer($videoId, ${stage.name}${muted ? ', muted' : ''})';
+}
+
 class PlaybackState {
   const PlaybackState({
     this.item,
@@ -105,6 +146,7 @@ class PlaybackState {
     this.errorCode,
     this.errorRetry,
     this.reportError,
+    this.trailer,
   });
 
   /// What is loaded, or loading. Null when nothing has ever played.
@@ -224,7 +266,9 @@ class PlaybackState {
   /// are disabled, and [PlaybackController] refuses the same requests from the
   /// keyboard, the taskbar and the media keys — one rule, so they cannot
   /// disagree about whether a press does anything.
-  bool get isUnplayable => error != null;
+  ///
+  /// A scheduled video whose trailer is on screen is the exception: there is something to play then.
+  bool get isUnplayable => error != null && trailer?.stage != TrailerStage.onScreen;
 
   /// A premiere: the video is fine, it has not started.
   ///
@@ -232,6 +276,15 @@ class PlaybackState {
   /// the watch page shows the scheduled time and a reminder rather than
   /// "This video would not open" over a *Try again* that cannot work yet.
   bool get isUpcoming => errorCode == 'VIDEO_UPCOMING';
+
+  /// Null when there is none, or it was withdrawn, or nothing is waited for.
+  final PremiereTrailer? trailer;
+
+  /// The volume controls show silence while this is so, whatever the volume is set to.
+  bool get isTrailerMuted => (trailer?.isOnPlayer ?? false) && trailer!.muted;
+
+  /// The video whose picture and clock the engine has.
+  String? get videoOnPlayer => (trailer?.isOnPlayer ?? false) ? trailer!.videoId : item?.id;
 
   /// Members-only: the video is fine, it is behind the channel's paid tier.
   ///
@@ -283,6 +336,7 @@ class PlaybackState {
     Object? errorCode = _unchanged,
     Object? errorRetry = _unchanged,
     Object? reportError = _unchanged,
+    Object? trailer = _unchanged,
   }) {
     return PlaybackState(
       // Sentinel like every other nullable field here — hard invariant 10. It
@@ -314,6 +368,7 @@ class PlaybackState {
       errorRetry: identical(errorRetry, _unchanged) ? this.errorRetry : errorRetry as RpcRetryMode?,
       reportError:
           identical(reportError, _unchanged) ? this.reportError : reportError as String?,
+      trailer: identical(trailer, _unchanged) ? this.trailer : trailer as PremiereTrailer?,
     );
   }
 }
@@ -363,10 +418,21 @@ class PlaybackController extends Notifier<PlaybackState> {
   /// audio track switch: the two are serialised instead (see [chooseAudioTrack]).
   int _opens = 0;
 
-  /// Videos the todo 119 restart experiment has already run for. A set, not a counter: each
-  /// video gets exactly one experiment per session, and a second failure of the same video is
-  /// a plain failure, never a loop.
-  final _openRetries = <String>{};
+  /// Videos whose last addresses did not play. The next `playback.open` for one says so
+  /// (`refused`, `protocol.md` §3.5), or the sidecar would answer the same ones again.
+  final _refused = <String>{};
+
+  /// That parameter, for the one call about to go out.
+  bool? _takeRefused(String videoId) => _refused.remove(videoId) ? true : null;
+
+  /// How many times one [open] has the sidecar ask as somebody new. It answers with addresses the
+  /// stream server does not refuse (`architecture.md` F71), so the second time is for when it could
+  /// not tell.
+  static const int _newcomers = 3;
+
+  /// Videos the sidecar has been restarted for. Once each per session: it takes seconds and loses
+  /// every playback session the sidecar holds (`todo.md` 96).
+  final _restartedFor = <String>{};
 
   /// The audio track the viewer chose, and for which video (Task 39). Sent on every
   /// `playback.open` for that video and dropped by an open of another, like [_resumeAt].
@@ -466,6 +532,7 @@ class PlaybackController extends Notifier<PlaybackState> {
         if (!seeking) return;
         _seekStuckTimer = Timer(seekStuckAfter, () {
           if (_disposed || !_engine.seeking) return;
+          if (_trailerOnEngine) return unawaited(_endTrailer());
           // A switch has its own seek and its own deadline, and a load is not a seek.
           if (state.isLoading || state.isSwitchingQuality || state.isSwitchingTrack || state.isUnplayable) return;
           unawaited(_recoverRead('a seek never finished', playing: _engine.playing));
@@ -498,8 +565,13 @@ class PlaybackController extends Notifier<PlaybackState> {
     ]);
 
     ref.listen(audioModeProvider, (previous, next) {
-      if (previous != next && state.source != null && state.variant != null) {
+      if (previous == next) return;
+      if (state.source != null && state.variant != null) {
         unawaited(_applyAudioMode(next));
+      } else if (next) {
+        unawaited(_endTrailer());
+      } else {
+        _startTrailer();
       }
     });
 
@@ -511,8 +583,11 @@ class PlaybackController extends Notifier<PlaybackState> {
     // current video.
     ref.listen(queueProvider.select((q) => q.version), (_, _) {
       final item = ref.read(queueProvider).current;
+      _trailerStarted = null;
       if (item == null) {
         _endSession(reportState: 'ended');
+        unawaited(_endTrailer());
+        _stopWaiting();
         _engine.pause();
         state = const PlaybackState();
         return;
@@ -554,7 +629,56 @@ class PlaybackController extends Notifier<PlaybackState> {
   /// [keepClock] is for reloading the video that is on screen (the "No sound" retry): the clock
   /// keeps showing where it was, as a [PlaybackHold], through the load and the seek back, instead
   /// of going to 0:00 of 0:00 for as long as the engine takes. A first load has no clock to keep.
+  ///
+  /// **Addresses that will not open are not the end of it** (`architecture.md` F71). YouTube's
+  /// stream server refuses everything some of its visitors are given, so the sidecar is told and
+  /// finds others, [_newcomers] times, and is restarted after that, before the viewer hears of it.
+  /// The log says which of them it took.
   Future<void> open(VideoItem item, {bool wantPlaying = true, bool keepClock = false}) async {
+    // *Try again* and the "No sound" retry ask as somebody new from the first try on.
+    var asked = _refused.contains(item.id) ? 1 : 0;
+    var opens = 0;
+    // [_opens] and not [_generation], which a quality picked during the load moves as well.
+    bool ours() => !_disposed && _opens == opens && state.item?.id == item.id;
+
+    // One try. True when its addresses would not open and that is still ours to deal with.
+    Future<bool> refused(bool wantPlaying, {String? after}) async {
+      final trying = _openOnce(item, wantPlaying: wantPlaying, keepClock: keepClock);
+      opens = _opens;
+      final refused = await trying;
+      if (!ours()) return false;
+      if (after != null) stderr.writeln('rill: open failed; $after; retry ${state.source != null ? 'ok' : 'failed'}');
+      return refused;
+    }
+
+    // `state.wantPlaying` from the second try on: a pause pressed during the one before it counts.
+    if (!await refused(wantPlaying)) return;
+    while (asked < _newcomers) {
+      asked++;
+      if (!await refused(state.wantPlaying, after: 'new addresses ($asked of $_newcomers)')) return;
+    }
+    if (_restartedFor.add(item.id) && await _restartSidecar()) {
+      if (!ours() || !await refused(state.wantPlaying, after: 'sidecar restarted')) return;
+    }
+    if (ours()) await _failOpen('The stream would not open.', RpcRetryMode.user);
+  }
+
+  /// False when it would not start again.
+  Future<bool> _restartSidecar() async {
+    try {
+      await RpcClient.instance.restart();
+    } on Object catch (e) {
+      stderr.writeln('rill: open failed; sidecar restart threw: ${redactStreamIp('$e')}');
+      return false;
+    }
+    // A new process has none of the old answers, for any video.
+    _refused.clear();
+    return true;
+  }
+
+  /// One try at [open]. True when mpv could not open the addresses it was given, with the video
+  /// still loading as far as the viewer can tell: what comes next is the caller's.
+  Future<bool> _openOnce(VideoItem item, {required bool wantPlaying, required bool keepClock}) async {
     final generation = ++_generation;
     _opens++;
     _heldAtEnd = false;
@@ -584,16 +708,17 @@ class PlaybackController extends Notifier<PlaybackState> {
     // a second later. A retry or a replay of the same video keeps what it has. The session was
     // closed above, so this is not an ending: nothing reports, nothing advances, and the queue
     // does not hear of it.
+    // A trailer is a different video too, though the item is the one it belongs to.
     final previous = state.item;
-    if (previous != null && previous.id != item.id) {
+    if (previous != null && (previous.id != item.id || (state.trailer?.isOnPlayer ?? false))) {
       unawaited(_engine.stop());
       _recoveries = 0;
       _lastRecovery = null;
     }
 
     liveEdge.reset();
-    _premiere?.dispose();
-    _premiere = null;
+    _stopWaiting();
+    _forgetOldDetails(item.id);
     state = state.copyWith(
       item: item,
       source: null,
@@ -622,6 +747,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       errorCode: null,
       errorRetry: null,
       reportError: null,
+      trailer: null,
     );
 
     try {
@@ -637,8 +763,9 @@ class PlaybackController extends Notifier<PlaybackState> {
         // The track chosen for this video, so a reopen (a dropped read, the "no sound" retry, a
         // restored session) comes back with it (Task 39). The sidecar ignores one it no longer has.
         'audioTrackId': ?_audioChoice?.trackId,
+        'refused': ?_takeRefused(item.id),
       });
-      if (generation != _generation || _disposed) return;
+      if (generation != _generation || _disposed) return false;
 
       final source = PlaybackSource.fromJson(response as Map<String, dynamic>);
       // **The choice is what plays, not what was asked for** (Task 39). The sidecar ignores a track
@@ -652,7 +779,7 @@ class PlaybackController extends Notifier<PlaybackState> {
         // An empty ladder is the same dead end as `STREAM_UNAVAILABLE` and gets
         // the same affordance: the user may try again.
         await _failOpen('No playable stream for this video.', RpcRetryMode.user);
-        return;
+        return false;
       }
       
       // **Set before the open, so the engine loads the right way round** — with
@@ -660,10 +787,13 @@ class PlaybackController extends Notifier<PlaybackState> {
       // and dropping it afterwards (see `MediaKitEngine.open`).
       final audioOnlyAtOpen = ref.read(audioModeProvider);
       await _engine.setVideoTrack(!audioOnlyAtOpen);
+      // The trailer's mute ends here and not when it was stopped, or its last moment could be heard.
+      if (_engine.muted) await _engine.setMuted(false);
+      _trailerOnEngine = false;
       // `shouldPlay`, not a snapshot: a pause pressed while the engine is still
       // loading has to win over the `play` the engine would otherwise end with.
       await _engine.open(variant, isLive: source.durationMs == null, play: state.wantPlaying, shouldPlay: () => state.wantPlaying);
-      if (generation != _generation || _disposed) return;
+      if (generation != _generation || _disposed) return false;
 
       // Re-read after the await: the user may have toggled audio-only while the
       // engine was loading, and the listener is guarded out (state.source is
@@ -712,86 +842,27 @@ class PlaybackController extends Notifier<PlaybackState> {
         unawaited(switchQuality(wanted));
       }
     } on RpcException catch (e) {
-      if (generation != _generation || _disposed) return;
+      if (generation != _generation || _disposed) return false;
       await _failOpen(e.message, e.retry, code: e.code);
     } catch (e) {
-      if (generation != _generation || _disposed) return;
+      if (generation != _generation || _disposed) return false;
       // Not an envelope — a bug on this side, or the engine refusing the stream.
       //
       // The detail goes to the log, not the screen (todo 119): an engine failure quotes
       // what it was opening, and what it was opening is a signed URL whose `ip=` is the
       // viewer's own address. The log strikes that address (`redactStreamIp`) and keeps
       // the rest, which is the diagnostic; the slate gets plain words instead.
-      final detail = e.toString();
-      stderr.writeln('rill: open failed: ${redactStreamIp(detail)}');
-
-      // The experiment item 119 proposes, once per video: killing the sidecar alone was
-      // measured to fix this failure (2026-11-24), so restart it — a fresh resolve
-      // session, a fresh visitor id, no cached answer — and open the video once more.
-      // A full [open], because the restarted sidecar has no playback sessions (item 96).
-      // Never a loop: the set admits each video once per session, and the verdict the
-      // log gets afterwards says which half was stuck.
-      if (detail.contains(mpvOpenFailed) && _openRetries.add(item.id)) {
-        await _retryAfterRestart(item, generation, wantPlaying, keepClock);
-        return;
+      stderr.writeln('rill: open failed: ${redactStreamIp('$e')}');
+      if ('$e'.contains(mpvOpenFailed)) {
+        _refused.add(item.id);
+        return true;
       }
       // `user` is the honest reading: nothing will fix itself, but letting the user try
-      // again costs nothing.
-      await _failOpen(_plainOpenFailure(e), RpcRetryMode.user);
+      // again costs nothing. [AudioUnavailable] says its own plain words, and is documented as
+      // safe to show; anything else is a bug on this side, and its detail is in the log.
+      await _failOpen(e is AudioUnavailable ? '$e' : 'Opening the video failed.', RpcRetryMode.user);
     }
-  }
-
-  /// The todo 119 experiment: restart the sidecar, open the video once more, and say in the
-  /// log which half was stuck.
-  ///
-  /// `retry ok` means the sidecar was the stuck half — its resolve session, its visitor id,
-  /// or a cached answer — and the next step is finding *what* in it. `retry failed` means
-  /// it was not the sidecar, and the player is where to look. The re-open is a full [open]
-  /// because a restarted sidecar is a new process with no playback sessions (item 96).
-  /// Generation checks let a viewer who moved on during the restart cancel without a
-  /// verdict: a superseded open owns the state, and there is nothing to say about it.
-  Future<void> _retryAfterRestart(VideoItem item, int generation, bool wantPlaying, bool keepClock) async {
-    try {
-      await RpcClient.instance.restart();
-    } on Object catch (e) {
-      stderr.writeln('rill: open failed; sidecar restart threw: ${redactStreamIp('$e')}');
-      if (_disposed || generation != _generation) return;
-      await _failOpen('The stream would not open.', RpcRetryMode.user);
-      return;
-    }
-    if (_disposed || generation != _generation) return; // the viewer moved on during the restart
-
-    // The re-open below bumps `_generation` exactly once when it starts. Anything above
-    // `before + 1` by the time it returns is a newer open that superseded this one.
-    final before = _generation;
-    try {
-      await open(item, wantPlaying: wantPlaying, keepClock: keepClock);
-    } on Object catch (e) {
-      // `open` fails its own state for every error it expects. This is the path where even
-      // that did not happen, and the viewer would be left on a load that never finishes.
-      stderr.writeln('rill: the retry open threw: ${redactStreamIp('$e')}');
-      if (_disposed || _generation != before + 1) return;
-      await _failOpen('The stream would not open.', RpcRetryMode.user);
-      return;
-    }
-    // Superseded mid-retry: no verdict to give, and the newer open owns the state.
-    if (_disposed || _generation != before + 1) return;
-
-    final ok = state.error == null && state.source != null;
-    stderr.writeln(ok
-        ? 'rill: open failed; sidecar restarted; retry ok'
-        : 'rill: open failed; sidecar restarted; retry failed');
-  }
-
-  /// Plain words for the slate; the log keeps the detail.
-  ///
-  /// [AudioUnavailable] already says its own plain words — its `toString` is documented as
-  /// screen-safe, so it passes through. The engine's stream refusal quotes a URL, so it gets
-  /// one sentence instead. Anything else is a bug on this side and its detail is in the log.
-  String _plainOpenFailure(Object error) {
-    if (error is AudioUnavailable) return error.toString();
-    if (error.toString().contains(mpvOpenFailed)) return 'The stream would not open.';
-    return 'Opening the video failed.';
+    return false;
   }
 
   /// The seek back after an undo or a reload, and the end of the held clock when it has landed.
@@ -852,6 +923,8 @@ class PlaybackController extends Notifier<PlaybackState> {
 
   void _fail(String message, RpcRetryMode retry, {String? code}) {
     if (_disposed) return;
+    // No [code], no envelope: the sidecar had answered, and what it answered did not play.
+    if (state.item case final item? when code == null) _refused.add(item.id);
     state = state.copyWith(
       isLoading: false,
       source: null,
@@ -892,11 +965,20 @@ class PlaybackController extends Notifier<PlaybackState> {
     _resumeAt = null;
     _fail(message, retry, code: code);
     if (_disposed) return;
+    final stopped = _waitingStop = _engine.stop();
     if (state.isUpcoming) unawaited(_waitForPremiere());
-    await _engine.stop();
+    await stopped;
   }
 
-  /// The slate of a video that has not started opens it once it does (todo 121).
+  /// A scheduled or live video's details are fetched again when it is opened again (see [videoInfoProvider]).
+  void _forgetOldDetails(String videoId) {
+    final details = videoInfoProvider(videoId);
+    if (!ref.exists(details)) return;
+    final AsyncValue(:isLoading, :value) = ref.read(details);
+    if (!isLoading && value != null && (value.isLive || value.premiereAtMs != null)) ref.invalidate(details);
+  }
+
+  /// The slate of a video that has not started opens it once it does, however early or late (todo 121).
   ScheduledStarts? _premiere;
 
   Future<void> _waitForPremiere() async {
@@ -904,20 +986,28 @@ class PlaybackController extends Notifier<PlaybackState> {
     if (item is! VideoItem) return;
     final generation = _generation;
     bool stillHere() => !_disposed && generation == _generation && state.isUpcoming;
-    Future<VideoDetail> lookUp(String id) async =>
-        VideoDetail.fromJson(await RpcClient.instance.call('video.info', {'videoId': id}) as Map<String, dynamic>);
-    var at = item.premiereAtMs;
-    if (at == null) {
-      try {
-        at = (await ref.read(videoInfoProvider(item.id).future)).premiereAtMs;
-      } on Object {
-        // No time known: the slate says "soon" and waits for the viewer.
-      }
-      if (at == null || !stillHere()) return;
+    Future<VideoDetail> lookUp(String id) async {
+      final detail =
+          VideoDetail.fromJson(await RpcClient.instance.call('video.info', {'videoId': id}) as Map<String, dynamic>);
+      if (stillHere()) _noteTrailer(detail);
+      return detail;
     }
+
+    int? at;
+    try {
+      final detail = await ref.read(videoInfoProvider(item.id).future);
+      at = detail.premiereAtMs;
+      if (stillHere()) _noteTrailer(detail);
+    } on Object {
+      // The tile's own time, then.
+    }
+    if (!stillHere()) return;
+    // The slate says "soon" with no time at all, and that is looked at like one that is due now.
+    at ??= item.premiereAtMs ?? DateTime.now().millisecondsSinceEpoch;
     _premiere?.dispose();
     _premiere = ScheduledStarts(
       lookUp: lookUp,
+      pace: ScheduledStarts.waitingPace,
       onChanged: (next) {
         if (!stillHere()) return;
         ref.invalidate(videoInfoProvider(next.id));
@@ -926,12 +1016,123 @@ class PlaybackController extends Notifier<PlaybackState> {
     )..watch([item.copyWith(premiereAtMs: at)]);
   }
 
+  /// Nothing is waited for any more: a video opened, or the player was closed.
+  void _stopWaiting() {
+    _premiere?.dispose();
+    _premiere = null;
+    _trailerTurn++;
+  }
+
+  // --- The trailer on the waiting screen (`architecture.md` F70) ---
+
+  /// The engine was last given a trailer, so an ending or a stuck seek is the trailer's. It outlives
+  /// the trailer itself, up to the next video's own open: an ending can arrive after the handover, and
+  /// taken for the video's it would end the watch and play the next in the queue.
+  bool _trailerOnEngine = false;
+
+  /// The trailer that has started by itself since the viewer came here: once is enough. The queue
+  /// moving clears it, and not [open], which the waiting screen calls again for each answer that
+  /// says "it is on" (two of YouTube's answers can disagree about that).
+  String? _trailerStarted;
+
+  /// Bumped by whatever ends the trailer, so one still opening does not come up afterwards.
+  int _trailerTurn = 0;
+
+  /// The last stop asked for while waiting. A trailer opens after it, or it would be what is stopped.
+  Future<void> _waitingStop = Future<void>.value();
+
+  /// How long a trailer that is open may take to show a picture before the thumbnail goes anyway.
+  /// Mutable only for tests.
+  @visibleForTesting
+  static Duration trailerPictureGrace = const Duration(seconds: 10);
+
+  /// What a look at the waiting video says about its trailer.
+  void _noteTrailer(VideoDetail detail) {
+    final id = detail.trailerVideoId;
+    if (id == null) {
+      // Withdrawn, which happens minutes before the start. Without a start time it is the part of the
+      // answer that carries both which is missing, and that says nothing.
+      if (detail.premiereAtMs != null) unawaited(_endTrailer(withdrawn: true));
+      return;
+    }
+    if (state.trailer?.videoId != id) {
+      unawaited(_endTrailer(withdrawn: true));
+      state = state.copyWith(trailer: PremiereTrailer(videoId: id));
+    }
+    _startTrailer();
+  }
+
+  /// By itself, once. Not where the video itself would not start by itself either (a restored session
+  /// opens paused), and not in audio-only, which has no picture to show it on.
+  void _startTrailer() {
+    final trailer = state.trailer;
+    if (trailer == null || trailer.isOnPlayer || trailer.videoId == _trailerStarted) return;
+    if (!state.wantPlaying || ref.read(audioModeProvider)) return;
+    unawaited(_openTrailer(trailer.videoId));
+  }
+
+  /// The waiting screen's button. A press while it is already on its way does nothing.
+  Future<void> playTrailer() async {
+    final trailer = state.trailer;
+    if (trailer == null || trailer.isOnPlayer) return;
+    // Somebody who presses play here wants the video to play too, restored session or not.
+    state = state.copyWith(wantPlaying: true);
+    await _openTrailer(trailer.videoId);
+  }
+
+  Future<void> _openTrailer(String id) async {
+    final turn = ++_trailerTurn;
+    bool current() => !_disposed && turn == _trailerTurn && state.trailer?.videoId == id;
+    _trailerStarted = id;
+    state = state.copyWith(trailer: state.trailer!.copyWith(stage: TrailerStage.opening));
+    try {
+      await _waitingStop;
+      // A preload opens no session, so there is nothing a report could be sent for.
+      final response = await RpcClient.instance.call('playback.open', {'videoId': id, 'preload': true, 'refused': ?_takeRefused(id)});
+      if (!current()) return;
+      final variant = variantFor(PlaybackSource.fromJson(response as Map<String, dynamic>).variants, _preferredHeight);
+      if (variant == null) throw StateError('no playable stream');
+      await _engine.setMuted(state.trailer!.muted);
+      await _engine.setVideoTrack(true);
+      if (!current()) return;
+      _trailerOnEngine = true;
+      await _engine.open(variant, shouldPlay: current);
+      if (!_engine.videoOutputReady) {
+        await _engine.videoOutputStream.firstWhere((ready) => ready).timeout(trailerPictureGrace, onTimeout: () => true);
+      }
+      if (!current()) return;
+      state = state.copyWith(trailer: state.trailer!.copyWith(stage: TrailerStage.onScreen));
+    } on Object catch (e) {
+      if (!current()) return;
+      stderr.writeln('rill: the trailer would not open: ${redactStreamIp('$e')}');
+      if (e is! RpcException) _refused.add(id);
+      await _endTrailer();
+    }
+  }
+
+  /// Back to the thumbnail, with the button that plays it again unless it was [withdrawn].
+  ///
+  /// The engine is let go rather than left at the trailer's end, where a media key would play it
+  /// again behind the thumbnail.
+  Future<void> _endTrailer({bool withdrawn = false}) async {
+    final trailer = state.trailer;
+    if (trailer == null) return;
+    _trailerTurn++;
+    state = state.copyWith(trailer: withdrawn ? null : trailer.copyWith(stage: TrailerStage.ready));
+    if (trailer.isOnPlayer) await (_waitingStop = _engine.stop());
+  }
+
+  Future<void> _muteTrailer(bool muted) {
+    state = state.copyWith(trailer: state.trailer!.copyWith(muted: muted));
+    return _engine.setMuted(muted);
+  }
+
   /// Where the video is right now — the value an undo has to put back.
   ///
   /// Reads the hold first for the same reason `_report` does: during a quality
   /// switch the engine's own position is zero, and a snapshot taken then would
   /// "restore" the user to the start of the video they were watching.
-  Duration get currentPosition => state.hold?.position ?? _engine.position;
+  Duration get currentPosition => state.isUpcoming ? Duration.zero : state.hold?.position ?? _engine.position;
 
   /// Seek the *next* open to [position] — the queue-replacement undo (§3).
   ///
@@ -975,7 +1176,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     await open(item);
   }
 
-  /// The "no sound" notice's retry: resolve the video again, since the audio URL may have
+  /// The "no sound" notice's retry: ask for other addresses, since the audio URL may have
   /// expired or been refused, and carry on from where the viewer is, paused if they are.
   ///
   /// Not a quality switch: that reuses the URLs it already holds, and a dead one stays dead.
@@ -985,6 +1186,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     final position = currentPosition;
     final playing = _engine.playing;
     if (position > Duration.zero) _resumeAt = (videoId: item.id, position: position);
+    _refused.add(item.id);
     await open(item, wantPlaying: playing, keepClock: true);
   }
 
@@ -1083,6 +1285,7 @@ class PlaybackController extends Notifier<PlaybackState> {
   }
 
   Future<void> _onCompleted() async {
+    if (_trailerOnEngine) return _endTrailer();
     if (_endedShort()) {
       unawaited(_recoverRead('the file ended ${(_engine.duration - _engine.position).inSeconds}s short', playing: true));
       return;
@@ -1198,6 +1401,8 @@ class PlaybackController extends Notifier<PlaybackState> {
   Future<void> seek(Duration to) {
     // Nothing to seek in until the open has finished.
     if (state.isUnplayable || state.isLoading) return Future<void>.value();
+    // In the trailer: not a place in the video, which is what everything below keeps track of.
+    if (state.isUpcoming) return _engine.seek(to);
     if (_isLive) {
       if (state.isSwitchingQuality) return Future<void>.value();
       final at = _engine.position;
@@ -1277,18 +1482,34 @@ class PlaybackController extends Notifier<PlaybackState> {
     return seek(Duration(milliseconds: (duration.inMilliseconds * clamped).round()));
   }
 
+  /// What the volume controls show: the setting, or nothing under a muted trailer.
+  double get shownVolume => state.isTrailerMuted ? 0 : _engine.volume;
+
   /// mpv's scale is 0–100, and so is everything above this line.
   Future<void> setVolume(double volume) {
     final clamped = volume.clamp(0.0, 100.0);
+    if (state.isTrailerMuted) {
+      // Shown at nothing already, so only louder means anything, and it turns the sound on.
+      if (clamped <= 0) return Future<void>.value();
+      unawaited(_muteTrailer(false));
+    }
     // Unmuting by dragging the slider is unmuting. Without this the level to
     // restore stays whatever it was before the *first* mute, forever.
     if (clamped > 0) _volumeBeforeMute = null;
     return _engine.setVolume(clamped);
   }
 
-  Future<void> nudgeVolume(double delta) => setVolume(_engine.volume + delta);
+  /// From the setting even under a muted trailer: louder is heard at the viewer's own level.
+  Future<void> nudgeVolume(double delta) =>
+      delta < 0 && state.isTrailerMuted ? Future<void>.value() : setVolume(_engine.volume + delta);
 
   Future<void> toggleMute() {
+    if (state.trailer?.isOnPlayer ?? false) {
+      if (shownVolume > 0) return _muteTrailer(true);
+      final heard = _muteTrailer(false);
+      // Unless the viewer's own volume is at nothing as well: then the press is about that too.
+      if (_engine.volume > 0) return heard;
+    }
     final current = _engine.volume;
     if (current > 0) {
       _volumeBeforeMute = current;
@@ -1415,7 +1636,8 @@ class PlaybackController extends Notifier<PlaybackState> {
       if (generation != _generation || _disposed) return;
       // The stream that was playing a moment ago is gone and this one would not
       // open. That is the same dead end as an empty ladder, and the same offer.
-      _fail('Could not switch to ${variant.height}p: $e', RpcRetryMode.user);
+      stderr.writeln('rill: quality -> ${variant.height}p failed: ${redactStreamIp('$e')}');
+      _fail('Could not switch to ${variant.height}p.', RpcRetryMode.user);
       return;
     } finally {
       if (!_disposed && generation == _generation) {
@@ -1468,7 +1690,9 @@ class PlaybackController extends Notifier<PlaybackState> {
       if (generation != _generation || _disposed) return;
       // The address may have run out (they last about six hours), so ask for a new one.
       stderr.writeln('rill: the live stream would not reopen (${redactStreamIp('$e')}), resolving it again');
-      if (item != null) await open(item, wantPlaying: _livePlayIntent);
+      if (item == null) return;
+      _refused.add(item.id);
+      await open(item, wantPlaying: _livePlayIntent);
     }
   }
 
@@ -1518,7 +1742,7 @@ class PlaybackController extends Notifier<PlaybackState> {
           result = await _engine.switchVideo(next);
         } on Object catch (e) {
           if (generation != _generation || _disposed) return;
-          stderr.writeln('rill: in-place switch threw: $e');
+          stderr.writeln('rill: in-place switch threw: ${redactStreamIp('$e')}');
           result = VideoSwitch.refused;
         }
         if (generation != _generation || _disposed) return;
@@ -1660,7 +1884,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       }
     } on Object catch (e) {
       if (!stillWanted()) return;
-      stderr.writeln('rill: audio track $trackId failed: $e');
+      stderr.writeln('rill: audio track $trackId failed: ${redactStreamIp('$e')}');
       _audioChoice = previousChoice;
     } finally {
       if (token == _audioSwitch) _audioPickWaiting = false;
@@ -1883,6 +2107,7 @@ class PlaybackController extends Notifier<PlaybackState> {
   /// Stop and forget the current video — the mini-player's close button.
   Future<void> stop() async {
     _generation++;
+    _stopWaiting();
     _endSession(reportState: 'paused');
     await _engine.stop();
     ref.read(queueProvider.notifier).clear();

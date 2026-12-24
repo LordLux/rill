@@ -57,7 +57,8 @@ const double _referenceAspect = ScreenValues.normalAspectRatio;
 ///
 /// An undecoded pair is the absence of a value, not 16:9, so the last real ratio
 /// stands until the next one arrives — architecture §2.8. [_referenceAspect] is
-/// only the answer before anything has decoded.
+/// the answer before anything has decoded, and for a video that has not started: what
+/// decodes there is its trailer, and the page would change shape with it twice (F70).
 /// Public alias, for the one mount point outside this file that needs it.
 ///
 /// Fullscreen lives in `player_shell.dart` and draws the same texture (§2.8), so
@@ -71,8 +72,19 @@ final fullscreenAspectRatioProvider = Provider<double>(
 final _aspectRatioProvider = StreamProvider.autoDispose<double>((ref) async* {
   final engine = ref.watch(playbackEngineProvider);
 
+  // Kept here, not read in the loop below, which can outlive `ref` by an event.
+  var upcoming = ref.read(playbackProvider).isUpcoming;
+  final waits = StreamController<int?>();
+  ref.listen(playbackProvider.select((playback) => playback.isUpcoming), (_, next) {
+    upcoming = next;
+    // Not as it starts: the shape stays until the stream has a frame of its own.
+    if (next) waits.add(null);
+  });
+  ref.onDispose(waits.close);
+
   /// Null while the engine has no frame to speak for — never a fallback.
   double? decodedRatio() {
+    if (upcoming) return _referenceAspect;
     final width = engine.width;
     final height = engine.height;
     if (width == null || height == null || width <= 0 || height <= 0) return null;
@@ -85,6 +97,7 @@ final _aspectRatioProvider = StreamProvider.autoDispose<double>((ref) async* {
   final merged = StreamGroup.merge<int?>([
     engine.widthStream,
     engine.heightStream,
+    waits.stream,
   ]);
   await for (final _ in merged) {
     // Covers the half-updated pair too, and only because `open` clears both:
@@ -270,7 +283,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                     if (detail != null && detail.commentsContinuation == null)
                       FocusTraversalOrder(
                         order: WatchFocusOrder.comments,
-                        child: _commentsDisabledSliver(item, scheme),
+                        child: _commentsDisabledSliver(detail, scheme),
                       ),
                   ] else ...[
                     // Fixed max height and collapsible on its own (queue_panel.dart),
@@ -345,7 +358,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                       if (detail != null && detail.commentsContinuation == null)
                         FocusTraversalOrder(
                           order: WatchFocusOrder.comments,
-                          child: _commentsDisabledSliver(item, scheme),
+                          child: _commentsDisabledSliver(detail, scheme),
                         ),
                     ],
                   ],
@@ -380,7 +393,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
 
   /// Shared between the two-column rail and the narrow layout's Comments tab
   /// — the "turned off" state doesn't depend on which one is showing it.
-  Widget _commentsDisabledSliver(VideoItem item, ColorScheme scheme) {
+  Widget _commentsDisabledSliver(VideoDetail detail, ColorScheme scheme) {
     return SliverToBoxAdapter(
       child: Padding(
         padding: const EdgeInsets.only(bottom: 24, left: 16),
@@ -389,7 +402,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
           text: TextSpan(
             children: [
               // TODO only show if NOT live
-              if (item.isLive)
+              if (detail.isLive)
                 TextSpan(
                   text: 'Comments are not available. This is a live stream.',
                   style: TextStyle(color: scheme.onSurfaceVariant),
@@ -1011,7 +1024,10 @@ class _ActionsState extends ConsumerState<_Actions> {
     // is actually known. A feed tile carries "1.8M views" and nothing more, and
     // re-shortening that would be inventing precision the response never had;
     // there the row shows YouTube's own string with no tooltip.
-    final exactViews = detail?.viewCount;
+    //
+    // And not on a stream that is on or has not started: that number is people there now ("38 waiting",
+    // "64 watching now"), and the short form would call them views.
+    final exactViews = detail == null || detail.isLive || detail.premiereAtMs != null ? null : detail.viewCount;
     final shortViews = exactViews == null
         ? null
         : formatCompactViews(exactViews);

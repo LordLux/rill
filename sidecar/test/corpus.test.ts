@@ -165,6 +165,7 @@ const SANITISED_SHAPE: Record<string, RegExp> = {
   likeText: /^Sanitised Likes \d+$/,
   relatedContinuation: /^CONTINUATION_TOKEN_\d+$/,
   commentsContinuation: /^CONTINUATION_TOKEN_\d+$/,
+  trailerVideoId: /^vid_\d{3,}$/,
 
   // PostItem (`todo.md` 111): free text, its pictures (PostImage, numbered per post
   // since Task 42 made them a list), a permalink carrying the post's own id, a public

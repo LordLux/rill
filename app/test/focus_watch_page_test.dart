@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rill/data/rpc/client.dart';
+import 'package:rill/data/scheduled_starts.dart';
 import 'package:rill/domain/feed_item.dart';
 import 'package:rill/ui/audio_mode_controller.dart';
 import 'package:rill/ui/auth_controller.dart';
@@ -19,6 +20,7 @@ import 'package:rill/ui/focus_ring.dart';
 import 'package:rill/ui/hide_queue_controller.dart';
 import 'package:rill/ui/playback_controller.dart';
 import 'package:rill/ui/player/controls.dart';
+import 'package:rill/ui/player/player_slates.dart' show unavailableRetryKey;
 import 'package:rill/ui/player/volume_bar.dart';
 import 'package:rill/ui/player/settings_menu.dart' show playerMenuProvider, settingsMenuPanelKey;
 import 'package:rill/ui/player/view_mode.dart';
@@ -100,14 +102,14 @@ void main() {
 
   tearDown(finish);
 
-  Future<void> openWatch(WidgetTester tester, {List<String> alsoQueue = const []}) async {
+  Future<void> openWatch(WidgetTester tester, {String id = 'vid-1', List<String> alsoQueue = const []}) async {
     tester.view.physicalSize = const Size(1400, 1000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(UncontrolledProviderScope(container: container, child: const TestApp()));
     await tester.pumpAndSettle();
-    openWatchIn(container, video('vid-1'));
+    openWatchIn(container, video(id));
     for (final id in alsoQueue) {
       container.read(queueProvider.notifier).addToQueue(video(id));
     }
@@ -175,6 +177,71 @@ void main() {
         expect(walk.indexOf('TRY-AGAIN'), allOf(greaterThanOrEqualTo(0), lessThan(mute)), reason: 'Try again before the controls: $walk');
         finish();
       });
+    }
+
+    // A trailer disables play and the seek bar as it goes, and its button goes as one starts.
+    for (final (where, fullscreen) in [('', false), (' in fullscreen', true)]) {
+      for (final (control, what, then) in [
+        ('player-scrubber', 'ends', 'premiere-trailer'),
+        ('player-play-pause', 'ends', 'premiere-trailer'),
+        ('player-mute', 'ends', 'player-mute'),
+        ('premiere-trailer', 'plays', 'player-mute'),
+        for (final what in ['is withdrawn', 'makes way for the stream'])
+          for (final control in ['player-scrubber', 'player-play-pause', 'premiere-trailer'])
+            (control, what, what != 'is withdrawn' && control != 'premiere-trailer' ? control : 'player-mute'),
+      ]) {
+        testWidgets('a trailer $what$where, the keyboard on $control: it is on $then', (tester) async {
+          TrailerStage? stage() => container.read(playbackProvider).trailer?.stage;
+          Future<void> until(bool Function() done) async {
+            final deadline = DateTime.now().add(sidecarWaitLimit);
+            while (!done() && DateTime.now().isBefore(deadline)) {
+              await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+              await tester.pump(const Duration(milliseconds: 100));
+            }
+            expect(done(), isTrue);
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+
+          final pace = ScheduledStarts.waitingPace;
+          addTearDown(() => ScheduledStarts.waitingPace = pace);
+          ScheduledStarts.waitingPace = (_, _) => const Duration(milliseconds: 100);
+          // With a video before it, so that there is a *Previous* next to the control the keyboard loses.
+          await openWatch(tester, alsoQueue: ['premiere2']);
+          container.read(playbackProvider.notifier).next();
+          await until(() => stage() == TrailerStage.onScreen);
+          if (fullscreen) {
+            container.read(playerViewProvider.notifier).toggleFullscreen();
+            await tester.pumpAndSettle();
+          }
+          Future<void> end() async {
+            engine.completeAtEnd();
+            await until(() => stage() == TrailerStage.ready);
+          }
+
+          if (control == 'premiere-trailer') await end();
+          for (var i = 0; i < 60 && focused() != control; i++) {
+            await tabThrough(tester, 1);
+          }
+          expect(focused(), control);
+          switch (what) {
+            case 'ends':
+              await end();
+            case 'plays':
+              await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+              await until(() => stage() == TrailerStage.onScreen);
+            default:
+              final state = what == 'is withdrawn' ? 'withdrawn' : 'started';
+              await tester.runAsync(() => RpcClient.instance.call('test.trailed', {'state': state}));
+              await until(() => stage() == null && !container.read(playbackProvider).isLoading);
+              expect(container.read(playbackProvider).isUpcoming, state == 'withdrawn');
+          }
+          // MUTATION: leave it to Flutter, and it is on the account button, which Space then presses.
+          expect(focused(), then);
+          // MUTATION: let the button take it wherever it is, and it is on the page's, under the player.
+          expect(FocusManager.instance.primaryFocus!.enclosingScope!.debugLabel == 'fullscreen player', fullscreen);
+          finish();
+        });
+      }
     }
 
     testWidgets('a queue row is named on the node that takes focus, and its handle on its own', (tester) async {
@@ -298,6 +365,218 @@ void main() {
       expect(seen, contains('player-play-pause'), reason: 'the hidden controls are reachable: $seen');
       await tester.pump(const Duration(milliseconds: 500));
       expect(barShowing(tester), isTrue, reason: 'and focusing one shows the bar');
+      finish();
+    });
+  });
+
+  group('the focus, as the next video opens', () {
+    /// Puts the focus on [control], straight from the account button, or in fullscreen from the
+    /// fullscreen button. Flutter falls back to what had it before, and no test expects it there.
+    Future<void> focusOn(WidgetTester tester, String control) async {
+      final nodes = <String, FocusNode>{};
+      FocusNode? before() => nodes['@tester'] ?? nodes['player-fullscreen'];
+      for (var i = 0; i < 60 && (nodes[control] == null || before() == null); i++) {
+        await tabThrough(tester, 1);
+        nodes[focused()] = FocusManager.instance.primaryFocus!;
+      }
+      for (final node in [before()!, nodes[control]!]) {
+        node.requestFocus();
+        await tester.pump();
+      }
+      expect(focused(), control);
+    }
+
+    Future<void> enterFullscreen(WidgetTester tester) async {
+      container.read(playerViewProvider.notifier).toggleFullscreen();
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+    }
+
+    /// The frames in which the video has changed and not loaded.
+    Future<void> whileLoading(WidgetTester tester) async {
+      await tester.pump();
+      await tester.pump();
+      expect(container.read(playbackProvider).isLoading, isTrue);
+    }
+
+    Future<void> loaded(WidgetTester tester) => settleUntil(tester, () => !container.read(playbackProvider).isLoading);
+
+    void expectFocus(String control, {bool fullscreen = false}) {
+      expect(focused(), control);
+      // The page under the fullscreen player has the same slates, unseen.
+      expect(FocusManager.instance.primaryFocus!.enclosingScope!.debugLabel == 'fullscreen player', fullscreen);
+    }
+
+    for (final (where, fullscreen) in [('', false), (' in fullscreen', true)]) {
+      for (final (control, what, then) in [
+        ('player-scrubber', 'opens', 'player-scrubber'),
+        ('Captions', 'opens', 'player-play-pause'),
+        ('player-play-pause', 'is the last', 'player-play-pause'),
+        ('player-next', 'is the last', 'player-play-pause'),
+        for (final control in ['player-scrubber', 'player-play-pause']) ...[
+          (control, 'will not open', 'unavailable-retry'),
+          (control, 'is for members only', 'player-mute'),
+        ],
+        ('Quality', 'will not open', 'unavailable-retry'),
+      ]) {
+        testWidgets('the next video $what$where, the focus on $control: it is on $then', (tester) async {
+          if (what == 'is the last') {
+            // *Previous* comes as *Next* goes.
+            await openWatch(tester, alsoQueue: ['vid-2']);
+          } else {
+            // In the middle of a queue, where both stay.
+            final id = switch (what) { 'will not open' => 'broken1', 'is for members only' => 'members1', _ => 'vid-2' };
+            await openWatch(tester, alsoQueue: ['vid-1b', id, 'vid-3']);
+            container.read(playbackProvider.notifier).next();
+            await loaded(tester);
+          }
+          if (fullscreen) await enterFullscreen(tester);
+          await focusOn(tester, control);
+
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+          await whileLoading(tester);
+          // MUTATION: `canRequestFocus: enabled` in `ScrubberBar`, or no node for play in
+          // `_TransportControls`, and this fails.
+          final goes = control == 'player-next' || control == 'Captions';
+          expectFocus(goes ? then : control, fullscreen: fullscreen);
+          await loaded(tester);
+          // MUTATION: hand over only from a control that is gone, not from a disabled one, and this fails
+          // for the videos for members only; no `_SlateButton` for *Try again*, for those that will not open.
+          expectFocus(then, fullscreen: fullscreen);
+          finish();
+        });
+      }
+
+      testWidgets('Try again$where: the focus is on play while it loads, and back when that fails too', (tester) async {
+        await openWatch(tester, id: 'broken1');
+        if (fullscreen) await enterFullscreen(tester);
+        await focusOn(tester, 'unavailable-retry');
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await whileLoading(tester);
+        // MUTATION: leave `isUnplayable` out of what `_keepKeyboard` listens to, and this fails.
+        expectFocus('player-play-pause', fullscreen: fullscreen);
+        await loaded(tester);
+        expectFocus('unavailable-retry', fullscreen: fullscreen);
+        finish();
+      });
+
+      for (final pressed in [true, false]) {
+        testWidgets('the sound is ${pressed ? 'tried again' : 'there after all'}$where: the focus is on play', (tester) async {
+          engine.audioLoads = false;
+          await openWatch(tester);
+          if (fullscreen) await enterFullscreen(tester);
+          await focusOn(tester, 'no-sound-retry');
+          pressed ? await tester.sendKeyEvent(LogicalKeyboardKey.enter) : engine.emitAudioMissing(false);
+          await tester.pump();
+          await tester.pump();
+          // MUTATION: leave `audioMissing` out of what `_keepKeyboard` listens to, and this fails.
+          expectFocus('player-play-pause', fullscreen: fullscreen);
+          await loaded(tester);
+          finish();
+        });
+      }
+    }
+
+    testWidgets('Next again before the video has loaded, into the last: the focus is on play', (tester) async {
+      await openWatch(tester, alsoQueue: ['vid-2', 'vid-3']);
+      await focusOn(tester, 'player-next');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await whileLoading(tester);
+      expectFocus('player-next');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await whileLoading(tester);
+      // MUTATION: listen to `isLoading` instead of the queue, and this fails.
+      expectFocus('player-play-pause');
+      await loaded(tester);
+      finish();
+    });
+
+    testWidgets('a click on Next into the last video: Enter presses play then', (tester) async {
+      await openWatch(tester, alsoQueue: ['vid-2']);
+      await focusOn(tester, 'player-next');
+      // What a click does in the app. `KeyboardNavigation.install` itself would outlast the test.
+      FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTouch;
+      final gesture = await tester.startGesture(tester.getCenter(find.byKey(playerNextKey)), kind: PointerDeviceKind.mouse);
+      await gesture.up();
+      await loaded(tester);
+      expect(KeyboardNavigation.active, isFalse);
+      // MUTATION: `_keyboardInside` in `_keepKeyboard`, and this fails.
+      expectFocus('player-play-pause');
+      expect(engine.playing, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(engine.playing, isFalse);
+      finish();
+    });
+
+    testWidgets('the stream stalls for good after a click: the focus is on the speaker', (tester) async {
+      await openWatch(tester);
+      await focusOn(tester, 'player-play-pause');
+      // After a click *Try again* does not take the focus: it does for somebody using the keyboard.
+      // MUTATION: leave `isUnplayable` out of what `_keepKeyboard` listens to, and this fails.
+      FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTouch;
+      for (var i = 0; i < 30 && container.read(playbackProvider).error == null; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      await tester.pump();
+      expect(find.byKey(unavailableRetryKey), findsOneWidget);
+      expectFocus('player-mute');
+      finish();
+    });
+
+    for (final control in ['player-scrubber', 'player-play-pause']) {
+      testWidgets('the next video is a portrait one, the focus on $control: it is on play', (tester) async {
+        await openWatch(tester, alsoQueue: ['vid-2']);
+        await focusOn(tester, control);
+        container.read(playbackProvider.notifier).next();
+        await loaded(tester);
+        expectFocus(control);
+        engine
+          ..setWidth(1080)
+          ..setHeight(1920);
+        await tester.pumpAndSettle();
+        expect(find.byKey(playerVerticalVolumeKey), findsOneWidget, reason: 'the other bar is up');
+        // MUTATION: no `didUpdateWidget`, and this fails for the seek bar.
+        expectFocus('player-play-pause');
+        finish();
+      });
+    }
+
+    testWidgets('a menu that is open gives the focus back to its button', (tester) async {
+      await openWatch(tester, alsoQueue: ['vid-2']);
+      await focusOn(tester, 'Quality');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump(const Duration(milliseconds: 400));
+      // A row of the ladder, which goes with the video.
+      await tabThrough(tester, 1);
+      expect(_inScope('player settings menu'), isTrue);
+      engine.completeAtEnd();
+      await whileLoading(tester);
+      await loaded(tester);
+      // MUTATION: no comparison of scopes in `_keepKeyboard`, and this fails.
+      expectFocus('Quality');
+      finish();
+    });
+
+    testWidgets('in the queue in fullscreen it stays: a row that starts to play has no Remove', (tester) async {
+      await openWatch(tester, alsoQueue: ['vid-2', 'vid-3']);
+      await container.read(audioModeProvider.notifier).setMode(true);
+      await container.read(hideQueueProvider.notifier).setMode(false);
+      await enterFullscreen(tester);
+      for (var i = 0; i < 60 && focused() != 'Remove'; i++) {
+        await tabThrough(tester, 1);
+        await tester.pump();
+      }
+      expect(focused(), 'Remove');
+      engine.completeAtEnd();
+      await whileLoading(tester);
+      expect(container.read(queueProvider).current?.id, 'vid-2');
+      // MUTATION: `_keepKeyboard` in the queue as well, and this fails.
+      expectFocus('Video vid-2', fullscreen: true);
+      await waitForSidecar(tester); // the layout is never still enough to settle
       finish();
     });
   });

@@ -26,7 +26,7 @@ export interface Session {
   /**
    * The visitor id this session currently presents, as `X-Goog-Visitor-Id` and
    * in `context.client.visitorData`. Reads live, so it reflects a
-   * `refreshVisitorId` call rather than the value the session was born with.
+   * `refreshIdentity` call rather than the value the session was born with.
    */
   readonly visitorId: string | null;
   /**
@@ -172,6 +172,7 @@ export async function createSession(options: SessionOptions | string = {}): Prom
       return readVisitorId(innertube);
     },
     async execute(endpoint, params = {}) {
+      if (params['client'] === 'IOS_PRODUCER') return executeAsProducer(innertube.session.context, endpoint, params);
       // parse:false is not negotiable — see F2.
       const response = await innertube.actions.execute(endpoint, { ...params, parse: false });
       const body = response as { data?: unknown };
@@ -180,35 +181,111 @@ export async function createSession(options: SessionOptions | string = {}): Prom
   };
 }
 
+/** What YouTube Create, YouTube's app for making videos, says it is. */
+const IOS_PRODUCER = {
+  clientName: 'IOS_PRODUCER',
+  clientVersion: '0.147.945',
+  platform: 'MOBILE',
+  deviceMake: 'Apple',
+  deviceModel: 'iPhone16,2',
+  osName: 'iPhone',
+  osVersion: '18.3.2.22D82',
+  userAgent: 'com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+  // What the session's own client says about its browser. `undefined` is not sent.
+  browserName: undefined,
+  browserVersion: undefined,
+  configInfo: undefined,
+};
+
+/**
+ * A request as `IOS_PRODUCER`, which youtubei.js refuses to make: it does not know that client.
+ *
+ * As the same person the session is to every other one, so [refreshIdentity] changes who asks here
+ * too. Raw like the rest (F2), and with no cookie to send: resolution is anonymous.
+ */
+export async function executeAsProducer(
+  context: Innertube['session']['context'],
+  endpoint: string,
+  params: Record<string, unknown>,
+): Promise<unknown> {
+  const response = await fetch(`https://www.youtube.com/youtubei/v1${endpoint}?prettyPrint=false`, {
+    method: 'POST',
+    headers: {
+      Accept: '*/*',
+      'Content-Type': 'application/json',
+      Origin: 'https://www.youtube.com',
+      'User-Agent': IOS_PRODUCER.userAgent,
+      'X-Goog-Visitor-Id': context.client.visitorData ?? '',
+      'X-Youtube-Client-Name': '92',
+      'X-Youtube-Client-Version': IOS_PRODUCER.clientVersion,
+    },
+    // `client` is our own word for which client to be, not a field of the request.
+    body: JSON.stringify({ ...params, client: undefined, context: { ...context, client: { ...context.client, ...IOS_PRODUCER } } }),
+  });
+  if (!response.ok) throw new RpcError('UPSTREAM_ERROR', `${endpoint} as IOS_PRODUCER answered HTTP ${response.status}`);
+  return response.json();
+}
+
 // ---------------------------------------------------------------------------
-// Visitor ids
+// Identity
 // ---------------------------------------------------------------------------
 
 function isServerIssued(visitorId: string | null): boolean {
   return visitorId !== null && visitorId.length >= SERVER_VISITOR_ID_MIN_LENGTH;
 }
 
+/** The part of a youtubei.js session that says who is asking. */
+export type Identity = Pick<Innertube['session'], 'context' | 'user_agent'>;
+
 /**
- * A fresh server-issued visitor id.
+ * Who YouTube takes a newcomer for.
  *
- * Bootstraps a throwaway session with everything expensive turned off — no
- * player, no InnerTube config — so what is left is the one `/sw.js_data` fetch
- * that returns the id. `fail_fast` matters: without it youtubei.js answers a
- * failed fetch with a fabricated id and no error, which is the failure this
- * function exists to avoid handing back.
+ * Bootstraps a throwaway session without the player script, so what is left is the two
+ * requests an identity is made of, `/sw.js_data` and `/config`. `fail_fast` matters: without
+ * it youtubei.js answers a failed `/sw.js_data` with a fabricated id and no error, which is the
+ * failure this function exists to avoid handing back.
  */
-export async function mintVisitorId(): Promise<string> {
-  const innertube = await Innertube.create({
-    client_type: ClientType.WEB,
+async function mintIdentity(clientType: ClientType): Promise<Identity> {
+  const { session } = await Innertube.create({
+    client_type: clientType,
     device_category: 'desktop',
     retrieve_player: false,
-    retrieve_innertube_config: false,
     enable_session_cache: false,
     generate_session_locally: false,
     fail_fast: true,
   });
+  return session;
+}
 
-  const visitorId = readVisitorId(innertube);
+/**
+ * Make `session` a newcomer to YouTube: who a restarted sidecar would be, without the restart.
+ *
+ * **The whole context, not the visitor id alone (F71).** `/sw.js_data` hands out a rollout token,
+ * a device experiment id and install data beside the visitor id, `/config` adds more, and
+ * youtubei.js sends all of it with every `/player`, as `VISIONOS` too. Until 2026-12-24 this
+ * replaced the visitor id and kept the rest of the old identity.
+ *
+ * youtubei.js copies the context for each request, so assigning it re-identifies every later
+ * call and leaves one already on the wire as it was. The player script stays; it is the same
+ * for everyone.
+ *
+ * Ladder tier 1 uses it when YouTube answers `LOGIN_REQUIRED`: F5 puts a fabricated id at 2/28
+ * rather than 0/28, so the refusal is a probabilistic bot score and not a rule, which makes
+ * exactly one retry with a new identity worth the round trip, and a second one superstition.
+ * `playback.open` uses it when the stream server refused the addresses it answered (F71).
+ */
+export async function refreshIdentity(
+  session: Session,
+  mint: (clientType: ClientType) => Promise<Identity> = mintIdentity,
+): Promise<void> {
+  // The browse session's identity is the account's, and replacing it signs the viewer out
+  // without an error (F7).
+  if (session.hasCookie) throw new Error('refreshIdentity is for anonymous sessions only');
+
+  const own = session.innertube.session;
+  const previous = session.visitorId;
+  const fresh = await mint(own.context.client.clientName as ClientType);
+  const visitorId = fresh.context.client.visitorData ?? null;
   if (!isServerIssued(visitorId)) {
     throw new RpcError(
       'UPSTREAM_ERROR',
@@ -216,28 +293,10 @@ export async function mintVisitorId(): Promise<string> {
         'fabricated one, not the server-issued id VISIONOS needs (F5)',
     );
   }
-  return visitorId!;
-}
 
-/**
- * Mint a fresh visitor id and install it on `session`.
- *
- * youtubei.js reads `context.client.visitorData` per request — for the
- * `X-Goog-Visitor-Id` header and for the body context it deep-copies — so
- * assigning it re-identifies every subsequent call on this session. Nothing else
- * about the session changes.
- *
- * Used by ladder tier 1 when YouTube answers `LOGIN_REQUIRED`. F5 puts a
- * fabricated id at 2/28 rather than 0/28, so the refusal is a probabilistic bot
- * score and not a rule — which makes exactly one retry with a new identity worth
- * the round trip, and a second one superstition.
- */
-export async function refreshVisitorId(session: Session): Promise<string> {
-  const previous = session.visitorId;
-  const visitorId = await mintVisitorId();
-  session.innertube.session.context.client.visitorData = visitorId;
-  log.info(`visitor id refreshed (${previous?.length ?? 0}ch → ${visitorId.length}ch)`);
-  return visitorId;
+  own.context = fresh.context;
+  own.user_agent = fresh.user_agent;
+  log.info(`identity refreshed (visitor ${previous?.length ?? 0}ch → ${visitorId?.length ?? 0}ch)`);
 }
 
 // ---------------------------------------------------------------------------
@@ -248,8 +307,8 @@ export async function refreshVisitorId(session: Session): Promise<string> {
  * The clients the sidecar issues `/player` calls as.
  *
  * `VISIONOS` is ladder tier 1 (F5, F11): plain URLs with no `n`, ranges and
- * bare GETs accepted, and it seeks on the libmpv media_kit ships. `MWEB` is
- * tier 2 and the only client with a proven decipher path.
+ * bare GETs accepted, and it seeks on the libmpv media_kit ships. `MWEB` left
+ * the ladder on 2026-08-19 and is the only client with a proven decipher path.
  *
  * `WEB` is here for `playback.report`, not for streaming — F3 has it SABR-only.
  * The tracking URLs a watch is reported through carry request-scoped parameters
@@ -263,11 +322,14 @@ export async function refreshVisitorId(session: Session): Promise<string> {
  * `playback/age-restricted.ts`, `architecture.md` A12, F48. The PO token it
  * uses was minted and verified for `WEB_CREATOR` specifically; nothing here
  * has tested whether it transfers to another client.
+ *
+ * `IOS_PRODUCER` is ladder tier 2: plain files the stream server gives to the people it refuses
+ * `VISIONOS`'s (F72). No storyboards, captions or dubs, and nothing above 1080p.
  */
-export type PlayerClient = 'WEB' | 'MWEB' | 'VISIONOS' | 'ANDROID' | 'WEB_CREATOR';
+export type PlayerClient = 'WEB' | 'MWEB' | 'VISIONOS' | 'IOS_PRODUCER' | 'ANDROID' | 'WEB_CREATOR';
 
 /** Every value of `PlayerClient`, for anything that has to sweep them all. */
-export const PLAYER_CLIENTS: readonly PlayerClient[] = ['WEB', 'MWEB', 'VISIONOS', 'ANDROID', 'WEB_CREATOR'];
+export const PLAYER_CLIENTS: readonly PlayerClient[] = ['WEB', 'MWEB', 'VISIONOS', 'IOS_PRODUCER', 'ANDROID', 'WEB_CREATOR'];
 
 /**
  * The payload a raw `/player` call needs.

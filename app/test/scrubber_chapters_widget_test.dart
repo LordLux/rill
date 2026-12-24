@@ -312,6 +312,18 @@ void main() {
       expect(find.byKey(playerScrubberBubbleTitleKey), findsNothing);
     });
 
+    testBar('nor does the trailer of one that has them', (tester) async {
+      // `premiere2` has the four too, and has not started.
+      await pumpWatching(tester, queue: ['premiere2']);
+      await settleUntil(tester, () => container.read(playbackProvider).trailer?.stage == TrailerStage.onScreen);
+      final b = bar(tester);
+      final pointer = await mouse(tester);
+
+      await pointer.moveTo(b.at(0.5));
+      await tester.pump();
+      expect(bubble(tester), (time: '5:00', title: null));
+    });
+
     testBar('follows the pointer, above the bar, and stays inside it at either end', (tester) async {
       await pumpWatching(tester);
       final b = bar(tester);

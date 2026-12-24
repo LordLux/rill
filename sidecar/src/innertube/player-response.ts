@@ -173,7 +173,9 @@ export async function getPlayerEntry(
     cache.delete(key);
   } else {
     const cached = cache.get(key);
-    if (cached && Date.now() - cached.fetchedAt < TTL_MS) return cached;
+    // Never "it has not started yet" from memory: that stops being true at a moment of the host's
+    // choosing, and a waiting screen asks again well inside the TTL (F70).
+    if (cached && !cached.result.isUpcoming && Date.now() - cached.fetchedAt < TTL_MS) return cached;
 
     const pending = inFlight.get(key);
     if (pending) return pending;
@@ -181,8 +183,13 @@ export async function getPlayerEntry(
 
   const request = fetchPlayer(session, videoId, client, options.playlistId)
     .then((entry) => {
-      cache.set(key, entry);
-      evictIfFull();
+      // Only if it is still ours, like the slot below: an answer that lands after a `refresh` or a
+      // `forgetStreamAnswers` was asked for by the identity those replaced, and would be served in
+      // place of the newer one until it ran out.
+      if (inFlight.get(key) === request) {
+        cache.set(key, entry);
+        evictIfFull();
+      }
       return entry;
     })
     .finally(() => {
@@ -195,6 +202,28 @@ export async function getPlayerEntry(
 
   inFlight.set(key, request);
   return request;
+}
+
+/** The answer held for this video, however old, for a log line about it. Never for playing. */
+export function heldPlayerResponse(videoId: string, client: PlayerClient): { result: PlayerResult; fetchedAt: number } | null {
+  return cache.get(keyFor(videoId, client)) ?? null;
+}
+
+/**
+ * Drop every answer a player could be sent to the addresses of, for every video.
+ *
+ * For addresses the stream server refused (`architecture.md` F71): it is who asked that YouTube
+ * refuses, not the video, so what a preload cached for the next one was refused with it. `WEB`
+ * answers stay. They are the browse session's, and carry the addresses a watch is reported to.
+ *
+ * An answer still on the wire is dropped too: nobody joins it, and it is not cached when it lands.
+ */
+export function forgetStreamAnswers(): void {
+  for (const answers of [cache, inFlight]) {
+    for (const key of answers.keys()) {
+      if (!key.startsWith('WEB:')) answers.delete(key);
+    }
+  }
 }
 
 /** Test seam, and the hook `playback.close` will use to release a video's entry. */

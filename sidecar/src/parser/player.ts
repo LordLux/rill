@@ -12,6 +12,7 @@
 import { isSabrOnlyAdaptive } from '../playback/sabr-detect.ts';
 import { parseAudioTrack } from './audio-track.ts';
 import { premiereStartMs } from './premiere.ts';
+import { trailerVideoId } from './trailer.ts';
 import type { PlayerFormat, PlayerResult, Storyboard } from '../types.ts';
 import { asArray, deepFind, get, isObject, num, str, type Json } from './tree.ts';
 
@@ -290,6 +291,7 @@ export function parsePlayer(raw: Json): PlayerResult {
     isUpcoming,
     isMembersOnly,
     scheduledStartMs: isUpcoming ? premiereStartMs(body) : null,
+    trailerVideoId: isUpcoming ? trailerVideoId(body) : null,
     // Deliberately about the *adaptive* ladder, not about every format — a
     // SABR-only WEB response still carries a working itag 18. The rule lives in
     // playback/sabr-detect.ts so there is exactly one copy of it.

@@ -5,9 +5,9 @@
  * `release/make-notes.ts` owns the template (intro, headings, order, closing callouts) and
  * treats the reply as untrusted: a bullet has to cite a commit that was really in the
  * input, nothing but a small markdown subset survives, and every failure — no key, an HTTP
- * error, a reply that does not parse — falls back to the plain commit list instead of
- * stopping the release. The second half runs the real script in a throwaway git repo
- * against a local server that stands in for the API and records what it was sent.
+ * error, an API that stays busy, a reply that does not parse — falls back to the commit
+ * titles instead of stopping the release. The second half runs the real script in a throwaway
+ * git repo against a local server that stands in for the API and records what it was sent.
  *
  * Nothing here calls Google. Whether the live API accepts the request is checked by the
  * "release notes preview" workflow, which has the real key.
@@ -19,8 +19,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   RESPONSE_SCHEMA,
+  RETRY_DELAYS_MS,
   SECTIONS,
   SYSTEM_PROMPT,
+  askGemini,
   buildUserPrompt,
   cleanText,
   emptyNotes,
@@ -29,6 +31,7 @@ import {
   plainNotes,
   renderBody,
   type Commit,
+  type GeminiOptions,
   type Notes,
 } from '../../release/make-notes.ts';
 
@@ -199,10 +202,66 @@ describe('plainNotes and fallbackNotes', () => {
     expect(plainNotes(notes)).toEqual(['Chapters: on the progress bar with code']);
   });
 
-  test('the fallback is the commit subjects, newest first', () => {
+  const titled = (...titles: string[]) => titles.map((title, i) => commit(i.toString(16).padStart(7, '0'), title));
+
+  test('in the fallback a title with no type stays whole, under Changes, newest first', () => {
     const notes = fallbackNotes(COMMITS);
     expect(plainNotes(notes)).toEqual(['Show chapters on the progress bar', 'Pin the runners']);
     expect(renderBody(notes, REPO)).toContain('### ⚙️ Changes\n- Show chapters on the progress bar\n- Pin the runners');
+  });
+
+  test('the fallback sorts typed titles into their sections, without the type, and leaves internal work out', () => {
+    const notes = fallbackNotes(
+      titled(
+        'fix(live): keep the keyboard in the player as a trailer comes and goes',
+        'test(live): follow a trailer past the look that withdraws it',
+        "feat(live): play the host's trailer on the waiting screen",
+        'Show the action icon for the zoom and crop keys',
+        'perf(playback): attach the audio at load in video mode too',
+        'docs(todo): 123, controls inset to the picture in theatre',
+        'fix(sleep timer): say when it ends', // a scope can hold a space
+        'Fix: render the spinner above the picture', // and older titles have a capital and no scope
+        'feat(queue)!: one list for both',
+        'ci: a release only when something shipped has changed',
+        'chore(check): fail on control characters',
+        'Refactor: remove unused imports',
+        'build(windows): build under MSVC 14.51',
+        'style: format',
+        'revert(player): drop the thumb halo',
+        'Premieres: a video that has not started is not a broken one',
+        'constructor: not a type, whatever an object lookup says',
+      ),
+    );
+    const texts = Object.fromEntries(SECTIONS.map(({ key }) => [key, notes.sections[key].map((b) => b.text)]));
+    expect(texts).toEqual({
+      newFeatures: ["Play the host's trailer on the waiting screen", 'One list for both'],
+      changes: [
+        'Show the action icon for the zoom and crop keys',
+        'revert(player): drop the thumb halo',
+        'Premieres: a video that has not started is not a broken one',
+        'constructor: not a type, whatever an object lookup says',
+      ],
+      improvements: ['Attach the audio at load in video mode too'],
+      fixes: [
+        'Keep the keyboard in the player as a trailer comes and goes',
+        'Say when it ends',
+        'Render the spinner above the picture',
+      ],
+      underTheHood: [],
+      removals: [],
+    });
+  });
+
+  test('a fallback with only internal work says so, in the body and in the app', () => {
+    const notes = fallbackNotes(titled('docs: the retry', 'test: the retry', 'chore: tidy up'));
+    expect(renderBody(notes, REPO)).toContain('Maintenance release: nothing user-facing changed.');
+    expect(plainNotes(notes)).toEqual(['Internal changes only']);
+  });
+
+  test('internal work does not use up the fallback\'s forty lines', () => {
+    const docs = Array.from({ length: 45 }, (_, i) => `docs: page ${i}`);
+    const fixes = Array.from({ length: 45 }, (_, i) => `fix: bug ${i}`);
+    expect(plainNotes(fallbackNotes(titled(...docs, ...fixes)))).toEqual(fixes.slice(0, 40).map((title) => title.replace('fix: b', 'B')));
   });
 });
 
@@ -277,7 +336,7 @@ interface Seen {
   key: string | null;
   body: unknown;
 }
-type Handler = (seen: Seen, n: number) => Response;
+type Handler = (seen: Seen, n: number) => Response | Promise<Response>;
 
 let hashes: { chapters: string; wip: string; pin: string };
 let seenRequests: Seen[] = [];
@@ -319,6 +378,17 @@ function field(value: unknown, ...path: string[]): unknown {
     current = (current as Record<string, unknown>)[step];
   }
   return current;
+}
+
+/** What a busy Gemini really sends (from the log of v0.44.0). */
+const busy = () =>
+  Response.json(
+    { error: { code: 503, message: 'This model is currently experiencing high demand. Please try again later.', status: 'UNAVAILABLE' } },
+    { status: 503 },
+  );
+
+function requestsWithSchema(): number {
+  return seenRequests.filter((seen) => field(seen.body, 'generationConfig', 'responseJsonSchema') !== undefined).length;
 }
 
 async function run(opts: { key?: string | null; previous?: string; extra?: string[]; cwd?: string } = {}) {
@@ -445,6 +515,30 @@ describe('make-notes, end to end against a fake API', () => {
     expect(result.stderr).toContain('via gemini');
   });
 
+  test('a busy API that answers in the end gives written notes, asked for in the same way every time', async () => {
+    // Six refusals is where the first version gave up, having asked without the schema from the fourth try on.
+    handler = (_seen, n) => (n <= 6 ? busy() : geminiReply(goodReply()));
+    const result = await run();
+    expect(result.stderr).toContain('via gemini');
+    expect(seenRequests).toHaveLength(7);
+    expect(requestsWithSchema()).toBe(7);
+    // A line for each refusal, so the log shows how long a busy spell lasted.
+    expect(result.stderr.match(/try \d failed after \d+ s \(HTTP 503\)/g)).toHaveLength(6);
+  });
+
+  test('an API that stays busy is given up on after the last wait, and the titles ship instead', async () => {
+    handler = busy;
+    const result = await run();
+    const tries = RETRY_DELAYS_MS.length + 1;
+    expect(result.exitCode).toBe(0);
+    expect(seenRequests).toHaveLength(tries);
+    expect(requestsWithSchema()).toBe(tries);
+    expect(result.stderr).toContain(`falling back to the commit list: gave up after ${tries} tries`);
+    expect(result.stderr).toContain('high demand');
+    expect(result.body).toContain("- Show chapters on the player's progress bar");
+    expect(result.notes).toContain('Pin the Windows runners to Visual Studio 2022');
+  });
+
   test('a persistent server error falls back to the commit list and still exits 0', async () => {
     handler = () => new Response('boom', { status: 500 });
     const result = await run();
@@ -484,6 +578,7 @@ describe('make-notes, end to end against a fake API', () => {
   test('the key never reaches stderr, even when the API echoes it back in an error', async () => {
     handler = () => new Response(`API key ${KEY} is not valid`, { status: 403 });
     const result = await run();
+    expect(seenRequests).toHaveLength(1); // a refusal that waiting will not change is not asked again
     expect(result.stderr).toContain('falling back');
     expect(result.stderr).toContain('[redacted]');
     expect(result.stderr).not.toContain(KEY);
@@ -518,5 +613,46 @@ describe('make-notes, end to end against a fake API', () => {
     expect(result.stderr).toContain('could not read the git history');
     expect(result.body).toContain('Maintenance release: nothing user-facing changed.');
     expect(seenRequests).toHaveLength(0);
+  });
+});
+
+describe('askGemini, how long it keeps trying', () => {
+  function ask(opts: Partial<GeminiOptions>): Promise<string> {
+    seenRequests = [];
+    return askGemini({
+      apiBase: `http://127.0.0.1:${server.port}`,
+      model: 'any',
+      key: KEY,
+      system: 'system',
+      user: 'user',
+      retryDelaysMs: [1, 1, 1],
+      giveUpAfterMs: 60_000,
+      timeoutMs: 30_000,
+      ...opts,
+    });
+  }
+
+  test('it gives up rather than start a wait that would end past the limit', async () => {
+    handler = busy;
+    await expect(ask({ retryDelaysMs: [1, 120_000, 1] })).rejects.toThrow('gave up after 2 tries');
+    expect(seenRequests).toHaveLength(2);
+  });
+
+  test('a try that hangs is cut off and made again, whether it stops before the answer or part way through', async () => {
+    const never = () => new Promise<Response>(() => {});
+    const partWay = () => new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode('{"candidates":')) }));
+    for (const hang of [never, partWay]) {
+      const notes: string[] = [];
+      handler = (_seen, n) => (n === 1 ? hang() : geminiReply('the answer'));
+      expect(await ask({ timeoutMs: 500, onNote: (message) => notes.push(message) })).toBe('the answer');
+      expect(notes[0]).toContain('TimeoutError');
+    }
+  });
+
+  test('a busy API is waited for in plain JSON mode too, once the schema has been refused', async () => {
+    handler = (_seen, n) => (n === 1 ? new Response('no such field', { status: 400 }) : n < 4 ? busy() : geminiReply('the answer'));
+    expect(await ask({})).toBe('the answer');
+    expect(seenRequests).toHaveLength(4);
+    expect(requestsWithSchema()).toBe(1);
   });
 });

@@ -57,7 +57,11 @@ function shelvesFor(tag: string) {
 
 /** The one video id that is a premiere. 2026-08-22T15:00:00Z. */
 const PREMIERE_ID = 'premiere1';
+/** Another, with the host's trailer, and with the chapters of `chapters1`. */
+const TRAILED_ID = 'premiere2';
 const PREMIERE_AT_MS = 1787670000_000;
+/** What has become of [TRAILED_ID], as `test.trailed` last put it. */
+let trailed: 'waiting' | 'withdrawn' | 'started' = 'waiting';
 /**
  * The one video id that always fails to resolve.
  *
@@ -112,8 +116,6 @@ const CHAPTERS = [
 
 /** A live stream: no duration, a start time — the shape the scrubber remaps. */
 const LIVE_ID = 'live1';
-/** Scheduled when a page listed it, on by the time anything asks about it (todo 121). */
-const STARTED_ID = 'started1';
 // Task 39: a video with three audio tracks. Its answer carries the one `audioTrackId` asked for
 // (the original when none, or one it does not have), in every variant's audioUrl.
 const TRACKS_ID = 'tracks1';
@@ -187,7 +189,7 @@ let authState: 'authenticated' | 'degraded' | 'anonymous' = 'authenticated';
 const authCookies: string[] = [];
 let signOuts = 0;
 
-const opens: Array<{ videoId?: string; preload: boolean; audioTrackId?: string | null }> = [];
+const opens: Array<{ videoId?: string; preload: boolean; audioTrackId?: string | null; refused: boolean }> = [];
 const reports: unknown[] = [];
 const closes: unknown[] = [];
 let sessions = 0;
@@ -311,6 +313,7 @@ rl.on('line', (line) => {
         playlistId: req.params?.playlistId,
         preload: req.params?.preload === true,
         audioTrackId: req.params?.audioTrackId ?? null,
+        refused: req.params?.refused === true,
       });
       const isPreload = req.params?.preload === true;
       if (req.params?.videoId === BROKEN_ID) {
@@ -323,8 +326,7 @@ rl.on('line', (line) => {
       // A premiere, keyed on the video id rather than a mode so one test can
       // hold both an ordinary video and an upcoming one — which is what the feed
       // does, and what the watch page has to switch between.
-      const early = req.params?.videoId === STARTED_ID && opens.filter((o) => o.videoId === STARTED_ID).length === 1;
-      if (req.params?.videoId === PREMIERE_ID || early) {
+      if (req.params?.videoId === PREMIERE_ID || (req.params?.videoId === TRAILED_ID && trailed !== 'started')) {
         process.stdout.write(JSON.stringify({
           id: req.id,
           error: { code: 'VIDEO_UPCOMING', message: 'Premieres in 9 days', retry: 'no' },
@@ -442,6 +444,7 @@ rl.on('line', (line) => {
       process.stdout.write(JSON.stringify({ id: req.id, result: {} }) + '\n');
     } else if (req.method === 'video.info') {
       const videoId = req.params?.videoId;
+      const started = videoId === TRAILED_ID && trailed === 'started';
       infoCalls.push(videoId);
       process.stdout.write(JSON.stringify({
         id: req.id,
@@ -453,9 +456,10 @@ rl.on('line', (line) => {
           channelId: 'chan_001',
           channelAvatarUrl: null,
           subscriberText: '1.2M subscribers',
-          durationSeconds: videoId === STARTED_ID ? null : 600,
-          isLive: videoId === STARTED_ID,
-          viewCountText: '31,000,000 views',
+          durationSeconds: videoId === LIVE_ID || started ? null : 600,
+          isLive: videoId === LIVE_ID || started,
+          viewCountText: videoId === PREMIERE_ID ? '38 waiting' : '31,000,000 views',
+          viewCount: videoId === PREMIERE_ID ? 38 : null,
           publishedText: '16 years ago',
           publishedDateText: 'Dec 6, 2009',
           likeText: '1.1M',
@@ -467,12 +471,13 @@ rl.on('line', (line) => {
           // Empty is the ordinary answer — most videos carry no attribution,
           // so the default payload is the no-music case on purpose.
           music: [],
-          chapters: videoId === CHAPTERS_ID ? CHAPTERS : [],
+          chapters: videoId === CHAPTERS_ID || videoId === TRAILED_ID ? CHAPTERS : [],
           // Structural, from `BADGE_STYLE_TYPE_MEMBERS_ONLY` — true for both
           // members ids, including the one whose *error* the sidecar could not
           // classify.
           isMembersOnly: videoId === MEMBERS_ID || videoId === MEMBERS_LOCALE_ID,
-          premiereAtMs: videoId === PREMIERE_ID ? PREMIERE_AT_MS : null,
+          premiereAtMs: videoId === PREMIERE_ID || (videoId === TRAILED_ID && !started) ? PREMIERE_AT_MS : null,
+          trailerVideoId: videoId === TRAILED_ID && trailed === 'waiting' ? 'trailer1' : null,
           related: [],
           relatedContinuation: null,
         },
@@ -714,6 +719,7 @@ rl.on('line', (line) => {
       authCookies.length = 0;
       infoCalls.length = 0;
       signOuts = 0;
+      trailed = 'waiting';
       for (const key of Object.keys(ratings)) delete ratings[key];
       watchLaterMembership.clear();
       testPlaylistMembership.clear();
@@ -724,6 +730,9 @@ rl.on('line', (line) => {
       authState = typeof req.params?.authState === 'string'
         ? req.params.authState as typeof authState
         : (mode === 'empty-home' ? 'anonymous' : 'authenticated');
+      process.stdout.write(JSON.stringify({ id: req.id, result: {} }) + '\n');
+    } else if (req.method === 'test.trailed') {
+      trailed = req.params?.state;
       process.stdout.write(JSON.stringify({ id: req.id, result: {} }) + '\n');
     } else if (req.method === 'test.playbackLog') {
       // The test's window into what the client actually sent. Reports are
@@ -979,7 +988,6 @@ rl.on('line', (line) => {
             canWatchLater: true,
             canAddToQueue: true,
           }));
-      if (mode === 'scheduled') items.push({ ...items[0], id: STARTED_ID, durationSeconds: null, premiereAtMs: Date.now() - 60_000 });
       process.stdout.write(JSON.stringify({ id: req.id, result: { items, continuation: null } }) + '\n');
     } else if (req.method === 'test.searchLog') {
       process.stdout.write(JSON.stringify({

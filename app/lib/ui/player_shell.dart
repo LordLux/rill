@@ -712,8 +712,10 @@ class MiniPlayer extends ConsumerWidget {
                         Builder(
                           builder: (context) {
                             final note = ref.watch(sleepNoteProvider);
+                            // The waiting screen's label is not here to say it.
+                            final trailer = playback.trailer?.stage == TrailerStage.onScreen;
                             final line = Text(
-                              note ?? item.channelName,
+                              note ?? (trailer ? 'Trailer · ${item.channelName}' : item.channelName),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),

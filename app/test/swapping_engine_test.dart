@@ -685,6 +685,29 @@ void main() {
     });
   });
 
+  // A trailer's own mute (F70), beside the viewer's volume and the fade.
+  testWidgets('silence carries over too, and stays under a new volume and a fade', (tester) async {
+    await tester.runAsync(() async {
+      final rig = Rig();
+      await mount(tester, rig.engine);
+      await started(rig);
+      await rig.engine.setMuted(true);
+      await rig.engine.setVolume(60);
+      await rig.engine.setOutputGain(0.5);
+      expect((rig.first.volume, rig.engine.volume), (0, 60));
+      rig.runClock();
+
+      await rig.engine.switchVideo(variant(720));
+      final standby = rig.slots[1];
+      expect(standby.volume, 0);
+      await rig.engine.setMuted(false);
+      expect(standby.volume, closeTo(mpvVolumeFor(60) * 0.5, 1e-9));
+
+      rig.stopClock();
+      await rig.engine.dispose();
+    });
+  });
+
   testWidgets('turning the picture off in the middle of a switch ends the second player', (tester) async {
     await tester.runAsync(() async {
       final rig = Rig();

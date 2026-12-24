@@ -59,8 +59,8 @@ Mismatched versions fail fast rather than misbehaving.
 ```
 
 `capabilities` reports optional pieces of the machine the app cannot discover on
-its own. `ytDlp: false` means ladder tier 4 is gone, leaving only `VISIONOS`
-and the 360p floor (§3.5), so Vevo videos fail with
+its own. `ytDlp: false` means ladder tier 4 is gone, leaving `VISIONOS`,
+`IOS_PRODUCER` and the 360p floor (§3.5), so Vevo videos fail with
 `STREAM_UNAVAILABLE` and no way for the UI to say why. The sidecar also warns about it at startup — a missing
 fallback that removes a capability without removing anything visible is exactly
 the kind of degradation this protocol makes explicit rather than leaving to be
@@ -854,6 +854,7 @@ interface VideoDetail {
   chapters: Chapter[];                // ascending; empty is ordinary
   isMembersOnly: boolean;             // structural; the members slate reads this
   premiereAtMs: number | null;        // unix ms; null unless it is a premiere
+  trailerVideoId: string | null;      // only while it has not started, and most have none
   related: FeedItem[];                // the watch page's rail
   relatedContinuation: string | null; // → video.related
   commentsContinuation: string | null; // → video.comments
@@ -940,9 +941,31 @@ is carried across. `/next` stays on the authenticated `WEB` session, because a
 personalised sidebar, the like count and subscription state are what the cookie
 is for.
 
+**`VideoDetail.isLive` and `premiereAtMs` — from that same `/player`, measured
+2026-12-23 (`architecture.md` F70).** The watch page's own flag
+(`videoViewCountRenderer.isLive`) is `true` on a stream that is still waiting to
+start, and its start is prose, so both are `/player`'s where it answers. A host
+moves the start, so its number wins over any other.
+
+**`VideoDetail.trailerVideoId` — the host's trailer, from the same `/player`
+(measured 2026-12-23, `architecture.md` F70).** While a stream waits to start,
+that answer can hold the trailer's own player answer, at
+`playabilityStatus.errorScreen.ypcTrailerRenderer.playerResponse`: a binary
+protobuf as base64url text, with stream addresses in it. Only the trailer's id
+leaves the sidecar, read by its path (field 11, then field 1; the waiting
+stream's own id comes earlier in it). The app opens it like any other video, as
+a preload (§3.6), so it has no session and nothing about it can be reported.
+
+`null` is the ordinary answer, and what any other shape gives. YouTube also
+withdraws a trailer before the start: that is `null` with `premiereAtMs` still
+set. Both `null` is a `/player` that did not answer, and says nothing. (If the
+time then came from `/next`, that would look like a withdrawal until the next
+look. In 47 `/next` answers for one livestream it was never there as a number.)
+
 **`VideoDetail.viewCount` — the exact number, measured 2026-09-13.** Derived
 from `viewCountText`, the same string a client shows on hover, so a short form
-("1.8B views") and the exact one cannot disagree.
+("1.8B views") and the exact one cannot disagree. On a stream that is on, or
+waiting to start, it counts the people there now ("64 watching now").
 
 **`videoViewCountRenderer.originalViewCount` looks like the answer and mostly
 is not.** It is a bare integer string, but across 24 watch pages it was `"0"`
@@ -1353,7 +1376,7 @@ this app.
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `playback.open` | `{videoId, preload?, playlistId?, audioTrackId?}` | `PlaybackSource` |
+| `playback.open` | `{videoId, preload?, playlistId?, audioTrackId?, refused?}` | `PlaybackSource` |
 | `playback.report` | `{sessionId, positionMs, state}` | `{}` |
 | `playback.close` | `{sessionId}` | `{}` |
 
@@ -1473,7 +1496,8 @@ interface PlaybackSource {
 - **A recovery reopen carries the choice.** The client sends `audioTrackId` on
   every `playback.open` for the video the choice was made on, including the
   non-preload reopens after a dropped read, and drops it for any other video.
-- **Per tier.** `VISIONOS` (tier 1) carries every track and the markers. yt-dlp
+- **Per tier.** `VISIONOS` (tier 1) carries every track and the markers.
+  `IOS_PRODUCER` (tier 2) has the original alone, and answers `[]`. yt-dlp
   (tier 4) plays the original by its own ranking; its tracks are read from the
   `ANDROID` response's track fields and matched to yt-dlp's formats by
   language and kind, so it can serve a chosen track too. The itag 18 floor
@@ -1486,19 +1510,45 @@ interface PlaybackSource {
   stripped, and a wording it does not know leaves the name as YouTube sent it.
   It changes what a row reads, never which track plays.
 
+**`refused: true` says that the addresses this video was last answered with did
+not play.** The client sends it on the next `playback.open` after mpv could not open
+them, and when the viewer asks to try again (`architecture.md` §2.3, F71). Without
+it the same addresses come back, out of the five-minute `/player` cache.
+
+- **What it does.** The resolve session gets a new identity, every cached answer but
+  the `WEB` ones is dropped, for every video, and the ladder runs again. The answer
+  has the shape it always has.
+- **An address is shown to the stream server before it is answered**, with the
+  open-ended request a player makes, dropped at its status. A 403 declines it: tier 1
+  asks as up to two more newcomers and then gives way to tier 2, and the other tiers
+  give way at once. Refused by every tier, the video is `STREAM_UNAVAILABLE`. On any
+  other status, or none in 5 s, the address is answered, and whether it plays is the
+  client's to find out, and to say again.
+- **Later opens do not say it again.** An identity refused with nobody better to be
+  found goes from tier 1 to tier 2 by itself, for every video that is a file.
+- **The new identity is tier 1's one retry.** If `/player` refuses it, the refusal is
+  believed. When there is none to be had, without a connection say, the ladder runs as
+  the old one.
+- **Never after an error envelope.** There were no addresses then, and a new identity
+  is no answer to `RATE_LIMITED`.
+- **It goes with `preload`**, which is how a trailer is opened (§3.6).
+
 **Resolution ladder**, tried in order inside `playback.open`. The numbers are
-names rather than positions — code, tests and logs use them — so tiers 2 and 3
-keep theirs while not being in the ladder:
+names rather than positions — code and tests use them, a log line counts
+positions — so tier 3 keeps its own while not being in the ladder:
 
 1. `VISIONOS` plain adaptive URLs — the primary path; no `n`, and libmpv can
    consume them directly (F5, F11, F13)
-2. *Not in the ladder.* `MWEB` plain adaptive URLs, retired 2026-08-19: they
-   refuse the open-ended range ffmpeg always sends (F10), so this tier could
-   resolve a video but never play it. `architecture.md` §2.4
+2. `IOS_PRODUCER` plain adaptive URLs, up to 1080p — for the people the stream
+   server refuses tier 1's addresses, and for what `VISIONOS` will not play itself,
+   videos made for kids among them (`architecture.md` F72). No `n` either. This was
+   `MWEB` until 2026-08-19, whose URLs refuse the open-ended range ffmpeg always
+   sends (F10), so it could resolve a video but never play it. `architecture.md` §2.4
 3. *Not in the ladder.* SABR → local DASH bridge — Phase 2, unbuilt
 4. `yt-dlp` subprocess — Vevo, other edge cases an anonymous client refuses
 5. itag 18 progressive, 360p, from an `ANDROID` `/player` response — the floor:
-   usually present, **not guaranteed** (F9); sets `qualityDegraded`
+   **not guaranteed** (F9), and absent from both answers looked at on 2026-12-24
+   (F71); sets `qualityDegraded`
 
 **Age-restricted content is not a ladder tier — it is one retry, after the
 ladder above has already declined every tier with `AGE_VERIFICATION_REQUIRED`,
@@ -1508,17 +1558,18 @@ in-memory strings, never a file, and tries the video once more. It is the one
 deliberate exception to the anonymous-resolution rule the ladder above holds
 to everywhere else (`architecture.md` A5, A12, F48).
 
-**Nothing in this ladder deciphers.** `VISIONOS` and `ANDROID` URLs carry no
-`n`, and yt-dlp runs its own transform. Every address still passes through the
+**Nothing in this ladder deciphers.** `VISIONOS`, `IOS_PRODUCER` and `ANDROID` URLs
+carry no `n`, and yt-dlp runs its own transform. Every address still passes through the
 `SignedUrl` door below, so the boundary holds; what no longer runs in
 production is the signature and `n` transform behind it.
 
-The floor is a very good bet, not a promise. On 2026-08-02 an `MWEB` response
-came back carrying no progressive format at all, so every rung can decline and
-`playback.open` can answer `STREAM_UNAVAILABLE` for a video that is perfectly
-fine. The UI obligation follows from that: **"Unavailable" is a state the user
-can retry out of, not a verdict on the video.** That is what `retry: "user"`
-means in §4 — show the error, offer the retry, and do not loop silently.
+The floor is not a promise. On 2026-08-02 an `MWEB` response came back carrying no
+progressive format at all, and on 2026-12-24 neither did two from `ANDROID`
+(`architecture.md` F71), so every rung can decline and `playback.open` can answer
+`STREAM_UNAVAILABLE` for a video that is perfectly fine. The UI obligation follows
+from that: **"Unavailable" is a state the user can retry out of, not a verdict on
+the video.** That is what `retry: "user"` means in §4 — show the error, offer the
+retry, and do not loop silently.
 
 **Tier 1 has a second path, gated on `response.isLive`, for a stream that
 is actually live** (Task 24; `architecture.md` F23). A `VISIONOS` `/player`
@@ -1947,7 +1998,7 @@ them has a `retry` value:
 | `AUTH_REQUIRED` | `no` | Login flow. Also what a write answers when YouTube refuses the session it was sent with; the app then asks `auth.status` again (`architecture.md` §2.5) |
 | `BAD_REQUEST` | `no` | This is a client bug. Surface it — never retry, never swallow |
 | `STREAM_UNAVAILABLE` | `user` | "Unavailable" state on the video, with a retry affordance |
-| `VIDEO_UPCOMING` | `no` | The premiere slate: thumbnail, scheduled time, reminder. **Not** an error state |
+| `VIDEO_UPCOMING` | `no` | The premiere slate: thumbnail or the host's trailer, scheduled time, reminder. **Not** an error state |
 | `VIDEO_MEMBERS_ONLY` | `no` | The members slate: thumbnail, the channel, a Join affordance. **Not** an error state |
 | `RATE_LIMITED` | `user` | "YouTube is limiting requests from this connection", with a retry — never "would not open" |
 | `AGE_VERIFICATION_REQUIRED` | `user` | The age-verification slate: "Sign in" when signed out, a plain explanation with no retry when already signed in. **Not** an "Unavailable" state |
@@ -1995,8 +2046,8 @@ It is `no` because retrying cannot beat a clock, and that is the one case where
 is the opposite of `STREAM_UNAVAILABLE`'s: **do not offer a retry**, show the
 scheduled time and a reminder. It arrives with YouTube's own prose as its message
 ("Premieres in 9 days"), which is enough to render the slate before `video.info`
-answers; the machine-readable time is `VideoDetail.premiereAtMs` (§3.3), on a
-call the watch page already makes.
+answers; the machine-readable time is `VideoDetail.premiereAtMs` (§3.3) and the
+host's trailer `trailerVideoId`, on a call the watch page already makes.
 
 **`VIDEO_MEMBERS_ONLY` is `VIDEO_UPCOMING`'s shape, for a different clock —
 added 2026-09-09.** A members-only video exists and works; it is behind the

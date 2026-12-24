@@ -12,7 +12,7 @@ item leaves it when the work lands.
 **Numbers are permanent.** Other files cite items by number, so a finished item
 is deleted and its number is not reused; gaps are expected.
 
-**Next number: 128.** A new item takes it, and the same edit bumps this line.
+**Next number: 129.** A new item takes it, and the same edit bumps this line.
 The highest number still in the file is not a substitute — once that item is
 finished and deleted, it would hand the same number out twice.
 
@@ -57,57 +57,6 @@ and it is a guess until a real occurrence says otherwise.
 
 ## Soon
 
-### 119. "This video would not open": mpv refuses the stream until Rill is restarted
-
-Reported 2026-11-24 (during Task 40): the watch page shows *"This video would not open."* with
-*"Bad state: mpv could not open the stream: Failed to open https://…googlevideo.com/videoplayback?…"*
-(an `itag=247` video URL, not yet expired by its own `expire=`). *Try again* does not fix it; closing
-and reopening Rill does. The message comes from `MediaKitEngine`'s open
-(`app/lib/data/playback/engine.dart`, the `player.stream.error` race that throws
-`StateError('mpv could not open the stream: …')`).
-
-**Was not known (answered below):** which half the restart fixes. Reopening Rill replaces both the sidecar (a new
-session, a new visitor id, an empty resolution cache) and both mpv players, so either could hold
-the bad state: a URL the sidecar keeps handing back (does *Try again* re-resolve, or reuse a cached
-answer?), or something stuck in the player.
-
-**Evidence, 2026-11-24, from the user:** with the error on screen, killing only the sidecar
-process by hand (the app supervised it back) was enough: the video then played, with Rill and its
-players left running. So the bad state is in the sidecar, not in mpv. *What* in it is still not
-known (the resolution session, its visitor id, a cached answer for the video).
-
-**The experiment shipped (Task 42 Part A, 2026-12-15):** on this error the controller restarts the
-sidecar once and opens the video once more — a full re-open, because a restarted sidecar is a new
-process with no playback sessions (item 96) — once per video per session, never in a loop
-(`playback_controller.dart`, `_retryAfterRestart`). So **the next real occurrence says which half
-was stuck, in the log**: `rill: open failed; sidecar restarted; retry ok` means the sidecar was —
-its resolution session, its visitor id, a cached answer — and the next step is finding *what* in
-it; `… retry failed` means it was not the sidecar and the player is where to look. A manual repro
-still starts with the capture: the log around the failure, whether the same URL comes back on
-*Try again*, and what the stream answers when fetched directly.
-
-**Two real occurrences since, and they disagree (2026-12-21 and 2026-12-22).** The first logged
-`sidecar restarted; retry ok`, the video playing about four seconds after the restart; the second
-logged `… retry failed`, both opens refused within 150 ms of being asked for. So a sidecar restart
-is not always enough, and `retry ok` may only mean that a few seconds had passed: after the second
-one, three fresh launches minutes later opened the same video at the first try.
-
-What the two share: a release build, the **first launch of a newly built exe**, the first video
-opened, seconds after start. In the first, mpv was refusing two *different* videos, a hover
-preview's included, so it is not one cached answer. That points away from the video and towards
-something about the process or its connections just after launch. A lead, not a finding. (The log
-of the first has since been rotated out.) **Next:** on the refusal, wait two seconds and open the
-same URL again *before* restarting anything, and log which step was enough; and log mpv's own
-reason, which "Failed to open" does not carry.
-
-**Done, 2026-12-15 (Task 42 Part A):** the slate no longer prints the signed URL — it says plain
-words, the detail goes to the log only, and every place that can log a stream URL strikes the
-`ip=` value through one helper (`app/lib/data/redact.dart`, `redactStreamIp`). The hover preview's
-"would not open" line had been missed and still printed the address; fixed 2026-12-22.
-`app/test/open_failure_test.dart` holds both halves.
-
-**Done when** the cause is known, and the error clears without restarting Rill.
-
 ### 112. `VideoDetail.isMembersOnly` reads the whole `/next` body and only `metadataBadgeRenderer`
 
 `parseVideoDetail` collects every `metadataBadgeRenderer` in `body`, which is the
@@ -120,6 +69,25 @@ members watch page since 2026-09-09; the members slate itself is not affected
 Task 37 on purpose: adding `badgeViewModel` to a whole-body scan would make the
 related-rail false positive worse. **Done** when the badge is read from the
 watch page's own owner/title area (capture one), with a fixture.
+
+### 128. When everybody is refused as `VISIONOS`: previews, and more than 1080p
+
+**Cut down 2026-12-24.** A video whose `VISIONOS` addresses YouTube refuses to everybody
+now plays as another client, up to 1080p (`architecture.md` F71, F72). Two things are left.
+
+- **A hover preview does not say that its addresses were refused**, so for about three
+  identities in ten previews stay thumbnails until a video has been opened
+  (`hover_preview.dart`). `playback.open` already takes `refused` together with
+  `preload`; it is the preview that never says it.
+- **Nothing is above 1080p once everybody is refused.** The HLS playlists in the same
+  refused `VISIONOS` answers were served, up to 2160p60, and the shipped libmpv played one
+  (F72). Do not build it before that day: yt-dlp reports that `ANDROID_VR`'s playlists were
+  refused as well, days after its files. In the logs that day is `tier 2 (IOS_PRODUCER
+  plain adaptive)` on every open. Measure again then, before building: the last segment of
+  a long video, for an identity that is refused.
+
+**Done when** a hover preview plays for a refused identity, and the second is built or
+ruled out on the day it matters.
 
 ### 56. Sign-in and sign-out: two questions left after Task 31
 

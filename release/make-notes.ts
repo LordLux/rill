@@ -12,9 +12,10 @@
 // The template is the MyBicocca `release-notes` skill's, with the Android parts swapped
 // for Rill's installer. Design notes: docs/architecture.md, "Release pipeline".
 //
-// **This step never blocks a release.** A missing key, an HTTP error, a reply that does not
-// parse, or a reply that fails validation all fall back to the plain commit list, with the
-// reason on stderr. The key is sent only in the `x-goog-api-key` header and is never logged.
+// **This step never blocks a release.** A busy API is waited for, about ten minutes at most.
+// After that, and at once for a missing key, any other HTTP error, or a reply that does not
+// parse or validate, it falls back to the commit titles (`fallbackNotes`), with the reason on
+// stderr. The key is sent only in the `x-goog-api-key` header and is never logged.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -119,10 +120,37 @@ export function plainNotes(notes: Notes): string[] {
   return lines.length > 0 ? lines : ['Internal changes only'];
 }
 
-/** What ships when the model cannot be used: the commit subjects, as they were before this step existed. */
+/** Where a commit's type puts its title in the fallback. `null` is internal work, which is left out. */
+const TITLE_SECTIONS: ReadonlyMap<string, SectionKey | null> = new Map<string, SectionKey | null>([
+  ['feat', 'newFeatures'],
+  ['perf', 'improvements'],
+  ['fix', 'fixes'],
+  ['build', null],
+  ['chore', null],
+  ['ci', null],
+  ['docs', null],
+  ['refactor', null],
+  ['style', null],
+  ['test', null],
+]);
+
+/**
+ * What ships when the model cannot be used: the commit titles, sorted by type and without it, so
+ * "fix(live): open a scheduled stream" is "Open a scheduled stream" under Fixes. A title with no
+ * type from the list above stays whole, under Changes.
+ */
 export function fallbackNotes(commits: readonly Commit[]): Notes {
   const notes = emptyNotes();
-  notes.sections.changes = commits.slice(0, MAX_BULLETS).map((c) => ({ text: c.subject, commits: [c.short] }));
+  let total = 0;
+  for (const c of commits) {
+    if (total >= MAX_BULLETS) break;
+    const [, type = '', title = ''] = /^([a-z]+)(?:\([^)]*\))?!?:\s*(\S.*)$/i.exec(c.subject) ?? [];
+    const section = TITLE_SECTIONS.get(type.toLowerCase());
+    if (section === null) continue;
+    const text = section === undefined ? c.subject : `${title.charAt(0).toUpperCase()}${title.slice(1)}`;
+    notes.sections[section ?? 'changes'].push({ text, commits: [c.short] });
+    total += 1;
+  }
   return notes;
 }
 
@@ -388,11 +416,23 @@ export interface GeminiOptions {
   key: string;
   system: string;
   user: string;
-  retryDelaysMs: number[];
+  /** The wait before each try after the first, so its length is also how many more there can be. */
+  retryDelaysMs: readonly number[];
+  /** No wait is started that would end later than this, counted from the first try. */
+  giveUpAfterMs: number;
+  /** How long one try may take. */
   timeoutMs: number;
-  /** Told about anything that changed how the call went, so a log shows which mode answered. */
+  /** Told about every failed try and about a refused schema, so a log shows how the call went. */
   onNote?: (message: string) => void;
 }
+
+/**
+ * How long a busy API is waited for. A 503 takes it from a second to a minute to send, so the
+ * time is limited as well as the tries. Few tries with long waits, because a refused request still
+ * counts against the free tier's quota. Measured: docs/architecture.md, "Release pipeline".
+ */
+export const RETRY_DELAYS_MS: readonly number[] = [10_000, 20_000, 30_000, 60_000, 90_000, 120_000, 120_000, 120_000];
+const GIVE_UP_AFTER_MS = 10 * 60_000;
 
 /** Anything the API sends back is cut short and stripped of the key before it is printed. */
 function snippet(text: string, key: string): string {
@@ -423,11 +463,31 @@ function replyText(json: unknown): string {
   return text;
 }
 
+/** One request. With no whole answer (refused, cut off, too slow) the status is 0 and the text is the error's name. */
+async function post(url: string, key: string, body: string, timeoutMs: number): Promise<{ ok: boolean; status: number; text: string }> {
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    return { ok: response.ok, status: response.status, text: await response.text() };
+  } catch (error) {
+    return { ok: false, status: 0, text: error instanceof Error ? error.name : 'error' };
+  }
+}
+
+function seconds(ms: number): string {
+  return `${Math.round(ms / 1000)} s`;
+}
+
 /**
  * One model call. Structured output is asked for with a JSON schema first; a 400 there
- * is taken to mean the schema (or that field) was refused, and the same request is retried
+ * is taken to mean the schema (or that field) was refused, and the same request is sent again
  * in plain JSON mode, because the reply is validated here either way. Rate limits, server
- * errors and dropped connections are retried after a delay; anything else ends the attempt.
+ * errors, timeouts and dropped connections are waited out, asking the same thing each time;
+ * anything else ends the call.
  */
 export async function askGemini(opts: GeminiOptions): Promise<string> {
   const url = `${opts.apiBase}/v1beta/models/${opts.model}:generateContent`;
@@ -443,50 +503,41 @@ export async function askGemini(opts: GeminiOptions): Promise<string> {
       },
     });
 
-  let lastError = 'no attempt was made';
-  for (const withSchema of [true, false]) {
-    for (let attempt = 0; attempt <= opts.retryDelaysMs.length; attempt += 1) {
-      let response: Response;
+  const startedAt = performance.now();
+  let withSchema = true;
+  let failures = 0;
+  while (true) {
+    const sentAt = performance.now();
+    const { ok, status, text } = await post(url, opts.key, body(withSchema), opts.timeoutMs);
+    if (ok) {
+      let parsed: unknown;
       try {
-        response = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': opts.key },
-          body: body(withSchema),
-          signal: AbortSignal.timeout(opts.timeoutMs),
-        });
-      } catch (error) {
-        lastError = `the request failed (${error instanceof Error ? error.name : 'error'})`;
-        const delay = opts.retryDelaysMs[attempt];
-        if (delay === undefined) break;
-        await Bun.sleep(delay);
-        continue;
+        parsed = JSON.parse(text);
+      } catch {
+        throw new Error('the API reply is not JSON');
       }
-      const text = await response.text();
-      if (response.ok) {
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(text);
-        } catch {
-          throw new Error('the API reply is not JSON');
-        }
-        return replyText(parsed);
-      }
-      lastError = `HTTP ${response.status}: ${snippet(text, opts.key)}`;
-      if (response.status === 400 && withSchema) {
-        opts.onNote?.(`the API refused the response schema (${lastError}); retrying in plain JSON mode`);
-        break;
-      }
-      if (response.status === 429 || response.status >= 500) {
-        const delay = opts.retryDelaysMs[attempt];
-        if (delay === undefined) break;
-        await Bun.sleep(delay);
-        continue;
-      }
-      throw new Error(lastError);
+      return replyText(parsed);
     }
-    if (!withSchema) break;
+
+    const error = status === 0 ? `the request failed (${text})` : `HTTP ${status}: ${snippet(text, opts.key)}`;
+    if (status === 400 && withSchema) {
+      opts.onNote?.(`the API refused the response schema (${error}); retrying in plain JSON mode`);
+      withSchema = false;
+      continue;
+    }
+    const busy = status === 0 || status === 429 || status >= 500;
+    if (!busy) throw new Error(error);
+
+    const now = performance.now();
+    const delay = opts.retryDelaysMs[failures];
+    failures += 1;
+    if (delay === undefined || now + delay > startedAt + opts.giveUpAfterMs) {
+      throw new Error(`gave up after ${failures} tries in ${seconds(now - startedAt)}, the last one: ${error}`);
+    }
+    const what = status === 0 ? text : `HTTP ${status}`;
+    opts.onNote?.(`try ${failures} failed after ${seconds(now - sentAt)} (${what}); trying again in ${seconds(delay)}`);
+    await Bun.sleep(delay);
   }
-  throw new Error(lastError);
 }
 
 // ---------------------------------------------------------------------------
@@ -550,7 +601,8 @@ async function main(): Promise<void> {
       key,
       system: SYSTEM_PROMPT,
       user: buildUserPrompt({ version, previous: values.previous || null, commits, omitted, stat }),
-      retryDelaysMs: retryDelay !== undefined ? [Number(retryDelay), Number(retryDelay)] : [4000, 12000],
+      retryDelaysMs: retryDelay !== undefined ? RETRY_DELAYS_MS.map(() => Number(retryDelay)) : RETRY_DELAYS_MS,
+      giveUpAfterMs: GIVE_UP_AFTER_MS,
       timeoutMs: 90_000,
       onNote: log,
     });
