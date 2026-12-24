@@ -145,7 +145,7 @@ void main() {
   });
 
   test('others again when those are refused too, still without a restart', () async {
-    // MUTATION: ask once and restart, which one viewer in fourteen would have sat through (F71).
+    // MUTATION: ask once and restart, which takes seconds and loses what the sidecar holds.
     engine.openErrors.addAll([refusal(), refusal()]);
     final log = await logOf(() => controller.open(video('url-1')));
 

@@ -17,8 +17,10 @@ export interface FakeVideo {
   unanswered?: number[];
   /** Not a stream at all, but a video that is a file. */
   file?: FakeFile;
-  /** How many people the stream server turns away from the file before one it lets have it (F71). */
+  /** How many people the stream server turns away as `VISIONOS` before one it lets have the file (F71). */
   refuses?: number;
+  /** And as any other client. */
+  refusesEveryClient?: true;
 }
 
 export interface FakeFile {
@@ -51,6 +53,6 @@ export const videos: FakeVideo[] = [
   { id: 'fakeAlready', title: 'On already', announced: null, starts: 0 },
   { id: 'fakeRefuse1', title: 'Refused once: plays with new addresses', ...ordinary, refuses: 1 },
   { id: 'fakeRefuse2', title: 'Refused twice: plays with the second new ones', ...ordinary, refuses: 2 },
-  { id: 'fakeRefuse4', title: 'Refused four times: plays after a sidecar restart', ...ordinary, refuses: 4 },
-  { id: 'fakeRefuse9', title: 'Refused every time', ...ordinary, refuses: 999 },
+  { id: 'fakeRefuse4', title: 'Refused four times: plays as another client', ...ordinary, refuses: 4 },
+  { id: 'fakeRefuse9', title: 'Refused every time, as every client', ...ordinary, refuses: 999, refusesEveryClient: true },
 ];
