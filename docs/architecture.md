@@ -342,7 +342,8 @@ The app then says `refused: true` on its next `playback.open` for the video
 - **Then as another client.** When all three are refused, `IOS_PRODUCER` answers as the
   last of them, up to 1080p (F72). Who was refused is remembered, by their context, so
   the videos after it go to tier 2 at once and nobody waits for mpv again. That lasts
-  until an open is refused again or the sidecar restarts; at the share of 2026-12-24 it
+  until an open is refused again or the sidecar restarts, and a newcomer that tier 1's own
+  retry brings in between inherits it; at the share of 2026-12-24 it
   is fewer than one session in a hundred. A live stream stays with tier 1: it is a
   playlist, which they are served.
 
@@ -405,6 +406,10 @@ path. The same commit replaced `ANDROID_VR` with `VISIONOS` at tier 1 (F11) and
 moved the floor to `ANDROID`'s itag 18 (F9). The ladder is now `VISIONOS` →
 `IOS_PRODUCER` → yt-dlp → itag 18, keeping the original tier numbers because code and
 tests name them; `IOS_PRODUCER` has had `MWEB`'s old number since 2026-12-24 (F72).
+It comes before yt-dlp whatever tier 1 declined for, a video made for kids as much as a
+refusal: it answers in 0.1 s, yt-dlp in seconds. The price is that a yt-dlp which can ask
+as another client (a newer one, with a JavaScript runtime; F72) no longer gets to serve
+such a video above 1080p or with its other audio tracks. How many that is was not measured.
 
 - **What it means for hard invariant 2.** `VISIONOS`, `IOS_PRODUCER` and `ANDROID` URLs
   carry no `n`, and yt-dlp runs its own transform. Every URL still crosses `sign()` or

@@ -25,6 +25,8 @@ const VIDEO = 'aqz-KE-bpKQ';
 const NEXT = 'dQw4w9WgXcQ';
 /** On the air, so what is answered for it is a playlist. */
 const LIVE = 'aLiveStream';
+/** Made for kids: `VISIONOS` will not play it and `IOS_PRODUCER` does (F72). */
+const KIDS = 'madeForKids';
 
 /** Long enough to have come from YouTube (F5). */
 const visitorId = (who: string) => who.padEnd(558, '.');
@@ -45,6 +47,7 @@ function body(who: string, client: string, videoId: string, status = 'OK'): unkn
       videoDetails: { videoId, isLive: true },
     };
   }
+  if (videoId === KIDS && client === 'VISIONOS') return { playabilityStatus: { status: 'UNPLAYABLE', reason: 'Not here' }, videoDetails: { videoId } };
   return {
     playabilityStatus: { status, ...(status === 'OK' ? {} : { reason: "Sign in to confirm you're not a bot" }) },
     streamingData: {
@@ -319,6 +322,20 @@ describe('when everybody is refused as VISIONOS', () => {
     expect(live.transport).toBe('hls');
     expect(askerOf(live.variants[0]!.videoUrl)).toBe('VISIONOS fourth');
     expect(session.asked).not.toContain(`IOS_PRODUCER ${LIVE} as fourth`);
+  });
+
+  test('a video VISIONOS will not play does not make it forgotten', async () => {
+    // MUTATION: drop `turnedAway.add` from `mint` in `tierVisionOs`. Its retry brings somebody new for
+    // any answer that is not OK, and the next video is answered with addresses nobody has checked.
+    const session = newSession();
+    const people = everybody();
+    people.refused.add('VISIONOS fifth');
+    await openPlayback({ session, ytDlpPath, ...people }, { videoId: VIDEO, refused: true });
+    const kids = await openPlayback({ session, ytDlpPath, ...people }, { videoId: KIDS });
+    const next = await openPlayback({ session, ytDlpPath, ...people }, { videoId: NEXT });
+
+    expect(askersOf(kids)).toEqual(['IOS_PRODUCER fifth', 'IOS_PRODUCER fifth']);
+    expect(askersOf(next)).toEqual(['IOS_PRODUCER fifth', 'IOS_PRODUCER fifth']);
   });
 
   test('and somebody who is let in has the full ladder back, for every video after that', async () => {

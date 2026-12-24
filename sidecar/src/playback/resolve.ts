@@ -807,8 +807,17 @@ export async function tierVisionOs(
     return fetched.result;
   };
 
+  // Nobody has seen the newcomer let in either, so what is remembered of the one before holds for them
+  // (F72). Else one video `VISIONOS` will not play, made for kids say, and the next starts refused.
+  const mint = async (): Promise<void> => {
+    const { session } = deps.session.innertube;
+    const wasTurnedAway = turnedAway.has(session.context);
+    await (deps.refreshIdentity ?? refreshIdentity)(deps.session);
+    if (wasTurnedAway) turnedAway.add(session.context);
+  };
+
   if (identityIsNew) await ask(false);
-  else await fetchWithVisitorRetry(videoId, ask, () => (deps.refreshIdentity ?? refreshIdentity)(deps.session));
+  else await fetchWithVisitorRetry(videoId, ask, mint);
 
   return tierPlainAdaptive(deps, videoId, 'VISIONOS', poToken, lastEntry, audioTrackId);
 }
@@ -1340,8 +1349,8 @@ const NEWCOMERS = 3;
  * The people who were refused `VISIONOS`'s files with nobody better to be found, so that the next
  * video does not start with a refusal as well.
  *
- * By their context, which [refreshIdentity] replaces whole: whoever comes after them is not in here.
- * Nobody else is looked for until an open is refused again, or the sidecar restarts.
+ * By their context, which [refreshIdentity] replaces whole. Nobody else is looked for until an open is
+ * refused again or the sidecar restarts: a newcomer tier 1's own retry brings takes their place in here.
  */
 const turnedAway = new WeakSet<object>();
 
@@ -1431,6 +1440,7 @@ export async function openPlayback(
     videoId,
     [
       { name: 'VISIONOS plain adaptive', run: visionOs },
+      // Before yt-dlp whatever tier 1 declined for: 0.1 s against seconds (`architecture.md` §2.4).
       {
         name: 'IOS_PRODUCER plain adaptive',
         run: async () => {
