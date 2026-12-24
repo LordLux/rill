@@ -92,6 +92,21 @@ class ShelfPost extends ShelfItem {
   final PostItem post;
 }
 
+/// The video tiles of a list that can hold posts as well. A video attached to a post has no
+/// tile, and its card does not say when it starts.
+extension ShelfVideos on List<ShelfItem> {
+  List<VideoItem> get videos => [
+        for (final entry in this)
+          if (entry case ShelfTile(item: final VideoItem video)) video,
+      ];
+
+  /// The same list with [next] in the place of that video's tile.
+  List<ShelfItem> withVideo(VideoItem next) => [
+        for (final entry in this)
+          if (entry case ShelfTile(item: VideoItem(:final id)) when id == next.id) ShelfTile(next) else entry,
+      ];
+}
+
 /// Where a shelf's "view all" goes (a channel's Home, Task 42): a playlist, or another tab
 /// of the same channel by that tab's opaque params. `protocol.md` §3.2.
 class ShelfLink {
@@ -130,6 +145,9 @@ class Shelf {
 
   /// The same shelf, moved to an absolute grid position.
   Shelf shifted(int by) => Shelf(category: category, title: title, index: index + by, items: items, link: link);
+
+  /// The same shelf with other tiles.
+  Shelf withItems(List<ShelfItem> items) => Shelf(category: category, title: title, index: index, items: items, link: link);
 
   factory Shelf.fromJson(Map<String, Object?> json) => Shelf(
         category: ShelfCategory.fromWire(json['category']),

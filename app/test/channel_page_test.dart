@@ -25,6 +25,8 @@ VideoItem _video(String id, {bool short = false, String? channelId = _channelId,
       channelName: channelName,
       channelId: channelId,
       thumbnailUrl: 'https://i.example.test/$id.jpg',
+      // Without one it could be a scheduled stream, and would be looked up.
+      durationSeconds: 60,
       isLive: false,
       isShort: short,
       canWatchLater: true,

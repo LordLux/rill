@@ -13,11 +13,14 @@ import 'package:rill/data/playback/engine.dart' show mpvOpenFailed;
 import 'package:rill/data/rpc/client.dart';
 import 'package:rill/data/scheduled_starts.dart';
 import 'package:rill/data/session/session_snapshot.dart';
+import 'package:rill/domain/channel.dart';
 import 'package:rill/domain/feed_item.dart';
 import 'package:rill/domain/playback_source.dart';
+import 'package:rill/domain/shelf.dart';
 import 'package:rill/domain/youtube_link.dart';
 import 'package:rill/ui/audio_mode_controller.dart';
 import 'package:rill/ui/captions_controller.dart';
+import 'package:rill/ui/channel_controller.dart';
 import 'package:rill/ui/feed_controller.dart';
 import 'package:rill/ui/playback_controller.dart';
 import 'package:rill/ui/queue_controller.dart';
@@ -30,6 +33,39 @@ import 'fake_engine.dart';
 const id = 'scheduled00';
 const trailerId = 'itsTrailer0';
 const queued = 'afterwards0';
+
+/// A channel with nothing scheduled on the page it opens with: the stream is on the Live tab, on the
+/// next page of Home, and in its search. What `video.info` says about it still comes from the sidecar.
+class _Channel implements ChannelService {
+  static final _ordinary = placeholderVideoItem(queued).copyWith(durationSeconds: 60);
+
+  ChannelTabResult _list(VideoItem video, String next) =>
+      ChannelTabResult(kind: null, items: [ShelfTile(video)], shelves: const [], chips: const [], continuation: next);
+
+  @override
+  Future<ChannelPage> get(String target) async => ChannelPage(
+        header: ChannelHeader(channelId: target, name: 'A channel'),
+        tabs: const [
+          ChannelTab(kindWire: 'home', title: 'Home', params: 'HOME'),
+          ChannelTab(kindWire: 'live', title: 'Live', params: 'LIVE'),
+        ],
+        droppedTabs: const [],
+        searchParams: 'SEARCH',
+        aboutToken: null,
+        firstTab: _list(_ordinary, 'NEXT'),
+      );
+
+  @override
+  Future<ChannelTabResult> tab(String channelId, {String? params, String? continuation}) async =>
+      continuation == 'MORE' ? _list(_ordinary, 'MORE') : _list(placeholderVideoItem(id), 'MORE');
+
+  @override
+  Future<ChannelSearchResult> search(String channelId, {String? params, String? query, String? continuation}) async =>
+      ChannelSearchResult(items: [placeholderVideoItem(id)], continuation: null);
+
+  @override
+  Future<ChannelAbout> about(String token) async => const ChannelAbout();
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -141,8 +177,10 @@ void main() {
     await again;
   }, timeout: const Timeout(Duration(minutes: 2)));
 
-  Future<void> turnsLive(NotifierProvider<FeedController, FeedState> list, {required bool hasTime}) async {
-    VideoItem? tile() => container.read(list).items.whereType<VideoItem>().where((item) => item.id == id).firstOrNull;
+  VideoItem? Function() tileIn(NotifierProvider<FeedController, FeedState> list) =>
+      () => container.read(list).items.whereType<VideoItem>().where((item) => item.id == id).firstOrNull;
+
+  Future<void> turnsLive(VideoItem? Function() tile, {required bool hasTime}) async {
     await until(() => tile() != null);
     expect(tile()!.isLive, isFalse);
     expect(tile()!.premiereAtMs, hasTime ? isNotNull : isNull);
@@ -157,15 +195,89 @@ void main() {
   test('its tile on Home turns live, which has the start only in words', () async {
     await boot(announced: const Duration(minutes: -1));
     container.listen(feedProvider, (_, _) {});
-    await turnsLive(feedProvider, hasTime: false);
+    await turnsLive(tileIn(feedProvider), hasTime: false);
   }, timeout: const Timeout(Duration(minutes: 2)));
 
   test('and so does its tile in search, which has it as a number', () async {
     await boot(announced: const Duration(minutes: -1));
     container.listen(searchProvider, (_, _) {});
     await container.read(searchProvider.notifier).search('anything');
-    await turnsLive(searchProvider, hasTime: true);
+    await turnsLive(tileIn(searchProvider), hasTime: true);
   }, timeout: const Timeout(Duration(minutes: 2)));
+
+  group('and on its channel\'s page', () {
+    final page = channelProvider('UCfakeLiveChannel0000000');
+    ChannelController channel() => container.read(page.notifier);
+    ChannelContentState content() => container.read(page).value?.content ?? const ChannelContentState();
+    VideoItem? tile() => content().videos.where((item) => item.id == id).firstOrNull;
+
+    Future<void> openPage([ChannelService? service]) async {
+      if (service != null) {
+        container.dispose();
+        container = ProviderContainer(overrides: [channelServiceProvider.overrideWithValue(service)]);
+      }
+      container.listen(page, (_, _) {});
+      await container.read(page.future);
+    }
+
+    test('in a row of Home, which keeps its "See all"', () async {
+      await boot(announced: const Duration(minutes: -1));
+      await openPage();
+      await turnsLive(tile, hasTime: false);
+      // MUTATION: build the row again without its link.
+      expect(content().shelves.single.link?.tabParams, isNotNull);
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    test('on the Live tab, which goes on from what Home had found out', () async {
+      final asked = <int>[];
+      ScheduledStarts.listPace = (_, before) {
+        asked.add(before);
+        return const Duration(milliseconds: 250);
+      };
+      await boot(announced: const Duration(minutes: -1));
+      await openPage();
+      await until(() => asked.isNotEmpty);
+      await channel().selectTab(ChannelTabKind.live);
+      expect(content().items, isNotEmpty);
+      await turnsLive(tile, hasTime: false);
+      // MUTATION: follow the empty list too that shows while a tab loads.
+      expect(asked, [0, 1, 2, 3, 4], reason: 'its start was looked up once, for both');
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    for (final (where, go) in [
+      ('on a tab that only then opens', () => channel().selectTab(ChannelTabKind.live)),
+      ('on the next page', () => channel().loadMore()),
+      ('in its search', () => channel().search('anything')),
+      ('on a page that has grown since', () => channel().selectTab(ChannelTabKind.live).then((_) => channel().loadMore())),
+    ]) {
+      // MUTATION: show what came without following it, or follow the new page alone.
+      test(where, () async {
+        await boot(announced: const Duration(minutes: -1));
+        await openPage(_Channel());
+        expect(tile(), isNull);
+        await go();
+        await turnsLive(tile, hasTime: false);
+      }, timeout: const Timeout(Duration(minutes: 2)));
+    }
+
+    test('until the page is closed', () async {
+      var looks = 0;
+      ScheduledStarts.listPace = (_, _) {
+        looks++;
+        return const Duration(milliseconds: 250);
+      };
+      await boot(announced: const Duration(minutes: 5), starts: Duration.millisecondsPerDay);
+      final open = container.listen(page, (_, _) {});
+      await until(() => looks >= 2);
+      expect(looks, greaterThanOrEqualTo(2));
+      open.close();
+      await container.pump();
+      // MUTATION: leave the looks running.
+      final seen = looks;
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      expect(looks, seen);
+    }, timeout: const Timeout(Duration(minutes: 2)));
+  });
 
   group('its trailer', () {
     const never = Duration.millisecondsPerDay;

@@ -3,10 +3,15 @@ import 'dart:math';
 
 import '../domain/feed_item.dart';
 import '../domain/video_detail.dart';
+import 'rpc/client.dart';
 
 /// How long to wait before looking at a scheduled video again. [late] is how long ago its announced
 /// start was, negative before it; [asked] is how many looks found it still waiting. Null stops looking.
 typedef StartPace = Duration? Function(Duration late, int asked);
+
+/// `video.info`: a read, never a watch.
+Future<VideoDetail> lookUpVideo(String videoId) async =>
+    VideoDetail.fromJson(await RpcClient.instance.call('video.info', {'videoId': videoId}) as Map<String, dynamic>);
 
 /// Asks again about scheduled videos around their start time (todo 121).
 ///
@@ -16,11 +21,10 @@ typedef StartPace = Duration? Function(Duration late, int asked);
 ///
 /// A tile of the newer kind gives its start only in words, so it is first looked up for the time.
 class ScheduledStarts {
-  ScheduledStarts({required this.lookUp, required this.onChanged, StartPace? pace, DateTime Function()? now})
+  ScheduledStarts({this.lookUp = lookUpVideo, required this.onChanged, StartPace? pace, DateTime Function()? now})
       : pace = pace ?? listPace,
         _now = now ?? DateTime.now;
 
-  /// `video.info`: a read, never a watch.
   final Future<VideoDetail> Function(String videoId) lookUp;
 
   /// The tile as it is now: live, already over, or moved to another time.

@@ -7,7 +7,6 @@ import '../domain/artist_panel.dart';
 import '../domain/feed_item.dart';
 import '../domain/search_filters.dart';
 import '../domain/shelf.dart';
-import '../domain/video_detail.dart';
 import '../data/rpc/client.dart';
 import '../data/scheduled_starts.dart';
 import 'auth_controller.dart';
@@ -354,31 +353,17 @@ class FeedController extends Notifier<FeedState> {
   ScheduledStarts? _scheduled;
 
   void _followScheduled() {
-    final scheduled = _scheduled ??= ScheduledStarts(
-      lookUp: (id) async => VideoDetail.fromJson(await RpcClient.instance.call('video.info', {'videoId': id}) as Map<String, dynamic>),
-      onChanged: _replaceTile,
-    );
+    final scheduled = _scheduled ??= ScheduledStarts(onChanged: _replaceTile);
     scheduled.watch([
       ...state.items.whereType<VideoItem>(),
-      for (final shelf in state.shelves)
-        for (final entry in shelf.items)
-          if (entry case ShelfTile(item: final VideoItem video)) video,
+      for (final shelf in state.shelves) ...shelf.items.videos,
     ]);
   }
 
   void _replaceTile(VideoItem next) {
-    FeedItem swap(FeedItem item) => item is VideoItem && item.id == next.id ? next : item;
     state = state.copyWith(
-      items: [for (final item in state.items) swap(item)],
-      shelves: [
-        for (final shelf in state.shelves)
-          Shelf(
-            category: shelf.category,
-            title: shelf.title,
-            index: shelf.index,
-            items: [for (final entry in shelf.items) entry is ShelfTile ? ShelfTile(swap(entry.item)) : entry],
-          ),
-      ],
+      items: [for (final item in state.items) item is VideoItem && item.id == next.id ? next : item],
+      shelves: [for (final shelf in state.shelves) shelf.withItems(shelf.items.withVideo(next))],
     );
   }
 

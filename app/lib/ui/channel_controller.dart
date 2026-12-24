@@ -37,6 +37,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 
 import '../data/rpc/client.dart';
+import '../data/scheduled_starts.dart';
 import '../domain/channel.dart';
 import '../domain/feed_item.dart';
 import '../domain/shelf.dart';
@@ -144,6 +145,9 @@ class ChannelContentState {
   bool get hasMore => continuation != null;
   bool get isEmpty => items.isEmpty && shelves.isEmpty;
 
+  /// Every video tile of the list, in a row of Home or not.
+  List<VideoItem> get videos => [...items.videos, for (final shelf in shelves) ...shelf.items.videos];
+
   List<ChannelChip> get sorts => [for (final chip in chips) if (!chip.isFilter) chip];
   List<ChannelChip> get filters => [for (final chip in chips) if (chip.isFilter) chip];
 
@@ -168,19 +172,19 @@ class ChannelContentState {
     );
   }
 
+  /// The same list with [next] in the place of that video's tiles.
+  ChannelContentState withVideo(VideoItem next) => copyWith(
+        items: items.withVideo(next),
+        shelves: [for (final shelf in shelves) shelf.withItems(shelf.items.withVideo(next))],
+      );
+
   /// One tab result, Shorts left out.
   static ChannelContentState fromTab(ChannelTabResult result) => ChannelContentState(
         items: [for (final item in result.items) if (_shown(item)) item],
         shelves: [
           for (final shelf in result.shelves)
             if (shelf.category != ShelfCategory.shorts)
-              Shelf(
-                category: shelf.category,
-                title: shelf.title,
-                index: shelf.index,
-                items: [for (final item in shelf.items) if (_shown(item)) item],
-                link: shelf.link,
-              ),
+              shelf.withItems([for (final item in shelf.items) if (_shown(item)) item]),
         ].where((shelf) => shelf.items.isNotEmpty).toList(),
         chips: result.chips,
         continuation: result.continuation,
@@ -260,6 +264,10 @@ class ChannelController extends AsyncNotifier<ChannelViewState> {
   /// the user has already left cannot land on top of the one they are looking at.
   int _generation = 0;
 
+  /// Turns a scheduled stream's tile live once it has started, as in the feeds
+  /// (`architecture.md` §2.7). One per [build], so a page that was left or re-read has none.
+  late ScheduledStarts _scheduled;
+
   ChannelService get _service => ref.read(channelServiceProvider);
 
   @override
@@ -267,13 +275,17 @@ class ChannelController extends AsyncNotifier<ChannelViewState> {
     // The subscribe state is the viewer's: re-read under a new one.
     ref.watch(playlistViewerProvider);
     _generation++;
+    final scheduled = _scheduled = ScheduledStarts(onChanged: _replaceTile);
+    ref.onDispose(scheduled.dispose);
     try {
       final page = await _service.get(target);
       final first = page.firstTab;
+      final content = first == null ? const ChannelContentState() : ChannelContentState.fromTab(first);
+      scheduled.watch(content.videos);
       return ChannelViewState(
         page: page,
         tab: first?.kind ?? (page.tabs.isEmpty ? null : page.tabs.first.kind),
-        content: first == null ? const ChannelContentState() : ChannelContentState.fromTab(first),
+        content: content,
       );
     } catch (e) {
       final (message, retry) = _failure(e);
@@ -311,6 +323,19 @@ class ChannelController extends AsyncNotifier<ChannelViewState> {
 
   void _set(ChannelViewState next) {
     if (ref.mounted) state = AsyncData(next);
+  }
+
+  /// Show a list that has just come, and follow its scheduled streams. Not part of [_set]: the empty
+  /// list shown while a tab loads would forget the starts already looked up, which are often the
+  /// next tab's as well.
+  void _arrived(ChannelContentState content) {
+    _set(_current!.copyWith(content: content));
+    _scheduled.watch(content.videos);
+  }
+
+  void _replaceTile(VideoItem next) {
+    final current = _current;
+    if (current != null) _set(current.copyWith(content: current.content.withVideo(next)));
   }
 
   /// Switch tab. Fetched fresh every time, as YouTube's own page does.
@@ -360,7 +385,7 @@ class ChannelController extends AsyncNotifier<ChannelViewState> {
       content = content.copyWith(items: _withOwner(content.items));
       // A chip's reload normally re-sends the bar; if one did not, the old bar stays.
       if (content.chips.isEmpty && keepChips != null) content = content.copyWith(chips: keepChips);
-      _set(_current!.copyWith(content: content));
+      _arrived(content);
     } catch (e) {
       if (!ref.mounted || generation != _generation) return;
       final (message, retry) = _failure(e);
@@ -398,13 +423,11 @@ class ChannelController extends AsyncNotifier<ChannelViewState> {
         next = result.continuation;
       }
       if (!ref.mounted || generation != _generation) return;
-      final now = _current!;
-      _set(now.copyWith(
-        content: now.content.copyWith(
-          items: [...now.content.items, ..._withOwner([for (final item in more) if (_shown(item)) item])],
-          continuation: next,
-          loading: false,
-        ),
+      final now = _current!.content;
+      _arrived(now.copyWith(
+        items: [...now.items, ..._withOwner([for (final item in more) if (_shown(item)) item])],
+        continuation: next,
+        loading: false,
       ));
     } catch (e) {
       if (!ref.mounted || generation != _generation) return;
@@ -452,12 +475,10 @@ class ChannelController extends AsyncNotifier<ChannelViewState> {
     try {
       final result = await _service.search(channelId, params: params, query: trimmed);
       if (!ref.mounted || generation != _generation) return;
-      _set(_current!.copyWith(
-        content: ChannelContentState(
-          query: trimmed,
-          items: _withOwner([for (final item in result.items) if (_shown(ShelfTile(item))) ShelfTile(item)]),
-          continuation: result.continuation,
-        ),
+      _arrived(ChannelContentState(
+        query: trimmed,
+        items: _withOwner([for (final item in result.items) if (_shown(ShelfTile(item))) ShelfTile(item)]),
+        continuation: result.continuation,
       ));
     } catch (e) {
       if (!ref.mounted || generation != _generation) return;
