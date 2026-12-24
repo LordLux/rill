@@ -825,6 +825,7 @@ describe('a throttle is RATE_LIMITED, not "would not open" — decided 2026-09-1
     const ageGate = { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm your age' };
     const session = fakeSession({
       VISIONOS: rawPlayerBody({ client: 'VISIONOS', ...ageGate }),
+      IOS_PRODUCER: rawPlayerBody({ client: 'IOS_PRODUCER', ...ageGate }),
       ANDROID: rawPlayerBody({ client: 'ANDROID', ...ageGate }),
     });
     const failure = await failureOf(openPlayback({ session, ...noYtDlp }, { videoId: 'aqz-KE-bpKQ' }));
