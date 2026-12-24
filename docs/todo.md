@@ -57,42 +57,6 @@ and it is a guess until a real occurrence says otherwise.
 
 ## Soon
 
-### 119. "This video would not open": mpv refuses the stream until Rill is restarted
-
-Reported 2026-11-24 (during Task 40): the watch page shows *"This video would not open."* with
-*"Bad state: mpv could not open the stream: Failed to open https://…googlevideo.com/videoplayback?…"*
-(an `itag=247` video URL, not yet expired by its own `expire=`). *Try again* does not fix it; closing
-and reopening Rill does. The message comes from `MediaKitEngine`'s open
-(`app/lib/data/playback/engine.dart`, the `player.stream.error` race that throws
-`StateError('mpv could not open the stream: …')`).
-
-**Was not known (answered below):** which half the restart fixes. Reopening Rill replaces both the sidecar (a new
-session, a new visitor id, an empty resolution cache) and both mpv players, so either could hold
-the bad state: a URL the sidecar keeps handing back (does *Try again* re-resolve, or reuse a cached
-answer?), or something stuck in the player.
-
-**Evidence, 2026-11-24, from the user:** with the error on screen, killing only the sidecar
-process by hand (the app supervised it back) was enough: the video then played, with Rill and its
-players left running. So the bad state is in the sidecar, not in mpv. *What* in it is still not
-known (the resolution session, its visitor id, a cached answer for the video).
-
-**The experiment shipped (Task 42 Part A, 2026-12-15):** on this error the controller restarts the
-sidecar once and opens the video once more — a full re-open, because a restarted sidecar is a new
-process with no playback sessions (item 96) — once per video per session, never in a loop
-(`playback_controller.dart`, `_retryAfterRestart`). So **the next real occurrence says which half
-was stuck, in the log**: `rill: open failed; sidecar restarted; retry ok` means the sidecar was —
-its resolution session, its visitor id, a cached answer — and the next step is finding *what* in
-it; `… retry failed` means it was not the sidecar and the player is where to look. A manual repro
-still starts with the capture: the log around the failure, whether the same URL comes back on
-*Try again*, and what the stream answers when fetched directly.
-
-**Done, 2026-12-15 (Task 42 Part A):** the slate no longer prints the signed URL — it says plain
-words, the detail goes to the log only, and every place that can log a stream URL strikes the
-`ip=` value through one helper (`app/lib/data/redact.dart`, `redactStreamIp`).
-`app/test/open_failure_test.dart` holds both halves.
-
-**Done when** the cause is known, and the error clears without restarting Rill.
-
 ### 112. `VideoDetail.isMembersOnly` reads the whole `/next` body and only `metadataBadgeRenderer`
 
 `parseVideoDetail` collects every `metadataBadgeRenderer` in `body`, which is the

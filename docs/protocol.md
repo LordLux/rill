@@ -1184,7 +1184,7 @@ this app.
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `playback.open` | `{videoId, preload?, playlistId?, audioTrackId?}` | `PlaybackSource` |
+| `playback.open` | `{videoId, preload?, playlistId?, audioTrackId?, refused?}` | `PlaybackSource` |
 | `playback.report` | `{sessionId, positionMs, state}` | `{}` |
 | `playback.close` | `{sessionId}` | `{}` |
 
@@ -1317,6 +1317,22 @@ interface PlaybackSource {
   stripped, and a wording it does not know leaves the name as YouTube sent it.
   It changes what a row reads, never which track plays.
 
+**`refused: true` says that the addresses this video was last answered with did
+not play.** The client sends it on the next `playback.open` after mpv could not open
+them, and when the viewer asks to try again (`architecture.md` §2.3, F71). Without
+it the same addresses come back, out of the five-minute `/player` cache.
+
+- **What it does.** The resolve session gets a new identity, every cached answer but
+  the `WEB` ones is dropped, for every video, and the ladder runs again. The answer
+  has the shape it always has. Whether it plays is again the client's to find out, and
+  to say.
+- **The new identity is tier 1's one retry.** If YouTube refuses it, the refusal is
+  believed. When there is none to be had, without a connection say, the ladder runs as
+  the old one.
+- **Never after an error envelope.** There were no addresses then, and a new identity
+  is no answer to `RATE_LIMITED`.
+- **It goes with `preload`**, which is how a trailer is opened (§3.6).
+
 **Resolution ladder**, tried in order inside `playback.open`. The numbers are
 names rather than positions — code, tests and logs use them — so tiers 2 and 3
 keep theirs while not being in the ladder:
@@ -1329,7 +1345,8 @@ keep theirs while not being in the ladder:
 3. *Not in the ladder.* SABR → local DASH bridge — Phase 2, unbuilt
 4. `yt-dlp` subprocess — Vevo, other edge cases an anonymous client refuses
 5. itag 18 progressive, 360p, from an `ANDROID` `/player` response — the floor:
-   usually present, **not guaranteed** (F9); sets `qualityDegraded`
+   **not guaranteed** (F9), and absent from both answers looked at on 2026-12-24
+   (F71); sets `qualityDegraded`
 
 **Age-restricted content is not a ladder tier — it is one retry, after the
 ladder above has already declined every tier with `AGE_VERIFICATION_REQUIRED`,
@@ -1344,12 +1361,13 @@ to everywhere else (`architecture.md` A5, A12, F48).
 `SignedUrl` door below, so the boundary holds; what no longer runs in
 production is the signature and `n` transform behind it.
 
-The floor is a very good bet, not a promise. On 2026-08-02 an `MWEB` response
-came back carrying no progressive format at all, so every rung can decline and
-`playback.open` can answer `STREAM_UNAVAILABLE` for a video that is perfectly
-fine. The UI obligation follows from that: **"Unavailable" is a state the user
-can retry out of, not a verdict on the video.** That is what `retry: "user"`
-means in §4 — show the error, offer the retry, and do not loop silently.
+The floor is not a promise. On 2026-08-02 an `MWEB` response came back carrying no
+progressive format at all, and on 2026-12-24 neither did two from `ANDROID`
+(`architecture.md` F71), so every rung can decline and `playback.open` can answer
+`STREAM_UNAVAILABLE` for a video that is perfectly fine. The UI obligation follows
+from that: **"Unavailable" is a state the user can retry out of, not a verdict on
+the video.** That is what `retry: "user"` means in §4 — show the error, offer the
+retry, and do not loop silently.
 
 **Tier 1 has a second path, gated on `response.isLive`, for a stream that
 is actually live** (Task 24; `architecture.md` F23). A `VISIONOS` `/player`
