@@ -607,8 +607,9 @@ the answer.
   (403), so the app says `refused: true` on its next `playback.open` and the sidecar asks
   again as somebody new. A plain retry gets the same addresses out of the cache. It is
   the asker that is refused, not the video: replace the whole identity
-  (`refreshIdentity`), not the visitor id alone, and never the signed-in session's. Do
-  not go by the `fexp` flag, which is F20's retired re-mint.
+  (`refreshIdentity`; the visitor id alone was not tried), never the signed-in session's.
+  Do not go by the `fexp` flag, which is F20's retired re-mint. When every identity is
+  refused, nothing sits underneath (`todo.md` 128).
 - **When `app/pubspec.yaml` is first created**, pin
   `media_kit_libs_windows_video: 1.0.11` exactly (not caret). A bump lands
   modern FFmpeg and reintroduces the F13 seek freeze. See §2.4.
