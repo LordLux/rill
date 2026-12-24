@@ -59,8 +59,8 @@ Mismatched versions fail fast rather than misbehaving.
 ```
 
 `capabilities` reports optional pieces of the machine the app cannot discover on
-its own. `ytDlp: false` means ladder tier 4 is gone, leaving only `VISIONOS`
-and the 360p floor (§3.5), so Vevo videos fail with
+its own. `ytDlp: false` means ladder tier 4 is gone, leaving `VISIONOS`,
+`IOS_PRODUCER` and the 360p floor (§3.5), so Vevo videos fail with
 `STREAM_UNAVAILABLE` and no way for the UI to say why. The sidecar also warns about it at startup — a missing
 fallback that removes a capability without removing anything visible is exactly
 the kind of degradation this protocol makes explicit rather than leaving to be
@@ -1304,7 +1304,8 @@ interface PlaybackSource {
 - **A recovery reopen carries the choice.** The client sends `audioTrackId` on
   every `playback.open` for the video the choice was made on, including the
   non-preload reopens after a dropped read, and drops it for any other video.
-- **Per tier.** `VISIONOS` (tier 1) carries every track and the markers. yt-dlp
+- **Per tier.** `VISIONOS` (tier 1) carries every track and the markers.
+  `IOS_PRODUCER` (tier 2) has the original alone, and answers `[]`. yt-dlp
   (tier 4) plays the original by its own ranking; its tracks are read from the
   `ANDROID` response's track fields and matched to yt-dlp's formats by
   language and kind, so it can serve a chosen track too. The itag 18 floor
@@ -1324,9 +1325,16 @@ it the same addresses come back, out of the five-minute `/player` cache.
 
 - **What it does.** The resolve session gets a new identity, every cached answer but
   the `WEB` ones is dropped, for every video, and the ladder runs again. The answer
-  has the shape it always has. Whether it plays is again the client's to find out, and
-  to say.
-- **The new identity is tier 1's one retry.** If YouTube refuses it, the refusal is
+  has the shape it always has.
+- **An address is shown to the stream server before it is answered**, with the
+  open-ended request a player makes, dropped at its status. A 403 declines it: tier 1
+  asks as up to two more newcomers and then gives way to tier 2, and the other tiers
+  give way at once. Refused by every tier, the video is `STREAM_UNAVAILABLE`. On any
+  other status, or none in 5 s, the address is answered, and whether it plays is the
+  client's to find out, and to say again.
+- **Later opens do not say it again.** An identity refused with nobody better to be
+  found goes from tier 1 to tier 2 by itself, for every video that is a file.
+- **The new identity is tier 1's one retry.** If `/player` refuses it, the refusal is
   believed. When there is none to be had, without a connection say, the ladder runs as
   the old one.
 - **Never after an error envelope.** There were no addresses then, and a new identity
@@ -1334,14 +1342,16 @@ it the same addresses come back, out of the five-minute `/player` cache.
 - **It goes with `preload`**, which is how a trailer is opened (§3.6).
 
 **Resolution ladder**, tried in order inside `playback.open`. The numbers are
-names rather than positions — code, tests and logs use them — so tiers 2 and 3
-keep theirs while not being in the ladder:
+names rather than positions — code and tests use them, a log line counts
+positions — so tier 3 keeps its own while not being in the ladder:
 
 1. `VISIONOS` plain adaptive URLs — the primary path; no `n`, and libmpv can
    consume them directly (F5, F11, F13)
-2. *Not in the ladder.* `MWEB` plain adaptive URLs, retired 2026-08-19: they
-   refuse the open-ended range ffmpeg always sends (F10), so this tier could
-   resolve a video but never play it. `architecture.md` §2.4
+2. `IOS_PRODUCER` plain adaptive URLs, up to 1080p — for the people the stream
+   server refuses tier 1's addresses, and for what `VISIONOS` will not play itself,
+   videos made for kids among them (`architecture.md` F72). No `n` either. This was
+   `MWEB` until 2026-08-19, whose URLs refuse the open-ended range ffmpeg always
+   sends (F10), so it could resolve a video but never play it. `architecture.md` §2.4
 3. *Not in the ladder.* SABR → local DASH bridge — Phase 2, unbuilt
 4. `yt-dlp` subprocess — Vevo, other edge cases an anonymous client refuses
 5. itag 18 progressive, 360p, from an `ANDROID` `/player` response — the floor:
@@ -1356,8 +1366,8 @@ in-memory strings, never a file, and tries the video once more. It is the one
 deliberate exception to the anonymous-resolution rule the ladder above holds
 to everywhere else (`architecture.md` A5, A12, F48).
 
-**Nothing in this ladder deciphers.** `VISIONOS` and `ANDROID` URLs carry no
-`n`, and yt-dlp runs its own transform. Every address still passes through the
+**Nothing in this ladder deciphers.** `VISIONOS`, `IOS_PRODUCER` and `ANDROID` URLs
+carry no `n`, and yt-dlp runs its own transform. Every address still passes through the
 `SignedUrl` door below, so the boundary holds; what no longer runs in
 production is the signature and `n` transform behind it.
 
