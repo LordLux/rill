@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rill/data/playback/engine.dart' show mpvOpenFailed;
 import 'package:rill/data/redact.dart';
 import 'package:rill/data/rpc/client.dart';
 import 'package:rill/domain/feed_item.dart';
@@ -153,11 +154,14 @@ void main() {
     await openLive();
     now = now.add(const Duration(seconds: 30));
     final session = state().sessionId;
-    engine.openErrors.add(StateError('HTTP 403'));
+    engine.openErrors.add(StateError('$mpvOpenFailed (HTTP 403): Failed to open it'));
     await player().jumpToLive();
     expect(state().error, isNull);
     expect(state().sessionId, isNot(session));
     expect(engine.playing, isTrue);
+    // MUTATION: drop `_refused.add` in `_reopenLive`, and it is the same address that comes back.
+    final log = await RpcClient.instance.call('test.playbackLog', {}) as Map<String, dynamic>;
+    expect(((log['opens'] as List<dynamic>).last as Map<String, dynamic>)['refused'], isTrue);
   });
 
   test('an ordinary video never takes the live path', () async {

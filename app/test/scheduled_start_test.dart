@@ -9,10 +9,12 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rill/data/playback/engine.dart' show mpvOpenFailed;
 import 'package:rill/data/rpc/client.dart';
 import 'package:rill/data/scheduled_starts.dart';
 import 'package:rill/data/session/session_snapshot.dart';
 import 'package:rill/domain/feed_item.dart';
+import 'package:rill/domain/playback_source.dart';
 import 'package:rill/domain/youtube_link.dart';
 import 'package:rill/ui/audio_mode_controller.dart';
 import 'package:rill/ui/captions_controller.dart';
@@ -213,7 +215,7 @@ void main() {
     test('plays once by itself, without sound, and is nobody\'s watch', () async {
       await boot(announced: const Duration(minutes: 5), starts: never, trailer: true);
       await watch();
-      expect(engine.opened.single.videoUrl, endsWith('/$trailerId-720.mp4'));
+      expect(Uri.parse(engine.opened.single.videoUrl).path, '/$trailerId-720.mp4');
       expect(engine.playing, isTrue);
       // MUTATION: turn the volume down instead, and that is the volume the stream and the next start get.
       expect((engine.audibleVolume, playback().shownVolume, engine.volume), (0, 0, 100));
@@ -369,6 +371,17 @@ void main() {
       expect(engine.opened, hasLength(2));
       expect(engine.audibleAtOpen.last, 100);
       expect(state().item!.isLive, isTrue);
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    test('one the stream server refuses is opened from other addresses by its button', () async {
+      await boot(announced: const Duration(minutes: 5), starts: never, trailer: true);
+      engine.openErrors.add(StateError('$mpvOpenFailed (HTTP 403): Failed to open it'));
+      await watch(to: TrailerStage.ready);
+      await playback().playTrailer();
+      expect(stage(), TrailerStage.onScreen);
+      // MUTATION: drop `_refused.add` in `_openTrailer`, and both are signed for the same asker.
+      String? askedBy(PlaybackVariant variant) => Uri.parse(variant.videoUrl).queryParameters['who'];
+      expect(engine.opened.map(askedBy).toSet(), hasLength(2));
     }, timeout: const Timeout(Duration(minutes: 2)));
 
     test('the thumbnail stays until it has a picture', () async {

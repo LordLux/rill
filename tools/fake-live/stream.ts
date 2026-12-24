@@ -1,6 +1,7 @@
 /**
  * A live HLS stream made on this machine: ffmpeg's test picture, which counts the time in a corner, and
- * a tone. The trailers are files, with another picture and a higher tone, so eye and ear can tell.
+ * a tone. The trailers and the ordinary videos are files, with another picture and a higher tone, so
+ * eye and ear can tell.
  *
  * Laid out like YouTube's (sound on its own, one playlist or file a height), because the sidecar and
  * the player treat the two apart. Needs `ffmpeg` on PATH.
@@ -8,7 +9,7 @@
 
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { trailerSizes, type FakeTrailer } from './videos.ts';
+import { fileSizes, type FakeFile } from './videos.ts';
 
 export interface LiveStream {
   /** What `FAKE_LIVE_MEDIA` is set to. */
@@ -16,7 +17,8 @@ export interface LiveStream {
   stop(): Promise<void>;
 }
 
-export async function startStream(folder: string, pictures: readonly string[], trailers: readonly FakeTrailer[] = []): Promise<LiveStream> {
+/** [refuses] is how many people each video turns away, by its id. */
+export async function startStream(folder: string, pictures: readonly string[], files: readonly FakeFile[] = [], refuses: ReadonlyMap<string, number> = new Map()): Promise<LiveStream> {
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true });
 
@@ -43,30 +45,41 @@ export async function startStream(folder: string, pictures: readonly string[], t
     Bun.spawnSync(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720', '-vf', `hue=h=${hue}`, '-frames:v', '1', join(folder, `${id}.jpg`)]);
   }
 
-  for (const trailer of trailers) {
-    const out = (name: string) => ['-t', String(trailer.seconds), '-movflags', '+faststart', join(folder, `${trailer.id}-${name}`)];
+  for (const file of files) {
+    const out = (name: string) => ['-t', String(file.seconds), '-movflags', '+faststart', join(folder, `${file.id}-${name}`)];
     const made = Bun.spawnSync(
       [
         'ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=30',
         '-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=48000',
-        ...trailerSizes(trailer).flatMap(({ width, height }) => ['-map', '0:v', '-vf', `scale=-2:${height},crop=${width}:${height}`, '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '60', '-pix_fmt', 'yuv420p', ...out(`${height}.mp4`)]),
+        ...fileSizes(file).flatMap(({ width, height }) => ['-map', '0:v', '-vf', `scale=-2:${height},crop=${width}:${height}`, '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '60', '-pix_fmt', 'yuv420p', ...out(`${height}.mp4`)]),
         '-map', '1:a', '-c:a', 'aac', '-b:a', '96k', ...out('sound.m4a'),
       ],
       { stderr: 'inherit' },
     );
-    if (!made.success) throw new Error('ffmpeg made no trailer');
+    if (!made.success) throw new Error(`ffmpeg did not make ${file.id}`);
+  }
+
+  /** Who has come for each video, in that order. Kept here because a restarted sidecar forgets. */
+  const callers = new Map<string, string[]>();
+  /** YouTube refuses a person and not a request (F20, F71): the same one is turned away every time. */
+  function turnsAway(video: string | null, who: string | null): boolean {
+    if (video === null || who === null) return false;
+    const seen = callers.get(video) ?? [];
+    if (!seen.includes(who)) callers.set(video, [...seen, who]);
+    return (seen.includes(who) ? seen.indexOf(who) : seen.length) < (refuses.get(video) ?? 0);
   }
 
   const server = Bun.serve({
     port: 0,
     hostname: '127.0.0.1',
     async fetch(request) {
-      const { origin, pathname } = new URL(request.url);
+      const { origin, pathname, searchParams } = new URL(request.url);
       const name = pathname.slice(1);
       // One folder, plain names: nothing here reaches outside it.
       if (!/^[\w-]+\.(m3u8|ts|jpg|mp4|m4a)$/.test(name)) return new Response(null, { status: 404 });
       const path = join(folder, name);
       if (!existsSync(path)) return new Response(null, { status: 404 });
+      if (turnsAway(searchParams.get('v'), searchParams.get('who'))) return new Response(null, { status: 403 });
       // A file is read in parts: the player asks for the picture from wherever the sound is.
       const from = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get('range') ?? '');
       if (/\.(mp4|m4a)$/.test(name)) {

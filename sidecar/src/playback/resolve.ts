@@ -45,8 +45,8 @@ import { ytDlpBinary } from '../capabilities.ts';
 import { RpcError, hasCode, type EnvelopeErrorCode } from '../errors.ts';
 import { logger } from '../log.ts';
 import { getPlayer, type Player } from '../innertube/player.ts';
-import { getPlayerEntry, getPlayerResponse } from '../innertube/player-response.ts';
-import { refreshVisitorId, type PlayerClient, type Session } from '../innertube/session.ts';
+import { forgetStreamAnswers, getPlayerEntry, getPlayerResponse, heldPlayerResponse } from '../innertube/player-response.ts';
+import { refreshIdentity, type PlayerClient, type Session } from '../innertube/session.ts';
 import { sign, adoptExternallyDeciphered, inlinePlaylist, type SignedUrl } from '../innertube/signed-url.ts';
 import type { AudioTrack, PlaybackSource, PlaybackTransport, PlaybackVariant, PlayerFormat, PlayerResult } from '../types.ts';
 import { chooseAudio, listAudioTracks, trackRank } from './audio-tracks.ts';
@@ -100,6 +100,8 @@ export interface PlaybackDeps {
   ytDlpPath?: string;
   /** Test seam: fetches a live stream's master playlist. */
   fetchText?: (url: string) => Promise<string>;
+  /** Test seam: the real one goes to YouTube. */
+  refreshIdentity?: (session: Session) => Promise<unknown>;
 }
 
 export interface OpenParams {
@@ -124,6 +126,13 @@ export interface OpenParams {
    * `list=` on the watchtime ping.
    */
   playlistId?: string | null;
+
+  /**
+   * The addresses this video was last answered with did not play (`protocol.md` §3.5,
+   * `architecture.md` F71), so this answer must not be those again: every cached one is dropped
+   * and YouTube is asked again as someone new.
+   */
+  refused?: boolean;
 
   /**
    * The audio track to carry, by YouTube's id (Task 39, `protocol.md` §3.5). Honoured by every
@@ -776,24 +785,26 @@ export async function fetchWithVisitorRetry(
  * against the session's *current* player before deciphering (Task 04 §1).
  * The two retry reasons (a refused identity, a moved revision) are unrelated
  * and are kept that way rather than merged into one loop.
+ *
+ * [identityIsNew] is an open that has just taken a new identity (`OpenParams.refused`): that was
+ * the one retry, so a refusal of it is believed.
  */
 export async function tierVisionOs(
   deps: PlaybackDeps,
   videoId: string,
   poToken: string | null,
   audioTrackId: string | null = null,
+  identityIsNew = false,
 ): Promise<PlaybackSource> {
   let lastEntry: PlayerEntry | null = null;
+  const ask = async (refresh: boolean): Promise<PlayerResult> => {
+    const fetched = await getPlayerEntry(deps.session, videoId, 'VISIONOS', { refresh });
+    lastEntry = fetched;
+    return fetched.result;
+  };
 
-  await fetchWithVisitorRetry(
-    videoId,
-    async (refresh) => {
-      const fetched = await getPlayerEntry(deps.session, videoId, 'VISIONOS', { refresh });
-      lastEntry = fetched;
-      return fetched.result;
-    },
-    () => refreshVisitorId(deps.session),
-  );
+  if (identityIsNew) await ask(false);
+  else await fetchWithVisitorRetry(videoId, ask, () => (deps.refreshIdentity ?? refreshIdentity)(deps.session));
 
   return tierPlainAdaptive(deps, videoId, 'VISIONOS', poToken, lastEntry, audioTrackId);
 }
@@ -1171,7 +1182,7 @@ export async function descendLadder(
       log.info(
         `${preload ? 'preload' : 'open'} ${videoId}: tier ${index + 1} (${tier.name}) ` +
           `→ ${topHeight(source) ?? '?'}p (${source.variants.length} variant${source.variants.length === 1 ? '' : 's'}) transport=${source.transport}` +
-          `${source.qualityDegraded ? ' DEGRADED' : ''}`,
+          `${source.qualityDegraded ? ' DEGRADED' : ''} fexp=${madeUnder(source.variants[0]?.videoUrl).fexp}`,
       );
       return source;
     } catch (error) {
@@ -1243,6 +1254,48 @@ export async function descendLadder(
   );
 }
 
+// ---------------------------------------------------------------------------
+// Addresses the stream server refused — `architecture.md` F71
+// ---------------------------------------------------------------------------
+
+/**
+ * What an address was made under, for the log: the experiments YouTube had the asker in, which is
+ * how F20 told a refused answer from one that plays, and the IP address it is signed for. **That
+ * one is the viewer's: compare it, never write it down.**
+ */
+export function madeUnder(address: string | null | undefined): { fexp: string; ip: string | null } {
+  try {
+    const query = new URL(address ?? '').searchParams;
+    return { fexp: query.get('fexp') || 'none', ip: query.get('ip') };
+  } catch {
+    return { fexp: 'none', ip: null };
+  }
+}
+
+/**
+ * Give the session a new identity and drop every answer the old one got. True when the identity is
+ * new; false when there was none to be had, no connection say, and the answers are dropped alone,
+ * so that what comes back is at least not the refused addresses again.
+ *
+ * The identity first: an answer asked for while the new one was being fetched was still asked for
+ * by the old one.
+ *
+ * **This is not F20's retired re-mint** (`bucket.ts`), which replaced the session because of a flag
+ * in the address, before anything had tried to play it. This runs when mpv has been refused, once
+ * for each time the app says so.
+ */
+async function askAsSomeoneNew(deps: PlaybackDeps, videoId: string): Promise<boolean> {
+  let isNew = true;
+  try {
+    await (deps.refreshIdentity ?? refreshIdentity)(deps.session);
+  } catch (error) {
+    isNew = false;
+    log.warn(`${videoId}: could not get a new identity (${(error as Error).message}); asking again as the same one`);
+  }
+  forgetStreamAnswers();
+  return isNew;
+}
+
 export async function openPlayback(
   deps: PlaybackDeps,
   params: OpenParams,
@@ -1257,6 +1310,18 @@ export async function openPlayback(
   // in the real caller (`rpc/server.ts`) passes one, so this is the one
   // fallback that matters in practice — inlined rather than imported.
   const poToken = deps.poTokens ? await deps.poTokens.mint(videoId) : null;
+
+  let refused: ReturnType<typeof madeUnder> | null = null;
+  let identityIsNew = false;
+  if (params.refused) {
+    const held = heldPlayerResponse(videoId, 'VISIONOS');
+    refused = madeUnder(held?.result.formats.find((format) => format.rawUrl !== null)?.rawUrl);
+    log.info(
+      `${videoId}: its addresses did not play (fexp=${refused.fexp}, ` +
+        `${held ? `${Math.round((Date.now() - held.fetchedAt) / 1000)} s old` : 'no longer held'}); asking again as someone new`,
+    );
+    identityIsNew = await askAsSomeoneNew(deps, videoId);
+  }
 
   // The `ANDROID` entry, fetched at most once and only if something below
   // tier 1 asks for it. Tiers 2 and 3 read their formats from it, and tier 2
@@ -1280,7 +1345,7 @@ export async function openPlayback(
   const source = await descendLadder(
     videoId,
     [
-      { name: 'VISIONOS plain adaptive', run: () => tierVisionOs(deps, videoId, poToken, audioTrackId) },
+      { name: 'VISIONOS plain adaptive', run: () => tierVisionOs(deps, videoId, poToken, audioTrackId, identityIsNew) },
       {
         name: 'yt-dlp',
         run: async () => tierYtDlp(deps, videoId, poToken, (await androidEntry())?.result ?? null, audioTrackId),
@@ -1292,6 +1357,11 @@ export async function openPlayback(
     ],
     preload,
   );
+
+  if (refused?.ip) {
+    const { ip } = madeUnder(source.variants[0]?.videoUrl);
+    log.info(`${videoId}: the new addresses are signed for ${ip === refused.ip ? 'the same' : 'another'} IP address`);
+  }
 
   // A preload "resolves and caches without opening a session" (§3.6), so it
   // registers nothing and its `sessionId` is not reportable. That is not a gap

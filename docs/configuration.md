@@ -111,7 +111,7 @@ This document lists all the environment variables read across the Rill project (
 
 ## Fake live streams (`tools/fake-live/`)
 
-`tools/fake-live/main.ts` and `scheduled_start_test.dart` set these; only the made-up YouTube reads them.
+`tools/fake-live/main.ts`, the app's `scheduled_start_test.dart` and the sidecar's `refused-addresses.test.ts` set these; only the made-up YouTube reads them.
 
 | Variable | File | Purpose |
 | --- | --- | --- |

@@ -26,7 +26,7 @@ export interface Session {
   /**
    * The visitor id this session currently presents, as `X-Goog-Visitor-Id` and
    * in `context.client.visitorData`. Reads live, so it reflects a
-   * `refreshVisitorId` call rather than the value the session was born with.
+   * `refreshIdentity` call rather than the value the session was born with.
    */
   readonly visitorId: string | null;
   /**
@@ -181,34 +181,65 @@ export async function createSession(options: SessionOptions | string = {}): Prom
 }
 
 // ---------------------------------------------------------------------------
-// Visitor ids
+// Identity
 // ---------------------------------------------------------------------------
 
 function isServerIssued(visitorId: string | null): boolean {
   return visitorId !== null && visitorId.length >= SERVER_VISITOR_ID_MIN_LENGTH;
 }
 
+/** The part of a youtubei.js session that says who is asking. */
+export type Identity = Pick<Innertube['session'], 'context' | 'user_agent'>;
+
 /**
- * A fresh server-issued visitor id.
+ * Who YouTube takes a newcomer for.
  *
- * Bootstraps a throwaway session with everything expensive turned off — no
- * player, no InnerTube config — so what is left is the one `/sw.js_data` fetch
- * that returns the id. `fail_fast` matters: without it youtubei.js answers a
- * failed fetch with a fabricated id and no error, which is the failure this
- * function exists to avoid handing back.
+ * Bootstraps a throwaway session without the player script, so what is left is the two
+ * requests an identity is made of, `/sw.js_data` and `/config`. `fail_fast` matters: without
+ * it youtubei.js answers a failed `/sw.js_data` with a fabricated id and no error, which is the
+ * failure this function exists to avoid handing back.
  */
-export async function mintVisitorId(): Promise<string> {
-  const innertube = await Innertube.create({
-    client_type: ClientType.WEB,
+async function mintIdentity(clientType: ClientType): Promise<Identity> {
+  const { session } = await Innertube.create({
+    client_type: clientType,
     device_category: 'desktop',
     retrieve_player: false,
-    retrieve_innertube_config: false,
     enable_session_cache: false,
     generate_session_locally: false,
     fail_fast: true,
   });
+  return session;
+}
 
-  const visitorId = readVisitorId(innertube);
+/**
+ * Make `session` a newcomer to YouTube: who a restarted sidecar would be, without the restart.
+ *
+ * **The whole context, not the visitor id alone (F71).** `/sw.js_data` hands out a rollout token,
+ * a device experiment id and install data beside the visitor id, `/config` adds more, and
+ * youtubei.js sends all of it with every `/player`, as `VISIONOS` too. Until 2026-12-24 this
+ * replaced the visitor id and kept the rest of the old identity.
+ *
+ * youtubei.js copies the context for each request, so assigning it re-identifies every later
+ * call and leaves one already on the wire as it was. The player script stays; it is the same
+ * for everyone.
+ *
+ * Ladder tier 1 uses it when YouTube answers `LOGIN_REQUIRED`: F5 puts a fabricated id at 2/28
+ * rather than 0/28, so the refusal is a probabilistic bot score and not a rule, which makes
+ * exactly one retry with a new identity worth the round trip, and a second one superstition.
+ * `playback.open` uses it when the stream server refused the addresses it answered (F71).
+ */
+export async function refreshIdentity(
+  session: Session,
+  mint: (clientType: ClientType) => Promise<Identity> = mintIdentity,
+): Promise<void> {
+  // The browse session's identity is the account's, and replacing it signs the viewer out
+  // without an error (F7).
+  if (session.hasCookie) throw new Error('refreshIdentity is for anonymous sessions only');
+
+  const own = session.innertube.session;
+  const previous = session.visitorId;
+  const fresh = await mint(own.context.client.clientName as ClientType);
+  const visitorId = fresh.context.client.visitorData ?? null;
   if (!isServerIssued(visitorId)) {
     throw new RpcError(
       'UPSTREAM_ERROR',
@@ -216,28 +247,10 @@ export async function mintVisitorId(): Promise<string> {
         'fabricated one, not the server-issued id VISIONOS needs (F5)',
     );
   }
-  return visitorId!;
-}
 
-/**
- * Mint a fresh visitor id and install it on `session`.
- *
- * youtubei.js reads `context.client.visitorData` per request — for the
- * `X-Goog-Visitor-Id` header and for the body context it deep-copies — so
- * assigning it re-identifies every subsequent call on this session. Nothing else
- * about the session changes.
- *
- * Used by ladder tier 1 when YouTube answers `LOGIN_REQUIRED`. F5 puts a
- * fabricated id at 2/28 rather than 0/28, so the refusal is a probabilistic bot
- * score and not a rule — which makes exactly one retry with a new identity worth
- * the round trip, and a second one superstition.
- */
-export async function refreshVisitorId(session: Session): Promise<string> {
-  const previous = session.visitorId;
-  const visitorId = await mintVisitorId();
-  session.innertube.session.context.client.visitorData = visitorId;
-  log.info(`visitor id refreshed (${previous?.length ?? 0}ch → ${visitorId.length}ch)`);
-  return visitorId;
+  own.context = fresh.context;
+  own.user_agent = fresh.user_agent;
+  log.info(`identity refreshed (visitor ${previous?.length ?? 0}ch → ${visitorId?.length ?? 0}ch)`);
 }
 
 // ---------------------------------------------------------------------------

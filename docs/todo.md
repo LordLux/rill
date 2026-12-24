@@ -12,7 +12,7 @@ item leaves it when the work lands.
 **Numbers are permanent.** Other files cite items by number, so a finished item
 is deleted and its number is not reused; gaps are expected.
 
-**Next number: 124.** A new item takes it, and the same edit bumps this line.
+**Next number: 129.** A new item takes it, and the same edit bumps this line.
 The highest number still in the file is not a substitute — once that item is
 finished and deleted, it would hand the same number out twice.
 
@@ -57,42 +57,6 @@ and it is a guess until a real occurrence says otherwise.
 
 ## Soon
 
-### 119. "This video would not open": mpv refuses the stream until Rill is restarted
-
-Reported 2026-11-24 (during Task 40): the watch page shows *"This video would not open."* with
-*"Bad state: mpv could not open the stream: Failed to open https://…googlevideo.com/videoplayback?…"*
-(an `itag=247` video URL, not yet expired by its own `expire=`). *Try again* does not fix it; closing
-and reopening Rill does. The message comes from `MediaKitEngine`'s open
-(`app/lib/data/playback/engine.dart`, the `player.stream.error` race that throws
-`StateError('mpv could not open the stream: …')`).
-
-**Was not known (answered below):** which half the restart fixes. Reopening Rill replaces both the sidecar (a new
-session, a new visitor id, an empty resolution cache) and both mpv players, so either could hold
-the bad state: a URL the sidecar keeps handing back (does *Try again* re-resolve, or reuse a cached
-answer?), or something stuck in the player.
-
-**Evidence, 2026-11-24, from the user:** with the error on screen, killing only the sidecar
-process by hand (the app supervised it back) was enough: the video then played, with Rill and its
-players left running. So the bad state is in the sidecar, not in mpv. *What* in it is still not
-known (the resolution session, its visitor id, a cached answer for the video).
-
-**The experiment shipped (Task 42 Part A, 2026-12-15):** on this error the controller restarts the
-sidecar once and opens the video once more — a full re-open, because a restarted sidecar is a new
-process with no playback sessions (item 96) — once per video per session, never in a loop
-(`playback_controller.dart`, `_retryAfterRestart`). So **the next real occurrence says which half
-was stuck, in the log**: `rill: open failed; sidecar restarted; retry ok` means the sidecar was —
-its resolution session, its visitor id, a cached answer — and the next step is finding *what* in
-it; `… retry failed` means it was not the sidecar and the player is where to look. A manual repro
-still starts with the capture: the log around the failure, whether the same URL comes back on
-*Try again*, and what the stream answers when fetched directly.
-
-**Done, 2026-12-15 (Task 42 Part A):** the slate no longer prints the signed URL — it says plain
-words, the detail goes to the log only, and every place that can log a stream URL strikes the
-`ip=` value through one helper (`app/lib/data/redact.dart`, `redactStreamIp`).
-`app/test/open_failure_test.dart` holds both halves.
-
-**Done when** the cause is known, and the error clears without restarting Rill.
-
 ### 112. `VideoDetail.isMembersOnly` reads the whole `/next` body and only `metadataBadgeRenderer`
 
 `parseVideoDetail` collects every `metadataBadgeRenderer` in `body`, which is the
@@ -105,6 +69,41 @@ members watch page since 2026-09-09; the members slate itself is not affected
 Task 37 on purpose: adding `badgeViewModel` to a whole-body scan would make the
 related-rail false positive worse. **Done** when the badge is read from the
 watch page's own owner/title area (capture one), with a fixture.
+
+### 128. Nothing is left to play when YouTube refuses every `VISIONOS` address
+
+**Found 2026-12-24 (`architecture.md` F71).** YouTube's stream server refuses every
+address some anonymous visitors are given, 7 of 24 new ones that day. Rill asks again
+as somebody new, which works for as long as most of them are let through. F20 looked
+the same on `ANDROID_VR`, and went from a quarter of the sessions to all of them
+between 2026-08-13 and 2026-08-18.
+
+**If this one does too, nothing plays.** The same day `ANDROID` had no progressive
+format and no address at all for two public videos, so there was no 360p floor, and
+yt-dlp resolved as `VISIONOS` itself. Every open would then take five resolutions and
+a sidecar restart to reach the slate, and F20 met YouTube's throttle at about 180
+resolutions an hour. **In the logs** it is `new addresses (3 of 3); retry failed` on
+video after video, with `52227522` in the `fexp` of the `open` lines.
+
+**Measure first, with few requests: it is somebody's own connection.**
+
+- **Does a PO token make such an address play?** `playback/po-token.ts` mints one, bound
+  to the video id; what the stream server wants it bound to is not known. **F49 is the
+  trap**: `/player` took a token and the stream did not play. Only an open-ended request
+  answered with 206 counts, and then mpv playing. F49's one failure may have been a
+  refusal of this kind, since nobody looked at its flags.
+- **Is there another client** whose addresses play for such an identity?
+- **What does yt-dlp do about it** once it is refused too? It follows these closely.
+
+If none of it plays, that is what Phase 2 is for (`architecture.md` §3), and not before.
+Two things are settled: smaller requests do not help (F10, F71), and going by the flag
+instead of the refusal is F20's retired re-mint.
+
+**Also open:** a hover preview does not say that its addresses were refused, so for such
+an identity previews stay thumbnails until a video is opened (`hover_preview.dart`).
+
+**Done when** the release build plays a video for an identity whose addresses carry
+`52227522`, or F71 says what was tried and that none of it does.
 
 ### 56. Sign-in and sign-out: two questions left after Task 31
 

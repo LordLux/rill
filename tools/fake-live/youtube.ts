@@ -1,6 +1,7 @@
 /**
  * A YouTube that runs on this machine, with a few made-up videos that start on time, start late, move
- * to another time, have a trailer, or are on already (`videos.ts`).
+ * to another time, have a trailer, or are on already, and ordinary ones whose addresses are refused
+ * (`videos.ts`).
  *
  * Preloaded into the **real** sidecar (`bun --preload tools/fake-live/youtube.ts sidecar/src/main.ts`),
  * where it replaces `fetch`. Everything from the parser to the resolve ladder is then the code the app
@@ -16,7 +17,7 @@
  * `FAKE_LIVE_VIDEOS`: JSON, replaces the list in `videos.ts`.
  */
 
-import { trailerSizes, videos, type FakeTrailer, type FakeVideo, type When } from './videos.ts';
+import { fileSizes, videos, type FakeFile, type FakeVideo, type When } from './videos.ts';
 
 // Bun reads `.env` by itself, and a developer's holds a real session cookie.
 delete process.env['YT_COOKIE'];
@@ -61,22 +62,23 @@ function errorScreen(video: FakeVideo): unknown {
   return { ypcTrailerRenderer: { playerResponse: Buffer.from(answer).toString('base64url'), fullVideoMessage: run('Trailer') } };
 }
 
-/** The trailer opened as a video, which is all it is. */
-function trailerPlayer(trailer: FakeTrailer): unknown {
-  const { id, seconds } = trailer;
-  const length = { approxDurationMs: String(seconds * 1000) };
+/** A video that is a file: a trailer opened as one, which is all it is, or an ordinary video. */
+function filePlayer(file: FakeFile, videoId: string, title: string, who: string): unknown {
+  const length = { approxDurationMs: String(file.seconds * 1000) };
+  // Signed for the one who asked, as YouTube's are, and it is by that that they are refused (`stream.ts`).
+  const signed = new URLSearchParams({ v: videoId, who, fexp: '51000001,51000002', ip: '203.0.113.7' });
   return {
     playabilityStatus: { status: 'OK', playableInEmbed: true },
     streamingData: {
       expiresInSeconds: '21540',
       adaptiveFormats: [
-        ...trailerSizes(trailer).map((size, index) => (
-          { itag: index === 0 ? 136 : 134, mimeType: 'video/mp4; codecs="avc1.4d401f"', ...size, fps: 30, bitrate: size.height * 1700, url: `${media}/${id}-${size.height}.mp4`, ...length }
+        ...fileSizes(file).map((size, index) => (
+          { itag: index === 0 ? 136 : 134, mimeType: 'video/mp4; codecs="avc1.4d401f"', ...size, fps: 30, bitrate: size.height * 1700, url: `${media}/${file.id}-${size.height}.mp4?${signed}`, ...length }
         )),
-        { itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', audioQuality: 'AUDIO_QUALITY_MEDIUM', audioSampleRate: '48000', audioChannels: 2, bitrate: 96_000, url: `${media}/${id}-sound.m4a`, ...length },
+        { itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', audioQuality: 'AUDIO_QUALITY_MEDIUM', audioSampleRate: '48000', audioChannels: 2, bitrate: 96_000, url: `${media}/${file.id}-sound.m4a?${signed}`, ...length },
       ],
     },
-    videoDetails: { videoId: id, title: 'A trailer', lengthSeconds: String(seconds), channelId: CHANNEL.id, author: CHANNEL.name },
+    videoDetails: { videoId, title, lengthSeconds: String(file.seconds), channelId: CHANNEL.id, author: CHANNEL.name },
   };
 }
 
@@ -94,10 +96,11 @@ const CHANNEL = { name: 'Fake Live', id: 'UCfakeLiveChannel0000000' };
 const picture = (id: string) => ({ thumbnails: [{ url: `${media}/${id}.jpg`, width: 1280, height: 720 }] });
 
 /** Null for an ask that gets no answer. */
-function player(video: FakeVideo): unknown {
+function player(video: FakeVideo, who: string): unknown {
   const ask = (asks.get(video.id) ?? 0) + 1;
   asks.set(video.id, ask);
   if (video.unanswered?.includes(ask)) return null;
+  if (video.file) return filePlayer(video.file, video.id, video.title, who);
   const videoDetails = {
     videoId: video.id,
     title: video.title,
@@ -150,8 +153,8 @@ function next(video: FakeVideo): unknown {
               {
                 videoPrimaryInfoRenderer: {
                   title: run(video.title),
-                  viewCount: { videoViewCountRenderer: { viewCount: run(on ? '64 watching now' : '23 waiting'), isLive: true } },
-                  dateText: { simpleText: on ? 'Started streaming just now' : `Scheduled for ${clockText(video)}` },
+                  viewCount: { videoViewCountRenderer: video.file ? { viewCount: run('64 views') } : { viewCount: run(on ? '64 watching now' : '23 waiting'), isLive: true } },
+                  dateText: { simpleText: video.file ? 'Dec 24, 2026' : on ? 'Started streaming just now' : `Scheduled for ${clockText(video)}` },
                 },
               },
               {
@@ -175,6 +178,8 @@ function next(video: FakeVideo): unknown {
   };
 }
 
+const lengthText = ({ seconds }: FakeFile) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+
 /** The older tile, which search sends. It has the start as a number. */
 function classicTile(video: FakeVideo): unknown {
   return {
@@ -184,7 +189,9 @@ function classicTile(video: FakeVideo): unknown {
       thumbnail: picture(video.id),
       ownerText: { runs: [{ text: CHANNEL.name, navigationEndpoint: { browseEndpoint: { browseId: CHANNEL.id } } }] },
       channelThumbnailSupportedRenderers: { channelThumbnailWithLinkRenderer: { thumbnail: picture('avatar') } },
-      ...(isOn(video)
+      ...(video.file
+        ? { viewCountText: run('64 views'), lengthText: run(lengthText(video.file)) }
+        : isOn(video)
         ? { viewCountText: run('64 watching'), thumbnailOverlays: [{ thumbnailOverlayTimeStatusRenderer: { text: { simpleText: 'LIVE' }, style: 'LIVE' } }] }
         : {
             upcomingEventData: { startTime: String(announcedSeconds(video)), isReminderSet: false },
@@ -208,7 +215,7 @@ function lockupTile(video: FakeVideo): unknown {
           overlays: [
             {
               thumbnailBottomOverlayViewModel: {
-                badges: [{ thumbnailBadgeViewModel: { text: on ? 'LIVE' : 'Upcoming', badgeStyle: `THUMBNAIL_OVERLAY_BADGE_STYLE_${on ? 'LIVE' : 'DEFAULT'}` } }],
+                badges: [{ thumbnailBadgeViewModel: { text: video.file ? lengthText(video.file) : on ? 'LIVE' : 'Upcoming', badgeStyle: `THUMBNAIL_OVERLAY_BADGE_STYLE_${on && !video.file ? 'LIVE' : 'DEFAULT'}` } }],
               },
             },
           ],
@@ -221,7 +228,7 @@ function lockupTile(video: FakeVideo): unknown {
             contentMetadataViewModel: {
               metadataRows: [
                 { metadataParts: [part(CHANNEL.name)] },
-                { metadataParts: on ? [part('64 watching')] : [part('23 waiting'), part(`Scheduled for ${clockText(video)}`)] },
+                { metadataParts: video.file ? [part('64 views')] : on ? [part('64 watching')] : [part('23 waiting'), part(`Scheduled for ${clockText(video)}`)] },
               ],
             },
           },
@@ -242,10 +249,14 @@ const search = () => ({
   contents: { twoColumnSearchResultsRenderer: { primaryContents: { sectionListRenderer: { contents: [{ itemSectionRenderer: { contents: all.map(classicTile) } }] } } } },
 });
 
-/** What youtubei.js reads to open a session: a device description with the visitor id in it. */
+/**
+ * What youtubei.js reads to open a session: a device description with who is asking in it, who is
+ * someone new every time. 13 is the visitor id, 107 the rollout token.
+ */
 function sessionData(): string {
   const device: unknown[] = Array.from({ length: 108 }, () => null);
-  Object.assign(device, { 0: 'en', 1: 'US', 3: '127.0.0.1', 13: 'fakeVisitor'.repeat(50), 14: 'Mozilla/5.0', 15: '1', 16: '2.20261222.00.00', 17: 'Windows', 18: '10.0', 61: ['fake'], 79: 'UTC', 86: 'Fake', 87: '1.0', 103: 'fake', 107: 'fake' });
+  const who = crypto.randomUUID();
+  Object.assign(device, { 0: 'en', 1: 'US', 3: '127.0.0.1', 13: `fakeVisitor${who}`.repeat(12), 14: 'Mozilla/5.0', 15: '1', 16: '2.20261222.00.00', 17: 'Windows', 18: '10.0', 61: ['fake'], 79: 'UTC', 86: 'Fake', 87: '1.0', 103: 'fake', 107: who });
   return `)]}'\n${JSON.stringify([['yt.sw.adr', null, [[device], 'fake-key']]])}`;
 }
 
@@ -259,14 +270,17 @@ function answer(url: URL, body: string | null): { type: string; text: string } |
     if (url.pathname.startsWith('/s/player/')) return { type: 'text/javascript', text: 'var _yt_player={};(function(g){var a={signatureTimestamp:20000,b:1};})(_yt_player);' };
     const endpoint = /^\/youtubei\/v1\/(.+)$/.exec(url.pathname)?.[1];
     if (endpoint === undefined) return null;
-    const asked = JSON.parse(body ?? '{}') as { videoId?: string };
+    const asked = JSON.parse(body ?? '{}') as { videoId?: string; context?: { client?: { rolloutToken?: string } } };
+    // By the rollout token and not by the visitor id: it is what half a new identity would keep.
+    const who = asked.context?.client?.rolloutToken ?? 'nobody';
     const video = all.find((candidate) => candidate.id === asked.videoId);
     if (endpoint === 'player' && video) {
-      const said = player(video);
+      const said = player(video, who);
       return said === null ? null : json(said);
     }
     const trailer = all.find((candidate) => candidate.trailer?.id === asked.videoId)?.trailer;
-    if (endpoint === 'player' && trailer) return json(trailerPlayer(trailer));
+    if (endpoint === 'player' && trailer) return json(filePlayer(trailer, trailer.id, 'A trailer', who));
+    if (endpoint === 'config') return json({});
     if (endpoint === 'next' && video) return json(next(video));
     if (endpoint === 'browse') return json(home());
     if (endpoint === 'search') return json(search());

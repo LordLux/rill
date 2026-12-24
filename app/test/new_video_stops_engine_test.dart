@@ -244,8 +244,10 @@ void main() {
 
       expect(playback.audioMissing, isFalse);
       final seen = await log();
-      expect(seen.opens.cast<Map<String, dynamic>>().where((o) => o['videoId'] == 'aaa' && o['preload'] == false),
-          hasLength(2),
+      // MUTATION: drop `_refused.add` in `retryAudio`, and the sidecar answers the dead audio
+      // address again for as long as it keeps an answer.
+      expect(seen.opens.cast<Map<String, dynamic>>().where((o) => o['videoId'] == 'aaa' && o['preload'] == false).map((o) => o['refused']),
+          [false, true],
           reason: 're-resolved through playback.open, not a reopen of the URLs it already had');
       expect(engine.seeks, contains(const Duration(seconds: 90)));
       expect(engine.stopCount, 0, reason: 'the same video keeps playing until the new audio is there');
