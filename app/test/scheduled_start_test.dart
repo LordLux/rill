@@ -37,6 +37,11 @@ const queued = 'afterwards0';
 /// A channel with nothing scheduled on the page it opens with: the stream is on the Live tab, on the
 /// next page of Home, and in its search. What `video.info` says about it still comes from the sidecar.
 class _Channel implements ChannelService {
+  _Channel({this.first});
+
+  /// The tab it opens with instead, as from a link that names one.
+  final ChannelTabResult? first;
+
   static final _ordinary = placeholderVideoItem(queued).copyWith(durationSeconds: 60);
 
   ChannelTabResult _list(VideoItem video, String next) =>
@@ -52,7 +57,7 @@ class _Channel implements ChannelService {
         droppedTabs: const [],
         searchParams: 'SEARCH',
         aboutToken: null,
-        firstTab: _list(_ordinary, 'NEXT'),
+        firstTab: first ?? _list(_ordinary, 'NEXT'),
       );
 
   @override
@@ -83,12 +88,15 @@ void main() {
     Object? withdrawn,
     List<int> unanswered = const [],
     bool trailer = false,
+    int later = 0,
   }) async {
     await RpcClient.instance.killForTestAndWait();
     RpcClient.instance
       ..mockCommand = ['run', '--preload', './tools/fake-live/youtube.ts', 'sidecar/src/main.ts']
       ..extraEnvironment = {
         'FAKE_LIVE_VIDEOS': jsonEncode([
+          for (var i = later; i > 0; i--)
+            {'id': 'muchLater${'$i'.padLeft(2, '0')}', 'title': 'In $i days', 'announced': Duration.millisecondsPerDay * i, 'starts': Duration.millisecondsPerDay * i},
           {
             'id': id,
             'title': 'Scheduled',
@@ -206,7 +214,8 @@ void main() {
   }, timeout: const Timeout(Duration(minutes: 2)));
 
   group('and on its channel\'s page', () {
-    final page = channelProvider('UCfakeLiveChannel0000000');
+    const channelId = 'UCfakeLiveChannel0000000';
+    final page = channelProvider(channelId);
     ChannelController channel() => container.read(page.notifier);
     ChannelContentState content() => container.read(page).value?.content ?? const ChannelContentState();
     VideoItem? tile() => content().videos.where((item) => item.id == id).firstOrNull;
@@ -259,6 +268,25 @@ void main() {
         await turnsLive(tile, hasTime: false);
       }, timeout: const Timeout(Duration(minutes: 2)));
     }
+
+    test('on a Live tab full of scheduled streams, where the next one is last', () async {
+      await boot(announced: const Duration(minutes: -1), later: 12);
+      await openPage();
+      await channel().selectTab(ChannelTabKind.live);
+      expect(content().videos, hasLength(13));
+      // MUTATION: look at that tab like at any other list.
+      await turnsLive(tile, hasTime: false);
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    test('and on one that a link led straight to', () async {
+      await boot(announced: const Duration(minutes: -1), later: 12);
+      const youtube = RpcChannelService();
+      final live = (await youtube.get(channelId)).tabs.singleWhere((tab) => tab.kind == ChannelTabKind.live);
+      await openPage(_Channel(first: await youtube.tab(channelId, params: live.params)));
+      expect(content().videos, hasLength(13));
+      // MUTATION: only look at a tab that was chosen on the page in that way.
+      await turnsLive(tile, hasTime: false);
+    }, timeout: const Timeout(Duration(minutes: 2)));
 
     test('until the page is closed', () async {
       var looks = 0;

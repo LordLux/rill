@@ -86,14 +86,17 @@ class ScheduledStarts {
       item.premiereAtMs == null && item.durationSeconds == null && !item.isLive && !item.isShort && !item.isPromoted;
 
   /// Follow the scheduled videos among [items], and stop following the rest.
-  void watch(Iterable<VideoItem> items) {
+  ///
+  /// [liveTab]: they are a channel's Live tab. Most of one can be scheduled, and the next to start is
+  /// the last of those (F70).
+  void watch(Iterable<VideoItem> items, {bool liveTab = false}) {
     if (_disposed) return;
     final scheduled = {for (final item in items) if (item.premiereAtMs != null || _startUnknown(item)) item.id: item};
     _waiting.removeWhere((id, _) => !scheduled.containsKey(id));
-    // Most of a long list without a length is a layout whose lengths are not read, not scheduled streams.
+    // Most of any other long list without a length is a layout whose lengths are not read, not scheduled streams.
     final unknown = items.where(_startUnknown).length;
-    var lookUps = unknown > mostLookUps && unknown * 2 > items.length ? mostLookUps : 0;
-    for (final item in scheduled.values) {
+    var lookUps = !liveTab && unknown > mostLookUps && unknown * 2 > items.length ? mostLookUps : 0;
+    for (final item in liveTab ? scheduled.values.toList().reversed : scheduled.values) {
       final known = _waiting[item.id];
       if (known != null && known.item.premiereAtMs == item.premiereAtMs) {
         known.item = item;

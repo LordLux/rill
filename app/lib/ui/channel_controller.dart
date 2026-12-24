@@ -281,7 +281,7 @@ class ChannelController extends AsyncNotifier<ChannelViewState> {
       final page = await _service.get(target);
       final first = page.firstTab;
       final content = first == null ? const ChannelContentState() : ChannelContentState.fromTab(first);
-      scheduled.watch(content.videos);
+      scheduled.watch(content.videos, liveTab: first?.kind == ChannelTabKind.live);
       return ChannelViewState(
         page: page,
         tab: first?.kind ?? (page.tabs.isEmpty ? null : page.tabs.first.kind),
@@ -329,8 +329,9 @@ class ChannelController extends AsyncNotifier<ChannelViewState> {
   /// list shown while a tab loads would forget the starts already looked up, which are often the
   /// next tab's as well.
   void _arrived(ChannelContentState content) {
-    _set(_current!.copyWith(content: content));
-    _scheduled.watch(content.videos);
+    final now = _current!.copyWith(content: content);
+    _set(now);
+    _scheduled.watch(content.videos, liveTab: now.tab == ChannelTabKind.live && !content.isSearch);
   }
 
   void _replaceTile(VideoItem next) {
