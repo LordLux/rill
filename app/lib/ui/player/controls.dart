@@ -45,6 +45,7 @@ import '../queue_controller.dart';
 import '../video_info.dart';
 import '../focus_ring.dart' show KeyboardNavigation;
 import '../focus_surface.dart';
+import '../widgets/queue_panel.dart' show EmbeddedQueuePanel;
 import '../widgets/shortcut_tooltip.dart';
 import 'action_feedback.dart';
 import 'live_clock.dart';
@@ -215,19 +216,39 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
 
   bool get _keyboardInside => (_focusInside || _focusProbe.hasFocus) && FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
 
+  /// Play's own, so that the focus outlives the button: it is built anew when *Previous* comes as
+  /// *Next* goes, and in the bar of a portrait video.
+  final FocusNode _play = FocusNode(debugLabel: 'play');
+
   /// The mute button's, the one control in here that works whatever is on the player.
   final FocusNode _speaker = FocusNode(debugLabel: 'speaker');
 
-  /// A trailer that comes or goes disables the control the keyboard is on, or takes it off the
-  /// screen, and the speaker takes over. On its own the focus falls back to what had it before the
-  /// player, a button in the title bar, and Space presses that (F52). *Play trailer* comes first
+  /// For a change that can disable the control the focus is on, or take it off the screen: another
+  /// video, one that will not open, a trailer. If it does, [next] takes over, or the speaker where
+  /// [next] is disabled too. On its own the focus falls back to what had it before the player, a
+  /// button in the title bar, and Space or Enter presses that (F52). A slate's button comes first
   /// where there is one: it asks after this does.
-  void _keepKeyboard() {
-    final had = _keyboardInside ? FocusManager.instance.primaryFocus : null;
-    if (had == null) return;
+  ///
+  /// Not only while the keyboard is in use: a click leaves the focus on the control too, unseen, and
+  /// Enter presses it.
+  void _keepKeyboard(FocusNode next) {
+    final had = FocusManager.instance.primaryFocus;
+    if (had == null || !_focusProbe.hasFocus) return;
+    // An open menu is a scope of its own and gives the focus back itself, and in the queue (inside
+    // the player in fullscreen) it falls back to the row.
+    if (had.nearestScope != _focusProbe.nearestScope) return;
+    if (had.context?.findAncestorWidgetOfExactType<EmbeddedQueuePanel>() != null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && (had.parent == null || !had.canRequestFocus)) _speaker.requestFocus();
+      if (!mounted || (had.parent != null && had.canRequestFocus)) return;
+      (next.canRequestFocus ? next : _speaker).requestFocus();
     });
+  }
+
+  @override
+  void didUpdateWidget(PlayerControls old) {
+    super.didUpdateWidget(old);
+    // A portrait video has another bar.
+    if (widget.actualAspectRatio != old.actualAspectRatio) _keepKeyboard(_play);
   }
 
   void _onFocusInsideChanged(bool has) {
@@ -272,6 +293,7 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
     HardwareKeyboard.instance.removeHandler(_onKey);
     FocusManager.instance.removeHighlightModeListener(_onHighlightMode);
     _focusProbe.dispose();
+    _play.dispose();
     _speaker.dispose();
     _hideTimer?.cancel();
     _doubleClickWindow?.cancel();
@@ -457,7 +479,13 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
     ref.listen(playerMenuProvider.select((menu) => menu.open), (previous, next) {
       if (previous == true && next == false) _restartHideTimer();
     });
-    ref.listen(playbackProvider.select((playback) => playback.trailer?.stage), (_, _) => _keepKeyboard());
+    // Another video: *Previous*, *Next* and the captions button come and go.
+    ref.listen(queueProvider.select((queue) => queue.version), (_, _) => _keepKeyboard(_play));
+    // A slate comes or goes, and with it a button of its own, or play and the seek bar.
+    ref.listen(playbackProvider.select((playback) => (playback.isUnplayable, playback.audioMissing)), (_, _) => _keepKeyboard(_play));
+    // After the one above, which a trailer that starts sets off too: it is silent, and the speaker is
+    // what turns its sound on.
+    ref.listen(playbackProvider.select((playback) => playback.trailer?.stage), (_, _) => _keepKeyboard(_speaker));
 
     // Ordered: the progress bar and controls first, then whatever the slates hold (in
     // fullscreen, the queue's toggle and the queue). Reading order alone put a queue sliding
@@ -809,7 +837,7 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
               padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
               child: Row(
                 children: [
-                  _TransportControls(engine: widget.engine, onWake: _wake, buildHoverable: _buildHoverable, enabled: !playback.isUnplayable),
+                  _TransportControls(engine: widget.engine, play: _play, onWake: _wake, buildHoverable: _buildHoverable, enabled: !playback.isUnplayable),
                   _buildHoverable(
                     _Volume(engine: widget.engine, speaker: _speaker, compact: compact, onChanged: _wake),
                   ),
@@ -944,7 +972,7 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
               padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
               child: Row(
                 children: [
-                  _TransportControls(engine: widget.engine, onWake: _wake, buildHoverable: _buildHoverable, enabled: !playback.isUnplayable),
+                  _TransportControls(engine: widget.engine, play: _play, onWake: _wake, buildHoverable: _buildHoverable, enabled: !playback.isUnplayable),
                   _buildHoverable(
                     _Volume(engine: widget.engine, speaker: _speaker, compact: compact, onChanged: _wake),
                   ),
@@ -998,7 +1026,7 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
       padding: const EdgeInsets.fromLTRB(4, 2, 6, 6),
       child: Row(
         children: [
-          _TransportControls(engine: widget.engine, onWake: _wake, buildHoverable: (child) => child, enabled: !playback.isUnplayable),
+          _TransportControls(engine: widget.engine, play: _play, onWake: _wake, buildHoverable: (child) => child, enabled: !playback.isUnplayable),
           const SizedBox(width: 4),
           _Clock(
             engine: widget.engine,
@@ -1406,6 +1434,9 @@ class _ScrubberState extends ConsumerState<_Scrubber> with SingleTickerProviderS
     final hold = widget.hold;
     final source = widget.source;
     final dragging = widget.dragging;
+    // Through a load it keeps the focus, or every new video would throw the keyboard out of the
+    // player (`architecture.md` F52).
+    final focusable = widget.enabled || ref.watch(playbackProvider.select((playback) => playback.isLoading));
 
     // Chapters are one video's: keyed by its id, so a list can never paint on
     // the next video, and a new video starts with nothing hovered. None before it has
@@ -1543,6 +1574,7 @@ class _ScrubberState extends ConsumerState<_Scrubber> with SingleTickerProviderS
                           semanticFormatterCallback: (v) => live ? 'Live stream' : '${spokenDuration(Duration(milliseconds: v.round()))} of ${spokenDuration(Duration(milliseconds: max.round()))}',
                           onChanged: widget.enabled ? handleDrag : null,
                           onChangeEnd: widget.enabled ? handleDragEnd : null,
+                          focusable: focusable,
                         ),
                       ),
                     ),
@@ -2161,12 +2193,17 @@ class _RillSliderTrackShape extends SliderTrackShape with BaseSliderTrackShape {
 class _TransportControls extends ConsumerWidget {
   const _TransportControls({
     required this.engine,
+    required this.play,
     required this.onWake,
     required this.buildHoverable,
     required this.enabled,
   });
 
   final PlaybackEngine engine;
+
+  /// The focus node of play/pause.
+  final FocusNode play;
+
   final VoidCallback onWake;
   final Widget Function(Widget child) buildHoverable;
 
@@ -2208,6 +2245,7 @@ class _TransportControls extends ConsumerWidget {
             return buildHoverable(
               _ControlIcon(
                 iconKey: playerPlayPauseKey,
+                focusNode: play,
                 icon: playing ? Icons.pause : Icons.play_arrow,
                 label: playing ? 'Pause' : 'Play',
                 action: PlayerAction.playPause,

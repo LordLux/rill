@@ -26,6 +26,7 @@ class ScrubberBar extends StatefulWidget {
     required this.secondaryTrackValue,
     required this.onChanged,
     required this.onChangeEnd,
+    required this.focusable,
     required this.semanticFormatterCallback,
     this.highlightSpan = (0.0, 1.0),
   });
@@ -36,9 +37,13 @@ class ScrubberBar extends StatefulWidget {
   /// The buffered position, drawn behind the thumb.
   final double secondaryTrackValue;
 
-  /// Null disables the bar: no thumb, no drag, no tap, no focus.
+  /// Null disables the bar: no thumb, no drag, no tap.
   final ValueChanged<double>? onChanged;
   final ValueChanged<double>? onChangeEnd;
+
+  /// Whether it can have the focus. Not the same as [onChanged]: a bar that is disabled only for a
+  /// moment keeps the focus it has (`architecture.md` F52).
+  final bool focusable;
 
   /// What a screen reader is told the position is.
   final String Function(double value) semanticFormatterCallback;
@@ -170,7 +175,7 @@ class _ScrubberBarState extends State<ScrubberBar> with TickerProviderStateMixin
       child: FocusRingShape(
       shape: const StadiumBorder(),
       child: Focus(
-        canRequestFocus: enabled,
+        canRequestFocus: widget.focusable,
         child: Semantics(
           slider: true,
           enabled: enabled,
