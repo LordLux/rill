@@ -567,7 +567,7 @@ describe('the ladder as openPlayback wires it', () => {
     // who is asking.
     //
     // It is also what keeps this test offline. A retry here would call the real
-    // `refreshVisitorId`, which fetches from YouTube.
+    // `refreshIdentity`, which fetches from YouTube.
     const session = fakeSession({
       VISIONOS: rawPlayerBody({ client: 'VISIONOS', sabrOnly: true }),
       ANDROID: rawPlayerBody({ client: 'ANDROID', withN: false }),
@@ -767,7 +767,8 @@ describe('a throttle is RATE_LIMITED, not "would not open" — decided 2026-09-1
     forgetPlayerResponse();
   });
 
-  const noYtDlp = { ytDlpPath: 'yt-dlp-does-not-exist' };
+  /** Nor a new identity, which tier 1's retry would fetch from YouTube. */
+  const noYtDlp = { ytDlpPath: 'yt-dlp-does-not-exist', refreshIdentity: async () => {} };
   const botCheck = { status: 'LOGIN_REQUIRED', reason: "Sign in to confirm you're not a bot" };
 
   const failureOf = (promise: Promise<unknown>): Promise<unknown> =>
@@ -1071,7 +1072,8 @@ describe('the tiers close the loop end to end — Task 04 §1', () => {
     forgetPlayerResponse();
   });
 
-  const noYtDlp = { ytDlpPath: 'yt-dlp-does-not-exist' };
+  /** Nor a new identity, which tier 1's retry would fetch from YouTube. */
+  const noYtDlp = { ytDlpPath: 'yt-dlp-does-not-exist', refreshIdentity: async () => {} };
 
   test('a premiere still ends the ladder when the player cannot be loaded', async () => {
     // Playability is decided before the player is touched. It does not depend

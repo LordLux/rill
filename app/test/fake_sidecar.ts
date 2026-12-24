@@ -187,7 +187,7 @@ let authState: 'authenticated' | 'degraded' | 'anonymous' = 'authenticated';
 const authCookies: string[] = [];
 let signOuts = 0;
 
-const opens: Array<{ videoId?: string; preload: boolean; audioTrackId?: string | null }> = [];
+const opens: Array<{ videoId?: string; preload: boolean; audioTrackId?: string | null; refused: boolean }> = [];
 const reports: unknown[] = [];
 const closes: unknown[] = [];
 let sessions = 0;
@@ -309,6 +309,7 @@ rl.on('line', (line) => {
         playlistId: req.params?.playlistId,
         preload: req.params?.preload === true,
         audioTrackId: req.params?.audioTrackId ?? null,
+        refused: req.params?.refused === true,
       });
       const isPreload = req.params?.preload === true;
       if (req.params?.videoId === BROKEN_ID) {

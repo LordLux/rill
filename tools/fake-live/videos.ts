@@ -15,22 +15,30 @@ export interface FakeVideo {
   trailer?: FakeTrailer;
   /** The asks that get no answer, counted from 1. For a test. */
   unanswered?: number[];
+  /** Not a stream at all, but a video that is a file. */
+  file?: FakeFile;
+  /** How many people the stream server turns away from the file before one it lets have it (F71). */
+  refuses?: number;
+}
+
+export interface FakeFile {
+  id: string;
+  seconds: number;
+  /** Taller than wide, which the first real trailer was. */
+  upright?: boolean;
 }
 
 /** What the host shows meanwhile: a video of its own, gone again at `withdrawn` or at the start. */
-export interface FakeTrailer {
-  id: string;
-  seconds: number;
-  /** Taller than wide, which the first real one was. */
-  upright?: boolean;
+export interface FakeTrailer extends FakeFile {
   withdrawn?: When;
 }
 
-/** The sizes a trailer comes in, best first. Even ones, or the encoder refuses them. */
-export const trailerSizes = ({ upright }: FakeTrailer) =>
+/** The sizes a file comes in, best first. Even ones, or the encoder refuses them. */
+export const fileSizes = ({ upright }: FakeFile) =>
   [720, 360].map((height) => ({ width: 2 * Math.round((upright ? (height * 9) / 16 : (height * 16) / 9) / 2), height }));
 
 const SECOND = 1000;
+const ordinary = { announced: null, starts: 0, file: { id: 'anOrdinary0', seconds: 120 } };
 
 /** What the home page of a run in the app offers (`main.ts`). */
 export const videos: FakeVideo[] = [
@@ -41,4 +49,8 @@ export const videos: FakeVideo[] = [
   { id: 'fakeTrailer', title: 'Starts in the middle of its trailer', announced: 45 * SECOND, starts: 45 * SECOND, trailer: { id: 'itsTrailer0', seconds: 90, upright: true } },
   { id: 'fakeTeaser0', title: 'A short trailer, withdrawn before the start', announced: 100 * SECOND, starts: 100 * SECOND, trailer: { id: 'itsTeaser00', seconds: 15, withdrawn: 60 * SECOND } },
   { id: 'fakeAlready', title: 'On already', announced: null, starts: 0 },
+  { id: 'fakeRefuse1', title: 'Refused once: plays with new addresses', ...ordinary, refuses: 1 },
+  { id: 'fakeRefuse2', title: 'Refused twice: plays with the second new ones', ...ordinary, refuses: 2 },
+  { id: 'fakeRefuse4', title: 'Refused four times: plays after a sidecar restart', ...ordinary, refuses: 4 },
+  { id: 'fakeRefuse9', title: 'Refused every time', ...ordinary, refuses: 999 },
 ];

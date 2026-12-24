@@ -1,6 +1,6 @@
 /**
  * The real app on the made-up YouTube (`youtube.ts`): a stream that starts while someone waits for it,
- * whenever it is wanted.
+ * or a stream server that refuses the addresses, whenever either is wanted.
  *
  *     rill build                                  # first, and after changing the app
  *     bun tools/fake-live/main.ts                 # its home page, one video per case
@@ -36,7 +36,8 @@ const roaming = process.env['APPDATA'];
 if (!roaming) throw new Error('APPDATA is not set');
 
 // Not under `app`: something written there every second keeps the analyser busy, and the lint gate never ends.
-const stream = startStream(join(tmpdir(), 'rill-fake-live'), videos.map((video) => video.id), videos.flatMap((video) => video.trailer ?? []));
+const files = new Map(videos.flatMap((video) => video.trailer ?? video.file ?? []).map((file) => [file.id, file]));
+const stream = startStream(join(tmpdir(), 'rill-fake-live'), videos.map((video) => video.id), [...files.values()], new Map(videos.map((video) => [video.id, video.refuses ?? 0])));
 // Awaited below; without this a failure before then ends the process with no message of its own.
 stream.catch(() => {});
 
