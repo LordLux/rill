@@ -21,6 +21,7 @@ import 'package:rill/ui/playback_controller.dart';
 import 'package:rill/ui/player/settings_menu.dart';
 
 import 'fake_engine.dart';
+import 'windows_reader.dart';
 
 PlaybackVariant v(int height, int fps) => PlaybackVariant(
   videoUrl: 'https://example.invalid/$height',
@@ -958,6 +959,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(playerCaptionStyleMenuKey), findsOneWidget);
+      // A swatch is only a colour to look at. For a screen reader it has a name, in each of the three rows.
+      expect(foundOnWindows(tester).map(nameOnWindows), containsAll(['Text colour: White', 'Background colour: Black', 'Window colour: Default']));
       // **Three, not five.** ASS has `\bord` and `\shad` and no bevel, so
       // YouTube's *Raised* and *Depressed* are one result — offering both would
       // be two entries that do the same thing. `architecture.md` §2.9 records it

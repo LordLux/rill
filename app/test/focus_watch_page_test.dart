@@ -28,10 +28,12 @@ import 'package:rill/ui/player/window_chrome.dart';
 import 'package:rill/ui/page_wrapper.dart';
 import 'package:rill/ui/player_shell.dart';
 import 'package:rill/ui/queue_controller.dart';
+import 'package:rill/ui/verified_channels_controller.dart';
 
 import 'fake_engine.dart';
 import 'focus_traversal_test.dart' show focused, tabThrough;
 import 'sidecar_idle.dart';
+import 'windows_reader.dart';
 
 VideoItem video(String id) => VideoItem(
       kind: 'video',
@@ -307,7 +309,16 @@ void main() {
     testWidgets('every tap target on the watch page has a label', (tester) async {
       final semantics = tester.ensureSemantics();
       await openWatch(tester, alsoQueue: ['vid-2']);
-      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(foundOnWindowsGuideline));
+      semantics.dispose();
+      finish();
+    });
+
+    testWidgets("so has the mark beside a verified channel's name", (tester) async {
+      final semantics = tester.ensureSemantics();
+      container.read(verifiedChannelsProvider.notifier).markVerified('chan_001');
+      await openWatch(tester);
+      expect(foundOnWindows(tester).where((node) => nameOnWindows(node).contains('Verified channel')), hasLength(1));
       semantics.dispose();
       finish();
     });
@@ -958,6 +969,7 @@ void main() {
         } else {
           expect(lap.length, greaterThan(toggle + 1), reason: 'an open queue follows its toggle: $lap');
         }
+        expect(foundOnWindows(tester).map(nameOnWindows), contains(hidden ? 'Show queue' : 'Hide queue'), reason: 'and a screen reader finds the toggle');
         finish();
       });
     }

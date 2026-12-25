@@ -25,6 +25,8 @@ import 'package:rill/ui/posts_view_preference.dart';
 import 'package:rill/ui/widgets/post_card.dart';
 import 'package:rill/ui/widgets/shelf_row.dart';
 
+import 'windows_reader.dart';
+
 const _channelId = 'UCsynthetic000000000000a';
 
 const _video = VideoItem(
@@ -192,7 +194,7 @@ void main() {
   testWidgets('the mark beside the page\'s own name is said once, without "image"', (tester) async {
     final semantics = tester.ensureSemantics();
     await _pumpPage(tester);
-    expect(find.semantics.byPredicate((node) => node.tooltip == 'Verified channel').evaluate(), hasLength(1));
+    expect(foundOnWindows(tester).where((node) => nameOnWindows(node).contains('Verified channel')), hasLength(1));
     expect(find.semantics.byPredicate((node) => node.flagsCollection.isImage).evaluate(), isEmpty);
     semantics.dispose();
   });

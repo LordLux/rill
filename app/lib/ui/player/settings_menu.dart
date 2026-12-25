@@ -1554,6 +1554,7 @@ class CaptionStylePage extends ConsumerWidget {
         // to "Default" here does not clear the other.
         _StyleColors(
           label: 'Colour',
+          spoken: 'Text colour',
           value: style.textColor,
           onPicked: (colour) => apply(style.copyWith(textColor: colour)),
         ),
@@ -1576,6 +1577,7 @@ class CaptionStylePage extends ConsumerWidget {
         _StyleSection(label: 'Background'),
         _StyleColors(
           label: 'Colour',
+          spoken: 'Background colour',
           value: style.background,
           onPicked: (colour) => apply(style.copyWith(background: colour)),
         ),
@@ -1602,6 +1604,7 @@ class CaptionStylePage extends ConsumerWidget {
         _StyleSection(label: 'Window'),
         _StyleColors(
           label: 'Colour',
+          spoken: 'Window colour',
           value: style.window,
           onPicked: (colour) => apply(style.copyWith(window: colour)),
         ),
@@ -1729,9 +1732,13 @@ class _StyleChoices<T> extends StatelessWidget {
 
 /// Swatches, with the first one struck through for "leave it to the track".
 class _StyleColors extends StatelessWidget {
-  const _StyleColors({required this.label, required this.value, required this.onPicked});
+  const _StyleColors({required this.label, required this.spoken, required this.value, required this.onPicked});
 
   final String label;
+
+  /// What a screen reader says before a colour's name, as on the settings page (`SettingsSwatches`):
+  /// a swatch is only a colour, and every section has a "Colour".
+  final String spoken;
   final Color? value;
   final ValueChanged<Color?> onPicked;
 
@@ -1759,21 +1766,27 @@ class _StyleColors extends StatelessWidget {
               spacing: 6,
               runSpacing: 6,
               children: [
-                for (final swatch in captionPalette)
-                  InkWell(
-                    onTap: () => onPicked(swatch),
-                    child: Container(
-                      width: 18,
-                      height: 18,
-                      decoration: BoxDecoration(
-                        color: swatch ?? scheme.surfaceContainerHighest,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: isPicked(swatch) ? scheme.primary : scheme.outlineVariant,
-                          width: isPicked(swatch) ? 2 : 1,
+                for (final (i, swatch) in captionPalette.indexed)
+                  Semantics(
+                    button: true,
+                    selected: isPicked(swatch),
+                    inMutuallyExclusiveGroup: true,
+                    label: '$spoken: ${captionPaletteNames[i]}',
+                    child: InkWell(
+                      onTap: () => onPicked(swatch),
+                      child: Container(
+                        width: 18,
+                        height: 18,
+                        decoration: BoxDecoration(
+                          color: swatch ?? scheme.surfaceContainerHighest,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: isPicked(swatch) ? scheme.primary : scheme.outlineVariant,
+                            width: isPicked(swatch) ? 2 : 1,
+                          ),
                         ),
+                        child: swatch == null ? Icon(Icons.remove, size: 12, color: scheme.onSurfaceVariant) : null,
                       ),
-                      child: swatch == null ? Icon(Icons.remove, size: 12, color: scheme.onSurfaceVariant) : null,
                     ),
                   ),
               ],

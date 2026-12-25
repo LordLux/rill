@@ -1262,9 +1262,15 @@ class CommentTile extends ConsumerWidget {
                   ShortcutTooltip(
                     label: 'Creator liked this comment', // TODO get creator name from channel info
                     silent: true,
+                    announce: false, // the icon says it: a tooltip alone is no name (F73)
                     child: Padding(
                       padding: EdgeInsets.all(8),
-                      child: Icon(Icons.favorite, size: 14, color: Theme.of(context).tokens.liveBadge),
+                      child: Icon(
+                        Icons.favorite,
+                        size: 14,
+                        color: Theme.of(context).tokens.liveBadge,
+                        semanticLabel: 'Creator liked this comment',
+                      ),
                     ),
                   ),
                 ],

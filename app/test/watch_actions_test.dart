@@ -23,6 +23,7 @@ import 'package:rill/ui/player_shell.dart';
 
 import 'fake_engine.dart';
 import 'sidecar_idle.dart';
+import 'windows_reader.dart';
 
 /// Matches `ACTION_FAIL_ID` in `fake_sidecar.ts`.
 const String actionFailId = 'actionfail1';
@@ -140,6 +141,7 @@ void main() {
       expect(tips, contains('Sign in to save videos'));
       expect(tips.where((t) => t == 'Like' || t == 'Dislike'), isEmpty,
           reason: 'the ordinary labels are replaced, not shown alongside');
+      expect(foundOnWindows(tester).map(nameOnWindows), contains('Sign in to rate videos'), reason: 'Dislike, which has no text of its own');
 
       disposeContainer();
     });

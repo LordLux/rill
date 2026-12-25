@@ -4,7 +4,7 @@ import 'dart:ui' show Tristate;
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart' show SemanticsAction;
+import 'package:flutter/semantics.dart' show SemanticsAction, SemanticsNode;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:rill/ui/focus_ring.dart' show KeyboardNavigation;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +16,8 @@ import 'package:rill/domain/feed_item.dart' as domain;
 import 'package:rill/ui/widgets/comment_composer.dart';
 import 'package:rill/ui/widgets/comments_section.dart';
 import 'package:rill/ui/widgets/shortcut_tooltip.dart';
+
+import 'windows_reader.dart';
 
 /// A page the widget asked for, held open until the test answers it.
 class IssuedPage {
@@ -932,11 +934,19 @@ void main() {
     });
 
     testWidgets('a hearted comment shows the creator\'s heart, and only that one does', (tester) async {
+      Iterable<SemanticsNode> heard() => foundOnWindows(tester).where((node) => nameOnWindows(node).contains('Creator liked this comment'));
       await pumpTile(tester, comment('c1', creatorHearted: true));
       expect(find.byIcon(Icons.favorite), findsOneWidget);
+      expect(heard(), hasLength(1), reason: 'and a screen reader says so');
 
       await pumpTile(tester, comment('c2'));
       expect(find.byIcon(Icons.favorite), findsNothing);
+      expect(heard(), isEmpty);
+    });
+
+    testWidgets('the mark of a verified channel is there for a screen reader too', (tester) async {
+      await pumpTile(tester, comment('c1', isVerified: true));
+      expect(foundOnWindows(tester).where((node) => nameOnWindows(node) == 'Verified channel'), hasLength(1));
     });
 
     testWidgets('a comment can be liked and hearted at once', (tester) async {

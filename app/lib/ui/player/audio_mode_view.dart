@@ -231,6 +231,7 @@ class AudioModeView extends ConsumerWidget {
                                 order: const NumericFocusOrder(3),
                                 child: Tooltip(
                                 message: hideQueue ? 'Show queue' : 'Hide queue',
+                                excludeFromSemantics: true, // the icon says it: a tooltip alone is no name (F73)
                                 child: InkWell(
                                   mouseCursor: SystemMouseCursors.click,
                                   borderRadius: const BorderRadius.horizontal(left: Radius.circular(12)),
@@ -238,6 +239,7 @@ class AudioModeView extends ConsumerWidget {
                                   child: Icon(
                                     hideQueue ? Icons.chevron_left : Icons.chevron_right,
                                     color: Theme.of(context).tokens.onScrim.withValues(alpha: 0.7),
+                                    semanticLabel: hideQueue ? 'Show queue' : 'Hide queue',
                                   ),
                                 ),
                               ),

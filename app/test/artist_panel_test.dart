@@ -24,6 +24,8 @@ import 'package:rill/ui/widgets/artist_panel_card.dart';
 import 'package:rill/ui/widgets/media_tile.dart';
 import 'package:rill/ui/widgets/subscribe_button.dart';
 
+import 'windows_reader.dart';
+
 /// Every key `ArtistPanel` can consume. Hand-written from
 /// `lib/domain/artist_panel.dart`, never derived from the payload — deriving
 /// it would let the corpus define its own expectation and make this unfailable.
@@ -199,6 +201,11 @@ void main() {
       );
       expect(find.text('Sanitised Description 1'), findsOneWidget);
       expect(find.byType(SubscribeButton), findsOneWidget);
+      expect(
+        foundOnWindows(tester).where((node) => nameOnWindows(node).contains('Verified artist channel')),
+        hasLength(1),
+        reason: 'the mark beside the name, for a screen reader',
+      );
       expect(tester.takeException(), isNull);
     });
 

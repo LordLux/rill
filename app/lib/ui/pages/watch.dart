@@ -1063,6 +1063,7 @@ class _ActionsState extends ConsumerState<_Actions> {
               ) ??
               detail?.myRating ??
               VideoRating.none;
+    final dislikeLabel = cannotRate ?? (rating == VideoRating.dislike ? 'Remove dislike' : 'Dislike');
     // Greyed out when blocked (Task 31 §4): `onTap: null` alone leaves the pill
     // at full colour, which reads as live.
     final rateColor = cannotRate != null
@@ -1166,11 +1167,8 @@ class _ActionsState extends ConsumerState<_Actions> {
                 color: scheme.outlineVariant.withValues(alpha: 0.5),
               ),
               ShortcutTooltip(
-                label:
-                    cannotRate ??
-                    (rating == VideoRating.dislike
-                        ? 'Remove dislike'
-                        : 'Dislike'),
+                announce: false, // the icon says it: a tooltip alone is no name (F73)
+                label: dislikeLabel,
                 child: Material(
                   color: Colors.transparent,
                   child: InkWell(
@@ -1196,6 +1194,7 @@ class _ActionsState extends ConsumerState<_Actions> {
                             : Icons.thumb_down_outlined,
                         size: 18,
                         color: rateColor,
+                        semanticLabel: dislikeLabel,
                       ),
                     ),
                   ),
