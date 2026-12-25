@@ -15,21 +15,24 @@ import 'dart:ui' show CheckedState, SemanticsAction, Tristate;
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// What Windows calls it. The order is the engine's.
+String roleOnWindows(SemanticsNode node) {
+  final flags = node.getSemanticsData().flagsCollection;
+  if (flags.isButton) return 'button';
+  if (flags.isTextField && !flags.isReadOnly) return 'text field';
+  if (flags.isHeader) return 'heading';
+  if (flags.isImage) return 'picture';
+  if (flags.isLink) return 'link';
+  if (flags.isChecked != CheckedState.none) return flags.isInMutuallyExclusiveGroup ? 'radio button' : 'checkbox';
+  if (flags.isToggled != Tristate.none) return 'switch';
+  if (flags.isSlider) return 'slider';
+  return node.hasChildren && !node.mergeAllDescendantsIntoThisNode ? 'group' : 'text';
+}
+
 /// Whether the engine leaves this one out.
 bool leftOutOnWindows(SemanticsNode node) {
   final data = node.getSemanticsData();
-  final flags = data.flagsCollection;
-  final isSomething =
-      flags.isButton ||
-      (flags.isTextField && !flags.isReadOnly) ||
-      flags.isHeader ||
-      flags.isImage ||
-      flags.isLink ||
-      flags.isChecked != CheckedState.none ||
-      flags.isToggled != Tristate.none ||
-      flags.isSlider;
-  final hasChildren = node.hasChildren && !node.mergeAllDescendantsIntoThisNode;
-  return !isSomething && !hasChildren && data.label.isEmpty && data.value.isEmpty && data.hint.isEmpty;
+  return roleOnWindows(node) == 'text' && data.label.isEmpty && data.value.isEmpty && data.hint.isEmpty;
 }
 
 /// The name that Windows gives it: the label, then the tooltip.

@@ -530,6 +530,7 @@ class _SearchFieldState extends ConsumerState<_SearchField> {
                 // Said as what it does, not as its tooltip: the field beside it is "Search".
                 excludeFromSemantics: true,
                 child: Semantics(
+                  button: true, // an `InkWell` does not say so (F74)
                   label: 'Submit search',
                   child: InkWell(
                     onTap: () => _submit(_controller.text),

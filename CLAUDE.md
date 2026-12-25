@@ -1052,14 +1052,19 @@ a screen reader or only a keyboard can use it, and check it the way `architectur
   `Semantics(label:)` around it) and keep the tooltip quiet (`excludeFromSemantics: true`,
   `announce: false`). Windows is not told that a control is disabled either: the name has to say so.
   Test with `foundOnWindowsGuideline` (`app/test/windows_reader.dart`), never Flutter's
-  `labeledTapTargetGuideline`, which takes a tooltip for a label and passes (`architecture.md`
-  F73). Merging rules that bite: a non-`container` `Semantics` merges *up* into
-  the nearest node; `container: true` makes its own; a `Focus` outside a container `Semantics` puts
-  `isFocused` on the parent's node (Narrator then reads the whole row); `ReorderableListView` wraps
-  each row in an unlabelled focusable group;
-  `Image` adds "image" unless `excludeFromSemantics: true`. Spoken text goes through `ui/spoken.dart`
-  (`1:05:09` is "1 hour, 5 minutes and 9 seconds", never digits). A tile's children are narrated by
-  the tile (`media_tile.dart` `_narration`/`_quiet`).
+  `labeledTapTargetGuideline`, which takes a tooltip for a label and passes (`architecture.md` F73).
+- **What can be pressed says that it is a button.** An `InkWell` does not: Windows reads it as plain
+  text. Put `Semantics(button: true)` around it, or `MergeSemantics` without `button` around a row
+  with a checkbox or a switch in it. The name of a Material button (`IconButton`, `FilledButton`)
+  goes *into* it (`semanticLabel:` on its icon); a `Semantics(label:)` around it names something else.
+  `roleOnWindows` in the same test file says what Windows makes of it (`architecture.md` F74, with
+  the places that still have this).
+- **Merging rules that bite:** a non-`container` `Semantics` merges *up* into the nearest node;
+  `container: true` makes its own; a `Focus` outside a container `Semantics` puts `isFocused` on the
+  parent's node (Narrator then reads the whole row); `ReorderableListView` wraps each row in an
+  unlabelled focusable group; `Image` adds "image" unless `excludeFromSemantics: true`. Spoken text
+  goes through `ui/spoken.dart` (`1:05:09` is "1 hour, 5 minutes and 9 seconds", never digits). A
+  tile's children are narrated by the tile (`media_tile.dart` `_narration`/`_quiet`).
 - **Keep semantics stable across a frame.** No `Opacity(0)`/`ExcludeSemantics` above something with
   an overlay, no `GlobalKey` subtree moved between parents while semantics are on (the fullscreen
   switch went through `PlayerLayerGate` for this), no animated `Scrollable.ensureVisible` through

@@ -31,6 +31,7 @@ import '../player/player_slates.dart';
 import '../player/controls.dart';
 import '../player/view_mode.dart';
 import '../queue_controller.dart';
+import '../spoken.dart';
 import '../video_info.dart';
 import '../../data/playback/engine.dart';
 import '../widgets/adaptive_meta_row.dart';
@@ -1063,7 +1064,8 @@ class _ActionsState extends ConsumerState<_Actions> {
               ) ??
               detail?.myRating ??
               VideoRating.none;
-    final dislikeLabel = cannotRate ?? (rating == VideoRating.dislike ? 'Remove dislike' : 'Dislike');
+    final likeAction = rating == VideoRating.like ? 'Remove like' : 'Like';
+    final dislikeAction = rating == VideoRating.dislike ? 'Remove dislike' : 'Dislike';
     // Greyed out when blocked (Task 31 §4): `onTap: null` alone leaves the pill
     // at full colour, which reads as live.
     final rateColor = cannotRate != null
@@ -1114,48 +1116,55 @@ class _ActionsState extends ConsumerState<_Actions> {
             mainAxisSize: MainAxisSize.min,
             children: [
               ShortcutTooltip(
-                label: cannotRate ??
-                    (rating == VideoRating.like ? 'Remove like' : 'Like'),
+                announce: false, // the button says it
+                label: cannotRate ?? likeAction,
                 child: Material(
                   color: Colors.transparent,
-                  child: InkWell(
-                    mouseCursor: _ratingBusy || cannotRate != null
-                        ? SystemMouseCursors.basic
-                        : SystemMouseCursors.click,
-                    // Stays enabled while a vote is out (`_setRating` ignores the press): a
-                    // disabled control cannot hold keyboard focus.
-                    onTap: cannotRate != null
-                        ? null
-                        : () => _setRating(VideoRating.like),
-                    borderRadius: const BorderRadius.horizontal(
-                      left: Radius.circular(18),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.only(
-                        left: 16,
-                        right: 12,
-                        top: 8,
-                        bottom: 8,
+                  child: Semantics(
+                    button: true, // an `InkWell` does not say so (F74)
+                    enabled: cannotRate == null,
+                    label: _spokenAction([likeAction, ?spokenLikes(detail?.likeText)].join(', '), cannotRate),
+                    child: InkWell(
+                      mouseCursor: _ratingBusy || cannotRate != null
+                          ? SystemMouseCursors.basic
+                          : SystemMouseCursors.click,
+                      // Stays enabled while a vote is out (`_setRating` ignores the press): a
+                      // disabled control cannot hold keyboard focus.
+                      onTap: cannotRate != null
+                          ? null
+                          : () => _setRating(VideoRating.like),
+                      borderRadius: const BorderRadius.horizontal(
+                        left: Radius.circular(18),
                       ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            rating == VideoRating.like
-                                ? Icons.thumb_up
-                                : Icons.thumb_up_outlined,
-                            size: 18,
-                            color: rateColor,
+                      child: ExcludeSemantics(
+                        child: Padding(
+                          padding: const EdgeInsets.only(
+                            left: 16,
+                            right: 12,
+                            top: 8,
+                            bottom: 8,
                           ),
-                          const SizedBox(width: 6),
-                          Text(
-                            likes,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: rateColor,
-                            ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                rating == VideoRating.like
+                                    ? Icons.thumb_up
+                                    : Icons.thumb_up_outlined,
+                                size: 18,
+                                color: rateColor,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                likes,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: rateColor,
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -1167,34 +1176,38 @@ class _ActionsState extends ConsumerState<_Actions> {
                 color: scheme.outlineVariant.withValues(alpha: 0.5),
               ),
               ShortcutTooltip(
-                announce: false, // the icon says it: a tooltip alone is no name (F73)
-                label: dislikeLabel,
+                announce: false, // the button says it: a tooltip alone is no name (F73)
+                label: cannotRate ?? dislikeAction,
                 child: Material(
                   color: Colors.transparent,
-                  child: InkWell(
-                    mouseCursor: _ratingBusy || cannotRate != null
-                        ? SystemMouseCursors.basic
-                        : SystemMouseCursors.click,
-                    onTap: cannotRate != null
-                        ? null
-                        : () => _setRating(VideoRating.dislike),
-                    borderRadius: const BorderRadius.horizontal(
-                      right: Radius.circular(18),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.only(
-                        left: 12,
-                        right: 16,
-                        top: 8,
-                        bottom: 8,
+                  child: Semantics(
+                    button: true,
+                    enabled: cannotRate == null,
+                    label: _spokenAction(dislikeAction, cannotRate),
+                    child: InkWell(
+                      mouseCursor: _ratingBusy || cannotRate != null
+                          ? SystemMouseCursors.basic
+                          : SystemMouseCursors.click,
+                      onTap: cannotRate != null
+                          ? null
+                          : () => _setRating(VideoRating.dislike),
+                      borderRadius: const BorderRadius.horizontal(
+                        right: Radius.circular(18),
                       ),
-                      child: Icon(
-                        rating == VideoRating.dislike
-                            ? Icons.thumb_down
-                            : Icons.thumb_down_outlined,
-                        size: 18,
-                        color: rateColor,
-                        semanticLabel: dislikeLabel,
+                      child: Padding(
+                        padding: const EdgeInsets.only(
+                          left: 12,
+                          right: 16,
+                          top: 8,
+                          bottom: 8,
+                        ),
+                        child: Icon(
+                          rating == VideoRating.dislike
+                              ? Icons.thumb_down
+                              : Icons.thumb_down_outlined,
+                          size: 18,
+                          color: rateColor,
+                        ),
                       ),
                     ),
                   ),
@@ -1222,7 +1235,7 @@ class _ActionsState extends ConsumerState<_Actions> {
           announce: false,
           label: cannotSave ?? 'Save to playlist',
           child: _ActionChip(
-            semanticLabel: cannotSave ?? 'Save to playlist',
+            semanticLabel: _spokenAction('Save to playlist', cannotSave),
             icon: Icons.playlist_add,
             activeIcon: Icons.playlist_add_check,
             activeLabel: 'Save',
@@ -1237,7 +1250,7 @@ class _ActionsState extends ConsumerState<_Actions> {
           announce: false,
           label: cannotSave ?? (inWatchLater ? 'Remove from Watch Later' : 'Watch Later'),
           child: _ActionChip(
-            semanticLabel: cannotSave ?? (inWatchLater ? 'Remove from Watch Later' : 'Watch Later'),
+            semanticLabel: _spokenAction(inWatchLater ? 'Remove from Watch Later' : 'Watch Later', cannotSave),
             icon: Icons.schedule,
             activeIcon: Icons.check,
             activeLabel: 'Watch Later',
@@ -1538,6 +1551,10 @@ class _MetaStat extends StatelessWidget {
   }
 }
 
+/// What a screen reader says for a control in the row under the video: what it does, then why it
+/// cannot. The reason alone, which is all that the tooltip shows, is the same for two of them.
+String _spokenAction(String action, String? blocked) => blocked == null ? action : '$action. $blocked';
+
 /// Material's disabled-content alpha — the one the subscribe button's disabled
 /// fill already uses.
 const double _disabledAlpha = 0.38;
@@ -1603,6 +1620,8 @@ class _ActionChip extends StatelessWidget {
     // No caller sets both, so in practice this never changes mid-animation.
     final text = label ?? activeLabel;
     final expanded = label != null || (active && activeLabel != null);
+    // The read-outs answer no press: they are text.
+    final isButton = onTap != null || disabled;
 
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(end: active ? 1 : 0),
@@ -1644,6 +1663,8 @@ class _ActionChip extends StatelessWidget {
           // The name is said once, here. The glyph, the expanding text and the tooltip all
           // used to carry it too, and Narrator read it two or three times.
           child: Semantics(
+            button: isButton, // an `InkWell` does not say so (F74)
+            enabled: isButton ? !disabled : null,
             label: semanticLabel ?? text,
             child: InkWell(
               // The pill's own shape, so the focus ring is a pill too.

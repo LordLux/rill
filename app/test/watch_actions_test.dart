@@ -10,7 +10,10 @@
 /// would pass the happy-path assertion and fail only the one built to catch it.
 library;
 
+import 'dart:ui' show Tristate;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rill/data/rpc/client.dart';
@@ -141,7 +144,6 @@ void main() {
       expect(tips, contains('Sign in to save videos'));
       expect(tips.where((t) => t == 'Like' || t == 'Dislike'), isEmpty,
           reason: 'the ordinary labels are replaced, not shown alongside');
-      expect(foundOnWindows(tester).map(nameOnWindows), contains('Sign in to rate videos'), reason: 'Dislike, which has no text of its own');
 
       disposeContainer();
     });
@@ -165,6 +167,75 @@ void main() {
     });
   });
 
+  group('a screen reader on Windows', () {
+    /// Everything that it finds in the row under the video, in reading order: "name (role)".
+    List<String> row(WidgetTester tester) {
+      final area = tester.getRect(find.byWidgetPredicate((widget) => widget.runtimeType.toString() == '_Actions'));
+      Rect placeOf(SemanticsNode node) {
+        var place = node.rect;
+        for (SemanticsNode? up = node; up != null; up = up.parent) {
+          if (up.transform != null) place = MatrixUtils.transformRect(up.transform!, place);
+        }
+        return place;
+      }
+
+      return [
+        for (final node in foundOnWindows(tester))
+          if (!placeOf(node).isEmpty && area.contains(placeOf(node).topLeft) && area.inflate(0.01).contains(placeOf(node).bottomRight))
+            '${nameOnWindows(node)} (${roleOnWindows(node)}${node.getSemanticsData().flagsCollection.isEnabled == Tristate.isFalse ? ', disabled' : ''})',
+      ];
+    }
+
+    const readOuts = ['31,000,000 views (text)', '16 years ago. Dec 6, 2009 (text)'];
+
+    testWidgets('gets buttons, each once, that say what they do', (tester) async {
+      await open(tester, 'vid_reader_1');
+      expect(row(tester), [
+        ...readOuts,
+        'Like, one point one million likes (button)',
+        'Dislike (button)',
+        'Share (button)',
+        'Save to playlist (button)',
+        'Watch Later (button)',
+        'More (button)',
+      ]);
+
+      await tester.tap(find.byIcon(Icons.thumb_up_outlined));
+      await settleReal(tester);
+      expect(row(tester), contains('Remove like, one point one million likes (button)'));
+
+      await tester.tap(find.byIcon(Icons.thumb_down_outlined));
+      await settleReal(tester);
+      expect(row(tester), containsAllInOrder(['Like, one point one million likes (button)', 'Remove dislike (button)']));
+
+      disposeContainer();
+    });
+
+    testWidgets('hears which button it is that needs an account', (tester) async {
+      // The tooltips give only the reason, and two of them the same one.
+      _authStatus = AuthStatus.anonymous;
+      await open(tester, 'vid_reader_2');
+      expect(row(tester), [
+        ...readOuts,
+        'Like, one point one million likes. Sign in to rate videos (button, disabled)',
+        'Dislike. Sign in to rate videos (button, disabled)',
+        'Share (button)',
+        'Save to playlist. Sign in to save videos (button, disabled)',
+        'Watch Later. Sign in to save videos (button, disabled)',
+        'More (button)',
+      ]);
+      disposeContainer();
+    });
+
+    testWidgets('gets what cannot be pressed as text', (tester) async {
+      await open(tester, 'vid_reader_3');
+      final playback = container.read(playbackProvider.notifier);
+      playback.state = playback.state.copyWith(reportError: 'watchtime ping answered HTTP 403');
+      await tester.pump();
+      expect(row(tester).last, 'Not recording (text)');
+      disposeContainer();
+    });
+  });
 
   group('like / dislike', () {
     testWidgets('liking a video fills the thumbs-up icon', (tester) async {

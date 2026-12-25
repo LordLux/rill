@@ -462,6 +462,7 @@ class _DrawerItem extends StatelessWidget {
         // One name for the item. The two visual labels below (closed and open rail) are
         // both in the tree, so left alone Narrator read "Home Home".
         child: Semantics(
+          button: true, // an `InkWell` does not say so (F74)
           label: label,
           selected: isSelected,
           child: InkWell(

@@ -1,7 +1,8 @@
-/// The title bar's buttons as a screen reader on Windows gets them (`windows_reader.dart`, F73).
+/// The buttons around every page as a screen reader on Windows gets them (`windows_reader.dart`).
 ///
-/// They had a tooltip and no name, and Windows left them out: Tab onto the menu, back or account button said nothing,
-/// and nobody could find them otherwise. Flutter's own check of labels had passed all along.
+/// The title bar's had a tooltip and no name, and Windows left them out: Tab onto the menu, back or account button said
+/// nothing, and nobody could find them otherwise (F73). The sidebar's entries and the search button had a name, and were
+/// read as plain text (F74).
 library;
 
 import 'dart:ui' show Tristate;
@@ -21,6 +22,7 @@ import 'package:rill/ui/widgets/titlebar_button.dart';
 import 'windows_reader.dart';
 
 const _notifications = 'Notifications — not available yet';
+const _sidebar = ['Home', 'Subscriptions', 'Playlists', 'History', 'Settings'];
 
 /// An [AuthController] parked in one state.
 class _FixedAuth extends AuthController {
@@ -52,17 +54,23 @@ Future<void> pumpPage(WidgetTester tester, {bool home = false, AuthState auth = 
   await tester.pump(const Duration(milliseconds: 300));
 }
 
-/// The buttons that can be found, by name, in reading order. Nothing else on this page is marked as one.
+/// The buttons that can be found, by name, in reading order.
 Map<String, SemanticsFlags> buttons(WidgetTester tester) => {
   for (final node in foundOnWindows(tester))
-    if (node.getSemanticsData().flagsCollection.isButton) nameOnWindows(node): node.getSemanticsData().flagsCollection,
+    if (roleOnWindows(node) == 'button') nameOnWindows(node): node.getSemanticsData().flagsCollection,
 };
+
+/// The names of everything that has the keyboard's focus.
+List<String> focused(WidgetTester tester) => [
+  for (final node in foundOnWindows(tester))
+    if (node.getSemanticsData().flagsCollection.isFocused == Tristate.isTrue) nameOnWindows(node),
+];
 
 void main() {
   testWidgets('each is there, and says its name once', (tester) async {
     final semantics = tester.ensureSemantics();
     await pumpPage(tester);
-    expect(buttons(tester).keys, ['Toggle menu', 'Back', _notifications, 'Log in']);
+    expect(buttons(tester).keys, ['Toggle menu', 'Back', 'Submit search', _notifications, 'Log in', ..._sidebar]);
     await expectLater(tester, meetsGuideline(foundOnWindowsGuideline));
     semantics.dispose();
   });
@@ -70,21 +78,34 @@ void main() {
   testWidgets('on Home the back arrow is not there to be found', (tester) async {
     final semantics = tester.ensureSemantics();
     await pumpPage(tester, home: true);
-    expect(buttons(tester).keys, ['Toggle menu', _notifications, 'Log in']);
+    expect(buttons(tester).keys, ['Toggle menu', 'Submit search', _notifications, 'Log in', ..._sidebar]);
+    semantics.dispose();
+  });
+
+  testWidgets('the sidebar says the same open and closed, and which page this is', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await pumpPage(tester, home: true);
+    final widths = <double>{};
+    for (var i = 0; i < 2; i++) {
+      widths.add(tester.getSize(find.byKey(const ValueKey('home'))).width);
+      final entries = {for (final name in _sidebar) name: buttons(tester)[name]?.isSelected};
+      expect(entries, {for (final name in _sidebar) name: name == 'Home' ? Tristate.isTrue : Tristate.isFalse});
+      expect(foundOnWindows(tester).where((node) => _sidebar.contains(nameOnWindows(node))), hasLength(_sidebar.length), reason: 'each once');
+      await tester.tap(find.byTooltip('Toggle menu'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+    expect(widths, hasLength(2), reason: 'it was open once and closed once');
     semantics.dispose();
   });
 
   testWidgets('Tab puts the focus on the one that has the name', (tester) async {
     final semantics = tester.ensureSemantics();
     await pumpPage(tester);
-    List<String> focused() => [
-      for (final node in foundOnWindows(tester))
-        if (node.getSemanticsData().flagsCollection.isFocused == Tristate.isTrue) nameOnWindows(node),
-    ];
-    for (final name in ['Toggle menu', 'Back']) {
+    for (final name in ['Toggle menu', 'Back', ..._sidebar, 'Search', 'Submit search', 'Log in']) {
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump();
-      expect(focused(), [name]);
+      expect(focused(tester), [name]);
     }
     semantics.dispose();
   });
@@ -93,12 +114,7 @@ void main() {
     // Flutter does not pass this on to Windows (F73). There the words "not available yet" say it.
     final semantics = tester.ensureSemantics();
     await pumpPage(tester);
-    expect(buttons(tester).map((name, flags) => MapEntry(name, flags.isEnabled)), {
-      'Toggle menu': Tristate.isTrue,
-      'Back': Tristate.isTrue,
-      _notifications: Tristate.isFalse,
-      'Log in': Tristate.isTrue,
-    });
+    expect([for (final MapEntry(:key, :value) in buttons(tester).entries) if (value.isEnabled == Tristate.isFalse) key], [_notifications]);
     semantics.dispose();
   });
 
@@ -128,7 +144,7 @@ void main() {
   testWidgets('the account button says who is signed in', (tester) async {
     final semantics = tester.ensureSemantics();
     await pumpPage(tester, auth: const AuthState(status: AuthStatus.authenticated, accountName: 'Ada Lovelace', accountHandle: '@ada'));
-    expect(buttons(tester).keys.last, 'Ada Lovelace');
+    expect(buttons(tester).keys, contains('Ada Lovelace'));
     semantics.dispose();
   });
 
@@ -137,8 +153,7 @@ void main() {
     final semantics = tester.ensureSemantics();
     await pumpPage(tester, auth: const AuthState(status: AuthStatus.anonymous, isBusy: true));
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    expect(buttons(tester).entries.last.key, 'Log in');
-    expect(buttons(tester).entries.last.value.isEnabled, Tristate.isFalse);
+    expect(buttons(tester)['Log in']?.isEnabled, Tristate.isFalse);
     semantics.dispose();
   });
 }
