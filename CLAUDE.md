@@ -1038,18 +1038,25 @@ a screen reader or only a keyboard can use it, and check it the way `architectur
   where above would leave the panel (a thumbnail corner, a header); wrap a surface that clips in
   `TooltipBounds`; `delay:` for anything the pointer crosses often; `announce: false` where the
   control already names itself. It does **not** name its control: with `IconButton(tooltip:)` gone,
-  give the icon `semanticLabel:` (the guideline test `every tap target … has a label` fails
-  otherwise). Overlay tooltips still exist in the top bar, title bar, account menu, the watch page's
-  "Audio-only stream unavailable" warning, its view-count and date read-outs (a `ShortcutTooltip`
-  without `silent`) and the audio-mode "Show/Hide queue" — convert one if it
-  shows up in a node log, and add no new ones. **A `MenuAnchor` that can scroll out from under its
-  menu needs our own close-on-scroll listener**: its built-in one does not fire under `silky_scroll`,
-  and a menu left open while its anchor leaves is the same orphan (the queue header's, 2026-10-07;
-  `architecture.md` §2.8).
-- **Every control has one name, said once.** Merging rules that bite: a non-`container`
-  `Semantics` merges *up* into the nearest node; `container: true` makes its own; a `Focus`
-  outside a container `Semantics` puts `isFocused` on the parent's node (Narrator then reads the
-  whole row); `ReorderableListView` wraps each row in an unlabelled focusable group;
+  give the icon `semanticLabel:` (the next rule). Overlay tooltips still exist in the top bar, title
+  bar, account menu, the watch page's "Audio-only stream unavailable" warning, its view-count and
+  date read-outs (a `ShortcutTooltip` without `silent`) and the audio-mode "Show/Hide queue" —
+  convert one if it shows up in a node log, and add no new ones. **A `MenuAnchor` that can scroll out
+  from under its menu needs our own close-on-scroll listener**: its built-in one does not fire under
+  `silky_scroll`, and a menu left open while its anchor leaves is the same orphan (the queue
+  header's, 2026-10-07; `architecture.md` §2.8).
+- **Every control has one name, said once, and a tooltip is not a name.** Windows leaves out what has
+  only a tooltip and is not marked as a button: nobody can find it, and Tab onto it says nothing (the
+  title bar's menu, back and account buttons, until 2026-12-25). It also puts a tooltip *behind* a
+  label, so a control with both says it twice. Give it a label (`semanticLabel:`, or
+  `Semantics(label:)` around it) and keep the tooltip quiet (`excludeFromSemantics: true`,
+  `announce: false`). Windows is not told that a control is disabled either: the name has to say so.
+  Test with `foundOnWindowsGuideline` (`app/test/windows_reader.dart`), never Flutter's
+  `labeledTapTargetGuideline`, which takes a tooltip for a label and passes (`architecture.md`
+  F73). Merging rules that bite: a non-`container` `Semantics` merges *up* into
+  the nearest node; `container: true` makes its own; a `Focus` outside a container `Semantics` puts
+  `isFocused` on the parent's node (Narrator then reads the whole row); `ReorderableListView` wraps
+  each row in an unlabelled focusable group;
   `Image` adds "image" unless `excludeFromSemantics: true`. Spoken text goes through `ui/spoken.dart`
   (`1:05:09` is "1 hour, 5 minutes and 9 seconds", never digits). A tile's children are narrated by
   the tile (`media_tile.dart` `_narration`/`_quiet`).

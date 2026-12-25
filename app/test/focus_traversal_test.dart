@@ -31,6 +31,8 @@ import 'package:rill/ui/widgets/save_dialog.dart';
 import 'package:rill/ui/widgets/share_dialog.dart';
 import 'package:rill/ui/widgets/subscribe_button.dart';
 
+import 'windows_reader.dart';
+
 /// A name for whatever has primary focus: its tooltip, its string key, or
 /// `field` for a text field. Names, not widgets, so a failure reads as an order.
 String focused() {
@@ -303,7 +305,7 @@ void main() {
         ),
       );
       await tester.pump();
-      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(foundOnWindowsGuideline));
       semantics.dispose();
     });
 
@@ -385,7 +387,7 @@ void main() {
     testWidgets('every tap target on it has a label', (tester) async {
       final semantics = tester.ensureSemantics();
       await pumpPage(tester);
-      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(foundOnWindowsGuideline));
       semantics.dispose();
     });
 

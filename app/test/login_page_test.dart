@@ -17,6 +17,8 @@ import 'package:rill/ui/auth_controller.dart';
 import 'package:rill/ui/pages/login_page.dart';
 import 'package:rill/ui/widgets/window_controls.dart';
 
+import 'windows_reader.dart';
+
 const String emptyFeedMessage = 'YouTube returned an empty feed for this session.';
 
 /// Answers `signIn` from a script and records the header it was handed. Nothing
@@ -416,6 +418,7 @@ void main() {
       final auth = ScriptedAuth([AuthStatus.authenticated]);
       final opened = await openLogin(tester, auth, ScriptedJar([<String, String>{}]));
 
+      expect(foundOnWindows(tester).where((node) => nameOnWindows(node) == 'Cancel'), hasLength(1), reason: 'by itself, for a screen reader');
       await tester.tap(find.byTooltip('Cancel'));
       await tester.pumpAndSettle();
 
