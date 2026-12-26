@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,9 +22,11 @@ import '../playback_controller.dart';
 import '../player/action_feedback.dart';
 import '../player/controls.dart' show formatClock;
 import '../player_shell.dart' show openWatch;
+import '../spoken.dart' show spokenClock;
 import 'channel_badge.dart';
 import 'comment_composer.dart';
 import 'ignore_pointer_only.dart';
+import 'linked_text.dart';
 import 'shortcut_tooltip.dart';
 
 class CommentsSection extends ConsumerStatefulWidget {
@@ -1135,8 +1136,8 @@ class CommentTile extends ConsumerWidget {
       onBackgroundImageError: comment.authorAvatarUrl.isEmpty ? null : (_, _) {},
       radius: 16,
     );
-    // Each comment is its own Tab group — author, vote, reply, copy link, its replies
-    // toggle — so Tab finishes one comment before starting the next, instead of
+    // Each comment is its own Tab group — author, the links in the text, vote, reply, copy
+    // link, its replies toggle — so Tab finishes one comment before starting the next, instead of
     // sorting every button in the thread by where it sits on screen.
     return FocusSurface(child: _HoverScope(
       builder: (hovering) => HoverFlag(
@@ -1457,7 +1458,7 @@ class _HoverScopeState extends State<_HoverScope> {
   }
 }
 
-class _CommentText extends ConsumerStatefulWidget {
+class _CommentText extends ConsumerWidget {
   const _CommentText({required this.text, this.videoId, required this.expanded, required this.onToggle});
 
   final CommentText text;
@@ -1465,104 +1466,65 @@ class _CommentText extends ConsumerStatefulWidget {
   final bool expanded;
   final VoidCallback? onToggle;
 
-  @override
-  ConsumerState<_CommentText> createState() => _CommentTextState();
-}
-
-class _CommentTextState extends ConsumerState<_CommentText> {
-  final List<TapGestureRecognizer> _recognizers = [];
-
-  @override
-  void dispose() {
-    _disposeRecognizers();
-    super.dispose();
-  }
-
-  void _disposeRecognizers() {
-    for (final recognizer in _recognizers) {
-      recognizer.dispose();
-    }
-    _recognizers.clear();
-  }
-
-  TapGestureRecognizer? _recognizerFor(CommentCommandRun run) {
-    final isSameVideoTimestamp = run.startTimeSeconds != null && (run.videoId == null || run.videoId == widget.videoId);
+  /// What a press on [run] does. Null where the sidecar gives no target: a hashtag is coloured, and no link.
+  VoidCallback? _actionOf(CommentCommandRun run, BuildContext context, WidgetRef ref) {
+    final isSameVideoTimestamp = run.startTimeSeconds != null && (run.videoId == null || run.videoId == videoId);
     if (isSameVideoTimestamp) {
-      final r = TapGestureRecognizer()
-        ..onTap = () {
-          final target = Duration(seconds: run.startTimeSeconds!);
-          final duration = ref.read(playbackProvider).hold?.duration ?? ref.read(playbackEngineProvider).duration;
-          ref.read(actionFeedbackProvider.notifier).seekTo(
-                formatClock(target),
-                fraction: duration > Duration.zero ? target.inMilliseconds / duration.inMilliseconds : null,
-              );
-          ref.read(playbackEngineProvider).seek(target);
-        };
-      _recognizers.add(r);
-      return r;
+      return () {
+        final target = Duration(seconds: run.startTimeSeconds!);
+        final duration = ref.read(playbackProvider).hold?.duration ?? ref.read(playbackEngineProvider).duration;
+        ref.read(actionFeedbackProvider.notifier).seekTo(
+              formatClock(target),
+              fraction: duration > Duration.zero ? target.inMilliseconds / duration.inMilliseconds : null,
+            );
+        ref.read(playbackEngineProvider).seek(target);
+      };
     }
     if (run.videoId != null && run.videoId!.isNotEmpty) {
-      final id = run.videoId!;
-      final r = TapGestureRecognizer()..onTap = () => openWatch(ref, placeholderVideoItem(id));
-      _recognizers.add(r);
-      return r;
+      return () => openWatch(ref, placeholderVideoItem(run.videoId!));
     }
     if (run.url != null && run.url!.isNotEmpty) {
-      final url = run.url!;
-      final r = TapGestureRecognizer()..onTap = () => openLink(url, context: context);
-      _recognizers.add(r);
-      return r;
+      return () => openLink(run.url!, context: context);
     }
     return null;
   }
 
   @override
-  Widget build(BuildContext context) {
-    _disposeRecognizers();
-    final text = widget.text;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
     final content = text.content;
-    InlineSpan contentSpan;
-    if (text.commandRuns == null && text.styleRuns == null) {
-      contentSpan = TextSpan(text: content);
-    } else {
-      final spans = <TextSpan>[];
-      int currentOffset = 0;
-      final commands = List.of(text.commandRuns ?? <CommentCommandRun>[])..sort((a, b) => a.startIndex.compareTo(b.startIndex));
-
-      for (final run in commands) {
-        final start = run.startIndex.clamp(0, content.length);
-        final end = (run.startIndex + run.length).clamp(start, content.length);
-        if (start < currentOffset) continue;
-        if (start > currentOffset) {
-          spans.add(TextSpan(text: content.substring(currentOffset, start)));
-        }
-        final runText = content.substring(start, end);
-        final recognizer = _recognizerFor(run);
-        spans.add(
-          TextSpan(
-            text: runText,
-            style: TextStyle(color: Theme.of(context).colorScheme.primary),
-            recognizer: recognizer,
-            mouseCursor: recognizer != null ? SystemMouseCursors.click : null,
+    final pieces = <TextPiece>[];
+    int currentOffset = 0;
+    final commands = List.of(text.commandRuns ?? <CommentCommandRun>[])..sort((a, b) => a.startIndex.compareTo(b.startIndex));
+    for (final run in commands) {
+      final start = run.startIndex.clamp(0, content.length);
+      final end = (run.startIndex + run.length).clamp(start, content.length);
+      if (start < currentOffset) continue;
+      final shown = content.substring(start, end);
+      pieces
+        ..add(TextPiece(content.substring(currentOffset, start)))
+        ..add(
+          TextPiece(
+            shown,
+            style: TextStyle(color: scheme.primary),
+            onTap: _actionOf(run, context, ref),
+            spoken: spokenClock(shown),
           ),
         );
-        currentOffset = end;
-      }
-      if (currentOffset < content.length) {
-        spans.add(TextSpan(text: content.substring(currentOffset)));
-      }
-      contentSpan = TextSpan(children: spans);
+      currentOffset = end;
     }
+    pieces.add(TextPiece(content.substring(currentOffset)));
 
-    final style = TextStyle(fontSize: 14, color: Theme.of(context).colorScheme.onSurface);
-    final span = TextSpan(style: style, children: [contentSpan]);
+    final style = TextStyle(fontSize: 14, color: scheme.onSurface);
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        // Without the links: they differ in colour only, which moves nothing.
         final painter = TextPainter(
-          text: span,
+          text: TextSpan(text: content, style: style),
           maxLines: 4,
           textDirection: TextDirection.ltr,
+          textScaler: MediaQuery.textScalerOf(context),
         )..layout(maxWidth: constraints.maxWidth);
 
         final isOverflowing = painter.didExceedMaxLines;
@@ -1573,25 +1535,22 @@ class _CommentTextState extends ConsumerState<_CommentText> {
           children: [
             // Selectable, so the body is copied the way text is copied
             // everywhere else — drag to select, Ctrl+C, or right-click for the
-            // platform menu. `SelectionArea` rather than `SelectableText.rich`
-            // because the span carries `TapGestureRecognizer`s for links and
-            // timestamps, and those keep working under it.
-            NoTabSelectionArea(
-              child: RichText(
-                text: span,
-                maxLines: widget.expanded ? null : 4,
-                overflow: widget.expanded ? TextOverflow.visible : (isOverflowing ? TextOverflow.ellipsis : TextOverflow.clip),
-              ),
+            // platform menu.
+            LinkedText(
+              pieces,
+              style: style,
+              maxLines: expanded ? null : 4,
+              overflow: expanded ? TextOverflow.visible : (isOverflowing ? TextOverflow.ellipsis : TextOverflow.clip),
             ),
             if (isOverflowing)
               MouseRegion(
                 cursor: SystemMouseCursors.click,
                 child: KeyboardTap(
-                  onTap: widget.onToggle,
+                  onTap: onToggle,
                   child: Padding(
                     padding: const EdgeInsets.only(top: 4.0, bottom: 4.0, right: 16.0),
                     child: Text(
-                      widget.expanded ? 'Read less' : 'Read more',
+                      expanded ? 'Read less' : 'Read more',
                       style: TextStyle(
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                         fontSize: 13,

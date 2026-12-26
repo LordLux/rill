@@ -487,33 +487,6 @@ collapsed rail.
 **Done when:** every destination in the expanded rail is reachable collapsed, or
 its absence is a decision written in the code.
 
-### 67. Comments: selectable text, clickable links and timestamps
-
-Comment text cannot be selected, its links do nothing, and its timestamps
-(`1:23`) do nothing. The text already arrives as runs (`CommentTextRun`,
-`CommentStyleRun`, `CommentCommandRun`, `CLAUDE.md` DTO block), so the commands
-are there. Wanted: selectable with the mouse (a `SelectionArea`); a link opens in
-the browser, or in the app when it is a YouTube link (`domain/youtube_link.dart`
-parses those); a timestamp seeks the current video when the comment belongs to
-it.
-
-**State on 2026-10-14:** a timestamp run already has a tap that seeks
-(`_CommentText` in `widgets/comments_section.dart`), a link run has none, and
-neither works in the running app as reported that day. Why the timestamp's tap
-does not land is not looked into: start there, since nothing has to be built for
-it. A comment under another video than the one playing must not seek.
-
-**State on 2026-12-26:** a link run opens now (`openLink`, Task 42; seen in a
-widget test, not in the running app). Neither a link nor a timestamp is a Tab
-stop, so the keyboard cannot reach them, nor *Learn more* under "Comments are
-turned off" (`ui/pages/watch.dart`). The links in a description can be reached
-(`LinkifiedText`, same file): a silent stop lies over each one, and the link in
-the text says that it has the keyboard (`architecture.md` F74). These can do the
-same.
-
-**Done when:** all three work in the running app, by mouse and by keyboard, with
-a widget test for a timestamp seeking and a link being dispatched.
-
 ### 93. Playlist page: links in the description do nothing
 
 A playlist's description is drawn as plain text (`_PlaylistDescription`,

@@ -524,11 +524,12 @@ void main() {
         authorName: 'Linker',
         authorAvatarUrl: '',
         text: CommentText(
-          content: 'Check @synthetic and clip and site',
+          content: 'Check @synthetic and clip and site at 1:05',
           commandRuns: [
             CommentCommandRun(startIndex: 6, length: 10, url: 'https://www.youtube.com/@synthetic'),
             CommentCommandRun(startIndex: 21, length: 4, videoId: 'abcdefghijk'),
             CommentCommandRun(startIndex: 30, length: 4, url: 'https://example.test/docs'),
+            CommentCommandRun(startIndex: 38, length: 4, videoId: 'attachedVid', startTimeSeconds: 65),
           ],
         ),
         replyCount: 0,
@@ -545,7 +546,7 @@ void main() {
         if (span is TextSpan && span.recognizer != null) spans.add(span);
         return true;
       });
-      expect(spans, hasLength(3));
+      expect(spans, hasLength(4));
 
       (spans[0].recognizer! as dynamic).onTap();
       await tester.pumpAndSettle();
@@ -561,6 +562,12 @@ void main() {
       (spans[2].recognizer! as dynamic).onTap();
       await tester.pumpAndSettle();
       expect(browserUrls, ['https://example.test/docs']);
+
+      // A time in another video opens that one, and moves nothing in this one.
+      (spans[3].recognizer! as dynamic).onTap();
+      await tester.pumpAndSettle();
+      expect(env.container.read(queueProvider).current?.id, 'attachedVid');
+      expect((env.container.read(playbackEngineProvider) as FakeEngine).seeks, isEmpty);
     });
   });
 

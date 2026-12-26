@@ -1,9 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show listEquals;
-import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
-
 import 'package:async/async.dart' show StreamGroup;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -37,7 +33,7 @@ import '../video_info.dart';
 import '../../data/playback/engine.dart';
 import '../widgets/adaptive_meta_row.dart';
 import '../widgets/channel_badge.dart';
-import '../widgets/link_paragraph.dart';
+import '../widgets/linked_text.dart';
 import '../widgets/media_tile.dart';
 import '../widgets/queue_panel.dart';
 import '../account_actions.dart';
@@ -400,30 +396,23 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     return SliverToBoxAdapter(
       child: Padding(
         padding: const EdgeInsets.only(bottom: 24, left: 16),
-        child: RichText(
+        child: LinkedText(
+          [
+            // TODO only show if NOT live
+            if (detail.isLive)
+              const TextPiece('Comments are not available. This is a live stream. ')
+            else
+              const TextPiece('Comments are turned off. '),
+            // Clickable link to YouTube's help center for more information about comments being turned off.
+            TextPiece(
+              'Learn more',
+              style: TextStyle(color: scheme.primary),
+              onTap: () => openInBrowser('https://support.google.com/youtube/answer/9706180'),
+            ),
+          ],
+          style: TextStyle(color: scheme.onSurfaceVariant),
           textAlign: TextAlign.center,
-          text: TextSpan(
-            children: [
-              // TODO only show if NOT live
-              if (detail.isLive)
-                TextSpan(
-                  text: 'Comments are not available. This is a live stream.',
-                  style: TextStyle(color: scheme.onSurfaceVariant),
-                )
-              else
-                TextSpan(
-                  text: 'Comments are turned off.',
-                  style: TextStyle(color: scheme.onSurfaceVariant),
-                ),
-              // Clickable link to YouTube's help center for more information about comments being turned off.
-              TextSpan(
-                text: ' Learn more',
-                style: TextStyle(color: scheme.primary),
-                recognizer: TapGestureRecognizer()
-                  ..onTap = () => openInBrowser('https://support.google.com/youtube/answer/9706180'),
-              ),
-            ],
-          ),
+          selectable: false,
         ),
       ),
     );
@@ -1920,111 +1909,12 @@ class LinkifiedText extends StatefulWidget {
 }
 
 class LinkifiedTextState extends State<LinkifiedText> {
-  final List<TapGestureRecognizer> _recognizers = [];
-  late TextSpan _span;
-
-  /// Where each link sits in the text, for the Tab stops laid over them: a
-  /// `TextSpan` cannot take focus, so a keyboard user could not reach any link.
-  final List<({int start, int end, VoidCallback onTap})> _links = [];
-  final GlobalKey _paragraphKey = GlobalKey();
-
-  /// The stops, for the first so many links: the rest are cut off.
-  List<Rect> _stops = const [];
-
-  /// Which stop has the keyboard.
-  int? _focused;
-
-  /// Measures the links after every layout of the paragraph, not only after a build:
-  /// a description that opens grows around the same text, and brings more of them into
-  /// view. Keeps those that are actually showing — a Tab stop on text nobody can see
-  /// would be a ghost.
-  void _measureLinks() {
-    if (!mounted) return;
-    final render = _paragraphKey.currentContext?.findRenderObject();
-    if (render is! RenderParagraph || !render.hasSize) return;
-    final stops = <Rect>[];
-    for (final link in _links) {
-      final boxes = render.getBoxesForSelection(TextSelection(baseOffset: link.start, extentOffset: link.end));
-      if (boxes.isEmpty) break;
-      var rect = boxes.first.toRect();
-      for (final box in boxes.skip(1)) {
-        rect = rect.expandToInclude(box.toRect());
-      }
-      if (rect.bottom > render.size.height + 1) break;
-      stops.add(rect);
-    }
-    if (listEquals(stops, _stops)) return;
-    setState(() {
-      _stops = stops;
-      // One that goes while it has the keyboard does not report that it lost it.
-      if ((_focused ?? -1) >= stops.length) _focused = null;
-    });
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _buildSpan();
-  }
+  late List<TextLink> _links = textLinks(widget.text);
 
   @override
   void didUpdateWidget(LinkifiedText oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.text != widget.text ||
-        oldWidget.baseStyle != widget.baseStyle ||
-        oldWidget.linkStyle != widget.linkStyle) {
-      _disposeRecognizers();
-      _buildSpan();
-    }
-  }
-
-  @override
-  void dispose() {
-    _disposeRecognizers();
-    super.dispose();
-  }
-
-  void _disposeRecognizers() {
-    for (final recognizer in _recognizers) {
-      recognizer.dispose();
-    }
-    _recognizers.clear();
-  }
-
-  void _buildSpan() {
-    final List<TextSpan> spans = [];
-    _links.clear();
-    int start = 0;
-    for (final match in textLinks(widget.text)) {
-      if (match.start > start) {
-        spans.add(
-          TextSpan(
-            text: widget.text.substring(start, match.start),
-            style: widget.baseStyle,
-          ),
-        );
-      }
-      final shown = widget.text.substring(match.start, match.end);
-      void open() => _open(match.target);
-      _links.add((start: match.start, end: match.end, onTap: open));
-      final recognizer = TapGestureRecognizer()..onTap = open;
-      _recognizers.add(recognizer);
-      spans.add(
-        TextSpan(
-          text: shown,
-          style: widget.linkStyle,
-          recognizer: recognizer,
-          mouseCursor: SystemMouseCursors.click,
-        ),
-      );
-      start = match.end;
-    }
-    if (start < widget.text.length) {
-      spans.add(
-        TextSpan(text: widget.text.substring(start), style: widget.baseStyle),
-      );
-    }
-    _span = TextSpan(children: spans);
+    if (oldWidget.text != widget.text) _links = textLinks(widget.text);
   }
 
   void _open(String url) {
@@ -2038,45 +1928,23 @@ class LinkifiedTextState extends State<LinkifiedText> {
 
   @override
   Widget build(BuildContext context) {
-    final paragraph = Builder(
-      builder: (context) => LinkParagraph(
-        key: _paragraphKey,
-        text: _span,
-        maxLines: widget.maxLines,
-        overflow: widget.overflow ?? TextOverflow.clip,
-        textScaler: MediaQuery.textScalerOf(context),
-        selectionRegistrar: SelectionContainer.maybeOf(context),
-        selectionColor: DefaultSelectionStyle.of(context).selectionColor,
-        links: [for (final (i, link) in _links.indexed) (onTap: link.onTap, focused: i < _stops.length ? i == _focused : null)],
-        onLaidOut: () => WidgetsBinding.instance.addPostFrameCallback((_) => _measureLinks()),
-      ),
+    final text = widget.text;
+    final pieces = <TextPiece>[];
+    var end = 0;
+    for (final link in _links) {
+      pieces
+        ..add(TextPiece(text.substring(end, link.start)))
+        ..add(TextPiece(text.substring(link.start, link.end), style: widget.linkStyle, onTap: () => _open(link.target)));
+      end = link.end;
+    }
+    pieces.add(TextPiece(text.substring(end)));
+    final linked = LinkedText(
+      pieces,
+      style: widget.baseStyle,
+      maxLines: widget.maxLines,
+      overflow: widget.overflow ?? TextOverflow.clip,
+      selectable: widget.selectable,
     );
-    return Stack(
-      children: [
-        if (widget.selectable)
-          NoTabSelectionArea(child: paragraph)
-        else
-          MouseRegion(cursor: SystemMouseCursors.text, child: paragraph),
-        for (final (i, rect) in _stops.take(_links.length).indexed) // a new text is measured after its first frame
-          Positioned.fromRect(
-            rect: rect,
-            // Keyboard only: the pointer goes through to the span's own recognizer,
-            // so a drag that starts on a link can still select text.
-            child: IgnorePointer(
-              // The link in the text speaks for it: with a name here, it is read twice (F74).
-              child: ExcludeSemantics(
-                child: KeyboardTap(
-                  onTap: _links[i].onTap,
-                  onFocusChanged: (focused) {
-                    // Of two stops, the one that loses the keyboard could be the last to say so.
-                    if (mounted && (focused || _focused == i)) setState(() => _focused = focused ? i : null);
-                  },
-                  child: const SizedBox.expand(),
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
+    return widget.selectable ? linked : MouseRegion(cursor: SystemMouseCursors.text, child: linked);
   }
 }

@@ -1051,7 +1051,9 @@ a screen reader or only a keyboard can use it, and check it the way `architectur
   label, so a control with both says it twice. Give it a label (`semanticLabel:`, or
   `Semantics(label:)` around it) and keep the tooltip quiet (`excludeFromSemantics: true`,
   `announce: false`). A Tab stop laid over something that is read already is silent, and what lies
-  under it says that it has the keyboard (the links in a text: `widgets/link_paragraph.dart`, F74).
+  under it says that it has the keyboard. That is why a text with links in it is a `LinkedText`
+  (`widgets/linked_text.dart`, F74), and never a `RichText` with recognizers of its own: Tab passes
+  those by, and the text cannot be selected.
   Test with `foundOnWindowsGuideline` (`app/test/windows_reader.dart`), never Flutter's
   `labeledTapTargetGuideline`, which takes a tooltip for a label and passes (`architecture.md` F73).
 - **What can be pressed says that it is a button.** An `InkWell` does not: Windows reads it as plain

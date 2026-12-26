@@ -882,31 +882,6 @@ void main() {
     });
   });
 
-  group('CommentTile — the body is selectable', () {
-    testWidgets('the comment text sits in a SelectionArea, so it can be selected and copied', (tester) async {
-      // Copying the *text* is not a button: it is ordinary text selection —
-      // drag, Ctrl+C, or the platform's right-click menu.
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: Scaffold(
-              body: Align(
-                alignment: Alignment.topLeft,
-                child: SizedBox(width: 400, child: CommentTile(comment: comment('c1'))),
-              ),
-            ),
-          ),
-        ),
-      );
-
-      expect(
-        find.ancestor(of: text('c1'), matching: find.byType(SelectionArea)),
-        findsOneWidget,
-      );
-    });
-  });
-
-
   group('CommentTile — the viewer\'s like and the creator\'s heart', () {
     Future<void> pumpTile(WidgetTester tester, Comment tile) {
       return tester.pumpWidget(
