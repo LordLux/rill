@@ -1050,9 +1050,10 @@ a screen reader or only a keyboard can use it, and check it the way `architectur
   title bar's menu, back and account buttons, until 2026-12-25). It also puts a tooltip *behind* a
   label, so a control with both says it twice. Give it a label (`semanticLabel:`, or
   `Semantics(label:)` around it) and keep the tooltip quiet (`excludeFromSemantics: true`,
-  `announce: false`). Test with `foundOnWindowsGuideline` (`app/test/windows_reader.dart`), never
-  Flutter's `labeledTapTargetGuideline`, which takes a tooltip for a label and passes
-  (`architecture.md` F73).
+  `announce: false`). A Tab stop laid over something that is read already is silent, and what lies
+  under it says that it has the keyboard (the links in a text: `widgets/link_paragraph.dart`, F74).
+  Test with `foundOnWindowsGuideline` (`app/test/windows_reader.dart`), never Flutter's
+  `labeledTapTargetGuideline`, which takes a tooltip for a label and passes (`architecture.md` F73).
 - **What can be pressed says that it is a button.** An `InkWell` does not: Windows reads it as plain
   text. Put `Semantics(container: true, button: true)` around it. A row with a switch or a tick box in
   it is that switch: `toggled:` or `checked:` and no `button:`, and what is drawn goes under

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 
@@ -36,7 +37,7 @@ import '../video_info.dart';
 import '../../data/playback/engine.dart';
 import '../widgets/adaptive_meta_row.dart';
 import '../widgets/channel_badge.dart';
-import '../widgets/ignore_pointer_only.dart';
+import '../widgets/link_paragraph.dart';
 import '../widgets/media_tile.dart';
 import '../widgets/queue_panel.dart';
 import '../account_actions.dart';
@@ -1922,34 +1923,42 @@ class LinkifiedTextState extends State<LinkifiedText> {
   final List<TapGestureRecognizer> _recognizers = [];
   late TextSpan _span;
 
-  /// Where each link sits in the text, for the focus targets laid over them: a
+  /// Where each link sits in the text, for the Tab stops laid over them: a
   /// `TextSpan` cannot take focus, so a keyboard user could not reach any link.
-  final List<({int start, int end, String url})> _links = [];
+  final List<({int start, int end, VoidCallback onTap})> _links = [];
   final GlobalKey _paragraphKey = GlobalKey();
-  List<({Rect rect, String url})> _targets = const [];
 
-  /// Measures the links once the paragraph is laid out, and keeps those that are
-  /// actually showing — under `maxLines` the rest are clipped away, and a Tab stop
-  /// on text nobody can see would be a ghost.
+  /// The stops, for the first so many links: the rest are cut off.
+  List<Rect> _stops = const [];
+
+  /// Which stop has the keyboard.
+  int? _focused;
+
+  /// Measures the links after every layout of the paragraph, not only after a build:
+  /// a description that opens grows around the same text, and brings more of them into
+  /// view. Keeps those that are actually showing — a Tab stop on text nobody can see
+  /// would be a ghost.
   void _measureLinks() {
     if (!mounted) return;
     final render = _paragraphKey.currentContext?.findRenderObject();
     if (render is! RenderParagraph || !render.hasSize) return;
-    final targets = <({Rect rect, String url})>[];
+    final stops = <Rect>[];
     for (final link in _links) {
       final boxes = render.getBoxesForSelection(TextSelection(baseOffset: link.start, extentOffset: link.end));
-      if (boxes.isEmpty) continue;
+      if (boxes.isEmpty) break;
       var rect = boxes.first.toRect();
       for (final box in boxes.skip(1)) {
         rect = rect.expandToInclude(box.toRect());
       }
-      if (rect.bottom > render.size.height + 1) continue;
-      targets.add((rect: rect, url: link.url));
+      if (rect.bottom > render.size.height + 1) break;
+      stops.add(rect);
     }
-    final same = targets.length == _targets.length &&
-        [for (var i = 0; i < targets.length; i++) targets[i].rect == _targets[i].rect && targets[i].url == _targets[i].url]
-            .every((equal) => equal);
-    if (!same) setState(() => _targets = targets);
+    if (listEquals(stops, _stops)) return;
+    setState(() {
+      _stops = stops;
+      // One that goes while it has the keyboard does not report that it lost it.
+      if ((_focused ?? -1) >= stops.length) _focused = null;
+    });
   }
 
   @override
@@ -1996,9 +2005,9 @@ class LinkifiedTextState extends State<LinkifiedText> {
         );
       }
       final shown = widget.text.substring(match.start, match.end);
-      final url = match.target;
-      _links.add((start: match.start, end: match.end, url: url));
-      final recognizer = TapGestureRecognizer()..onTap = () => _open(url);
+      void open() => _open(match.target);
+      _links.add((start: match.start, end: match.end, onTap: open));
+      final recognizer = TapGestureRecognizer()..onTap = open;
       _recognizers.add(recognizer);
       spans.add(
         TextSpan(
@@ -2029,9 +2038,8 @@ class LinkifiedTextState extends State<LinkifiedText> {
 
   @override
   Widget build(BuildContext context) {
-    WidgetsBinding.instance.addPostFrameCallback((_) => _measureLinks());
     final paragraph = Builder(
-      builder: (context) => RichText(
+      builder: (context) => LinkParagraph(
         key: _paragraphKey,
         text: _span,
         maxLines: widget.maxLines,
@@ -2039,6 +2047,8 @@ class LinkifiedTextState extends State<LinkifiedText> {
         textScaler: MediaQuery.textScalerOf(context),
         selectionRegistrar: SelectionContainer.maybeOf(context),
         selectionColor: DefaultSelectionStyle.of(context).selectionColor,
+        links: [for (final (i, link) in _links.indexed) (onTap: link.onTap, focused: i < _stops.length ? i == _focused : null)],
+        onLaidOut: () => WidgetsBinding.instance.addPostFrameCallback((_) => _measureLinks()),
       ),
     );
     return Stack(
@@ -2047,18 +2057,20 @@ class LinkifiedTextState extends State<LinkifiedText> {
           NoTabSelectionArea(child: paragraph)
         else
           MouseRegion(cursor: SystemMouseCursors.text, child: paragraph),
-        for (final target in _targets)
+        for (final (i, rect) in _stops.take(_links.length).indexed) // a new text is measured after its first frame
           Positioned.fromRect(
-            rect: target.rect,
-            // For the keyboard, and a screen reader's press: the pointer goes through to the
-            // span's own recognizer, so a drag that starts on a link can still select text.
-            child: IgnorePointerOnly(
-              // Its own node: without it the name merges up, and names whatever holds the text.
-              child: Semantics(
-                container: true,
+            rect: rect,
+            // Keyboard only: the pointer goes through to the span's own recognizer,
+            // so a drag that starts on a link can still select text.
+            child: IgnorePointer(
+              // The link in the text speaks for it: with a name here, it is read twice (F74).
+              child: ExcludeSemantics(
                 child: KeyboardTap(
-                  label: target.url.startsWith('mailto:') ? 'Email ${target.url.substring(7)}' : target.url,
-                  onTap: () => _open(target.url),
+                  onTap: _links[i].onTap,
+                  onFocusChanged: (focused) {
+                    // Of two stops, the one that loses the keyboard could be the last to say so.
+                    if (mounted && (focused || _focused == i)) setState(() => _focused = focused ? i : null);
+                  },
                   child: const SizedBox.expand(),
                 ),
               ),

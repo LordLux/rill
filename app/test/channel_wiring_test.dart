@@ -231,6 +231,9 @@ List<(String?, Object?)> _routes(ProviderContainer container) => [
 
 /// Presses Tab until the node with primary focus is inside the widget matching [target],
 /// then sends Enter. Asserts the control is reachable by keyboard.
+/// The Tab stops over the links of a text. They have no name: the link in the text is what a screen reader finds.
+final Finder _linkStops = find.descendant(of: find.byType(LinkifiedText), matching: find.byType(KeyboardTap));
+
 Future<void> _tabToAndActivate(WidgetTester tester, Finder target, {int maxTabs = 40}) async {
   final targetElement = tester.element(target);
   bool reached() {
@@ -794,9 +797,8 @@ void main() {
       final env = await _mount(tester, const SizedBox(width: 320, child: PostCard(post: post)));
       await tester.pumpAndSettle();
 
-      final linkTarget = find.bySemanticsLabel('https://www.youtube.com/@linkedchan');
-      expect(linkTarget, findsOneWidget);
-      await _tabToAndActivate(tester, linkTarget);
+      expect(_linkStops, findsOneWidget);
+      await _tabToAndActivate(tester, _linkStops);
       expect(_routes(env.container), [(channelRouteName, 'https://www.youtube.com/@linkedchan')]);
       expect(browserUrls, isEmpty);
     });
@@ -856,32 +858,24 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // KeyboardTap targets sit over each visible link.
-      final chanTarget = find.bySemanticsLabel('https://www.youtube.com/@synthetic');
-      final listTarget = find.bySemanticsLabel('https://www.youtube.com/playlist?list=PL_desc_1');
-      final vidTarget = find.bySemanticsLabel('https://youtu.be/abcdefghijk');
-      final extTarget = find.bySemanticsLabel('https://example.test/page');
-      expect(chanTarget, findsOneWidget);
-      expect(listTarget, findsOneWidget);
-      expect(vidTarget, findsOneWidget);
-      expect(extTarget, findsOneWidget);
+      expect(_linkStops, findsNWidgets(4));
 
-      await _tabToAndActivate(tester, chanTarget);
+      await _tabToAndActivate(tester, _linkStops.at(0));
       expect(_routes(env.container).last, (channelRouteName, 'https://www.youtube.com/@synthetic'));
 
       rootNavigatorKey.currentState!.pop();
       await tester.pumpAndSettle();
-      await _tabToAndActivate(tester, listTarget);
+      await _tabToAndActivate(tester, _linkStops.at(1));
       expect(_routes(env.container).last, (playlistRouteName, 'PL_desc_1'));
 
       rootNavigatorKey.currentState!.pop();
       await tester.pumpAndSettle();
-      await _tabToAndActivate(tester, vidTarget);
+      await _tabToAndActivate(tester, _linkStops.at(2));
       expect(env.container.read(queueProvider).current?.id, 'abcdefghijk');
 
       rootNavigatorKey.currentState!.pop();
       await tester.pumpAndSettle();
-      await _tabToAndActivate(tester, extTarget);
+      await _tabToAndActivate(tester, _linkStops.at(3));
       expect(browserUrls, ['https://example.test/page']);
     });
 

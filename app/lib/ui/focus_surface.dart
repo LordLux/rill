@@ -120,6 +120,7 @@ class KeyboardTap extends StatelessWidget {
     this.label,
     this.borderRadius = 6,
     this.onHoverChanged,
+    this.onFocusChanged,
   });
 
   final VoidCallback? onTap;
@@ -134,10 +135,14 @@ class KeyboardTap extends StatelessWidget {
   /// Notified when the pointer enters or leaves this target.
   final ValueChanged<bool>? onHoverChanged;
 
+  /// Notified when this target gets or loses the keyboard. Not when it is taken away while it has it.
+  final ValueChanged<bool>? onFocusChanged;
+
   @override
   Widget build(BuildContext context) {
     final detector = FocusableActionDetector(
       enabled: onTap != null,
+      onFocusChange: onFocusChanged,
       mouseCursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
       actions: {
         ActivateIntent: CallbackAction<ActivateIntent>(

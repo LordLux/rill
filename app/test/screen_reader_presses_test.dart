@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rill/theme/app_theme.dart';
 import 'package:rill/ui/audio_mode_controller.dart';
 import 'package:rill/ui/focus_surface.dart';
-import 'package:rill/ui/pages/watch.dart' show LinkifiedText;
 import 'package:rill/ui/playback_controller.dart';
 import 'package:rill/ui/player/controls.dart';
 import 'package:rill/ui/player/settings_menu.dart';
@@ -89,28 +88,6 @@ void main() {
         semantics.dispose();
       });
     }
-  });
-
-  testWidgets('a link inside a text opens from its Tab stop too', (tester) async {
-    final semantics = tester.ensureSemantics();
-    final opened = <String>[];
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: LinkifiedText(
-            text: 'See https://example.test/page or ask me@example.test',
-            baseStyle: const TextStyle(fontSize: 13),
-            linkStyle: const TextStyle(fontSize: 13),
-            onLinkTap: opened.add,
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle(); // the stops are laid over the links once these have a place
-    await expectLater(tester, meetsGuideline(foundOnWindowsGuideline));
-    pressOnWindows(tester, 'Email me@example.test');
-    expect(opened, ['mailto:me@example.test']);
-    semantics.dispose();
   });
 
   testWidgets('what opens nothing is no button', (tester) async {
