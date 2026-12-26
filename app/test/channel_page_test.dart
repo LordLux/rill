@@ -16,6 +16,8 @@ import 'package:rill/ui/channel_controller.dart';
 import 'package:rill/ui/pages/channel.dart';
 import 'package:rill/ui/player_shell.dart';
 
+import 'windows_reader.dart';
+
 const _channelId = 'UCsynthetic000000000000a';
 
 VideoItem _video(String id, {bool short = false, String? channelId = _channelId, String channelName = 'Synthetic'}) => VideoItem(
@@ -275,6 +277,18 @@ void main() {
       expect(find.text('Video v1'), findsOneWidget);
       expect(find.text('Video short'), findsNothing);
       expect(find.byKey(ChannelKeys.chips), findsOneWidget);
+    });
+
+    testWidgets('a screen reader on Windows gets the tabs as buttons, and which one is open', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pump(tester);
+      // The first Home is the sidebar's.
+      List<String> tabs() => controlsOnWindows(tester).where((control) => const ['Home', 'Videos'].any((tab) => control.startsWith('$tab ('))).skip(1).toList();
+      expect(tabs(), ['Home (button, selected)', 'Videos (button)']);
+      await tester.tap(find.byKey(ChannelKeys.tab(ChannelTabKind.videos)));
+      await tester.pumpAndSettle();
+      expect(tabs(), ['Home (button)', 'Videos (button, selected)']);
+      semantics.dispose();
     });
 
     testWidgets('the tabs left out are said once', (tester) async {

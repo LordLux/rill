@@ -5,9 +5,12 @@
 /// under a plain `flutter test`.
 library;
 
+import 'dart:ui' show SemanticsAction;
+
 import 'package:flutter/gestures.dart' show PointerDeviceKind, PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rill/domain/caption_style.dart';
@@ -1075,7 +1078,130 @@ void main() {
       expect(wide.left, lessThan(narrow.left));
     });
   });
+
+  group('a screen reader on Windows', () {
+    Future<void> openPage(WidgetTester tester, SettingsPage page) async {
+      container.dispose();
+      container = ProviderContainer(
+        overrides: [
+          playbackProvider.overrideWith(FakePlayback.new),
+          playbackEngineProvider.overrideWithValue(FakeEngine()),
+          captionsProvider.overrideWith(() => _FixedCaptions(const [])),
+        ],
+      );
+      container.read(playerMenuProvider.notifier).go(page);
+      await tester.pumpWidget(host());
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('gets a row as a button, and one with a switch as that switch, once', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await openPage(tester, SettingsPage.root);
+      expect(controlsOnWindows(tester), [
+        'More options (button)',
+        'Audio Only (switch, off)',
+        'Sleep timer, Off (button)',
+        'Crop and Zoom, 100% (button)',
+        'Playback speed (button)',
+      ]);
+
+      await tester.tap(find.text('Audio Only'));
+      await tester.pump();
+      expect(controlsOnWindows(tester), contains('Audio Only (switch, on)'));
+      await tester.tap(find.byType(Switch));
+      await tester.pump();
+      expect(controlsOnWindows(tester), contains('Audio Only (switch, off)'), reason: 'the switch itself still answers to the mouse');
+      semantics.dispose();
+    });
+
+    testWidgets('finds everything that can be pressed, on every page', (tester) async {
+      final semantics = tester.ensureSemantics();
+      for (final page in SettingsPage.values) {
+        await openPage(tester, page);
+        await expectLater(tester, meetsGuideline(foundOnWindowsGuideline), reason: '$page');
+      }
+      semantics.dispose();
+    });
+
+    testWidgets('hears that the first row of a page goes back', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await openPage(tester, SettingsPage.moreOptions);
+      expect(controlsOnWindows(tester), ['Back, More options (button)', for (final label in morePlaceholders) '$label (button)']);
+      semantics.dispose();
+    });
+
+    testWidgets('gets the nine overrides as switches, which wait for Force Style', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await openPage(tester, SettingsPage.forceStyle);
+      const parts = ['Font', 'Size', 'Text Color', 'Text Opacity', 'Background Color', 'Background Opacity', 'Window Color', 'Window Opacity', 'Edge'];
+      expect(controlsOnWindows(tester), [
+        'Back, Video overrides (button)',
+        'Force Style (switch, on)',
+        for (final part in parts) 'Override $part (switch, on)',
+      ]);
+      await tester.tap(find.text('Font'));
+      await tester.pump();
+      expect(controlsOnWindows(tester), contains('Override Font (switch, off)'));
+
+      await tester.tap(find.text('Force Style'));
+      await tester.pump();
+      expect(controlsOnWindows(tester).skip(1), [
+        'Force Style (switch, off)',
+        'Override Font. Force Style is off (switch, off)',
+        for (final part in parts.skip(1)) 'Override $part. Force Style is off (switch, on)',
+      ]);
+
+      // For the keyboard too: the pointer was kept off them, and Tab was not.
+      final stops = <String>{};
+      for (var i = 0; i < 6; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        stops.addAll(_focused(tester));
+      }
+      expect(stops, {'Back, Video overrides', 'Force Style'});
+      semantics.dispose();
+    });
+
+    testWidgets("gets the caption style's choices by what they are of, and its sliders with the number that is on screen", (tester) async {
+      final semantics = tester.ensureSemantics();
+      await openPage(tester, SettingsPage.captionStyle);
+      expect(controlsOnWindows(tester).where((control) => !control.contains('olour: ')), [
+        'Back, Caption style (button)',
+        'Video overrides (button)',
+        'Font: Default (button, selected)',
+        'Font: Arial (button)',
+        'Font: Georgia (button)',
+        'Font: Courier New (button)',
+        'Font: Comic Sans MS (button)',
+        'Caption size (slider, 100%)',
+        'Text opacity (slider, Default)',
+        'Background opacity (slider, Default)',
+        'Window opacity (slider, Default)',
+        'Character edge: Default (button, selected)',
+        'Character edge: None (button)',
+        'Character edge: Drop shadow (button)',
+        'Character edge: Outline (button)',
+      ]);
+
+      // The texts beside a slider are its own to say.
+      expect(foundOnWindows(tester).map(nameOnWindows), everyElement(allOf(isNot(contains('100%')), isNot(contains('Opacity')))));
+
+      // A step up, as a screen reader takes it.
+      final size = foundOnWindows(tester).singleWhere((node) => nameOnWindows(node) == 'Caption size');
+      size.owner!.performAction(size.id, SemanticsAction.increase);
+      await tester.pump();
+      expect(controlsOnWindows(tester), contains('Caption size (slider, 105%)'));
+      expect(find.text('105%'), findsOneWidget);
+      semantics.dispose();
+    });
+  });
 }
+
+/// The names of everything that has the keyboard's focus.
+List<String> _focused(WidgetTester tester) => [
+  for (final node in foundOnWindows(tester))
+    if (isFocusedOnWindows(node)) nameOnWindows(node).replaceAll('\n', ', '),
+];
 
 /// A `CaptionsController` that never talks to a sidecar.
 class _FixedCaptions extends CaptionsController {

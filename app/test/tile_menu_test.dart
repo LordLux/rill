@@ -18,6 +18,8 @@ import 'package:rill/ui/queue_controller.dart';
 import 'package:rill/ui/widgets/media_tile.dart';
 import 'package:rill/ui/widgets/save_dialog.dart';
 
+import 'windows_reader.dart';
+
 const TileSpec spec = TileSpec(
   title: 'A video',
   thumbnailUrl: 'https://i.ytimg.com/vi/aaaaaaaaaaa/hq.jpg',
@@ -271,6 +273,40 @@ void main() {
       expect(button().onPressed, isNotNull);
       expect((button().icon as Icon).semanticLabel, 'Watch later');
       expect((button().icon as Icon).color!.a, closeTo(1.0, 0.01));
+    });
+  });
+
+  group('a screen reader on Windows', () {
+    Future<List<String>> entries(WidgetTester tester, AuthStatus auth) async {
+      await tester.pumpWidget(harness(TileFor(video()), auth: auth));
+      await openMenu(tester);
+      final [tile, ...menu, button] = controlsOnWindows(tester);
+      expect([tile, button], [startsWith('Video, A video'), 'More actions (button)']);
+      return menu;
+    }
+
+    testWidgets('gets the entries as buttons', (tester) async {
+      final semantics = tester.ensureSemantics();
+      expect(await entries(tester, AuthStatus.authenticated), [
+        'Add to queue (button)',
+        'Save to Watch Later (button)',
+        'Save to playlist… (button)',
+        'Share (button)',
+      ]);
+      semantics.dispose();
+    });
+
+    testWidgets('hears from the entry itself that it needs an account', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final heard = await entries(tester, AuthStatus.anonymous);
+      expect(heard, [
+        'Add to queue (button)',
+        'Save to Watch Later, Sign in to save videos (button)',
+        'Save to playlist…, Sign in to save videos (button)',
+        'Share (button)',
+      ]);
+      expect(foundOnWindows(tester).where((node) => nameOnWindows(node).contains('Sign in to save videos')), hasLength(2), reason: 'each once');
+      semantics.dispose();
     });
   });
 

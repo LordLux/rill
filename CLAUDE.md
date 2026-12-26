@@ -1054,11 +1054,14 @@ a screen reader or only a keyboard can use it, and check it the way `architectur
   Test with `foundOnWindowsGuideline` (`app/test/windows_reader.dart`), never Flutter's
   `labeledTapTargetGuideline`, which takes a tooltip for a label and passes (`architecture.md` F73).
 - **What can be pressed says that it is a button.** An `InkWell` does not: Windows reads it as plain
-  text. Put `Semantics(button: true)` around it, or `MergeSemantics` without `button` around a row
-  with a checkbox or a switch in it. The name of a Material button (`IconButton`, `FilledButton`)
-  goes *into* it (`semanticLabel:` on its icon); a `Semantics(label:)` around it names something else.
-  `roleOnWindows` in the same test file says what Windows makes of it (`architecture.md` F74, with
-  the places that still have this).
+  text. Put `Semantics(container: true, button: true)` around it. A row with a switch or a tick box in
+  it is that switch: `toggled:` or `checked:` and no `button:`, and what is drawn goes under
+  `ExcludeSemantics` and `ExcludeFocus` (`_MenuRow`, `_SaveRow`). A Material button and a
+  `MenuItemButton` are items of their own: the name goes *into* one (`semanticLabel:` on its icon or
+  its spinner), and `button: true` into a menu entry. A `Slider` takes `label:`,
+  `semanticFormatterCallback:` and `showValueIndicator: ShowValueIndicator.never` (without it, a
+  bubble shows the label). Test with `controlsOnWindows` (same file), which lists what a listener
+  gets (`architecture.md` F74).
 - **Merging rules that bite:** a non-`container` `Semantics` merges *up* into the nearest node;
   `container: true` makes its own; a `Focus` outside a container `Semantics` puts `isFocused` on the
   parent's node (Narrator then reads the whole row); `ReorderableListView` wraps each row in an

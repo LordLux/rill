@@ -1527,8 +1527,9 @@ class _TileMoreButtonState extends ConsumerState<_TileMoreButton> {
     KeyboardNavigation.focusAfterOpen(_firstItemFocus, stillWanted: () => mounted && controller.isOpen);
   }
 
+  /// The tooltip is for the eyes: the entry's own name gives the reason too.
   Widget _withBlocker(String? blocker, Widget child) =>
-      blocker == null ? child : ShortcutTooltip(label: blocker, child: child);
+      blocker == null ? child : ShortcutTooltip(label: blocker, announce: false, child: child);
 
   @override
   Widget build(BuildContext context) {
@@ -1596,9 +1597,15 @@ class _TileMoreButtonState extends ConsumerState<_TileMoreButton> {
                   child: Icon(widget.items[i].icon),
                 ),
                 onPressed: blockers[i] == null ? widget.items[i].onPressed : null,
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 16),
-                  child: Text(widget.items[i].label),
+                child: Semantics(
+                  button: true, // in here: a menu entry is an item of its own, and no button on Windows (F74)
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 16),
+                    child: Text(
+                      widget.items[i].label,
+                      semanticsLabel: blockers[i] == null ? null : '${widget.items[i].label}, ${blockers[i]}',
+                    ),
+                  ),
                 ),
               )),
             ),

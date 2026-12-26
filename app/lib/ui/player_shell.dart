@@ -677,112 +677,119 @@ class MiniPlayer extends ConsumerWidget {
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 380),
-        child: InkWell(
-          onTap: () => showWatchPage(ref),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  SizedBox(
-                    width: 96,
-                    height: 54,
-                    child: ColoredBox(
-                      color: theme.tokens.scrim,
-                      child: ref.watch(audioModeProvider)
-                          ? AudioArtSurface(thumbnailUrl: item.thumbnailUrl, scrim: false, iconSize: 24)
-                          : Stack(fit: StackFit.expand, children: [engine.videoSurface(), const VideoLoadCover()]),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          item.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 13, color: scheme.onSurface),
-                        ),
-                        // The sleep timer's note takes the channel's line for a few seconds after it
-                        // fired (Task 38): there is no control bar here to show it in.
-                        // Announced once as it appears, like the bar's own note (`SleepNoteView`).
-                        Builder(
-                          builder: (context) {
-                            final note = ref.watch(sleepNoteProvider);
-                            // The waiting screen's label is not here to say it.
-                            final trailer = playback.trailer?.stage == TrailerStage.onScreen;
-                            final line = Text(
-                              note ?? (trailer ? 'Trailer · ${item.channelName}' : item.channelName),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-                            );
-                            if (note == null) return line;
-                            return Semantics(container: true, liveRegion: true, label: note, child: ExcludeSemantics(child: line));
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                  // Left of its icon: the miniplayer clips what hangs above it.
-                  // A button here too: it opens the watch page with the timer page up.
-                  SleepTimerIndicator(
-                    side: TooltipSide.left,
-                    color: scheme.onSurfaceVariant,
-                    onPressed: () {
-                      showWatchPage(ref);
-                      ref.read(playerMenuProvider.notifier).go(SettingsPage.sleepTimer);
-                    },
-                  ),
-                  StreamBuilder<bool>(
-                    stream: engine.playingStream,
-                    initialData: engine.playing,
-                    builder: (context, snapshot) => IconButton(
-                      mouseCursor: SystemMouseCursors.click,
-                      // `semanticLabel`, not `tooltip:` — this sits above the `Navigator`,
-                      // which has no `Overlay` to host one (architecture.md §2.8).
-                      icon: Icon(
-                        (snapshot.data ?? false) ? Icons.pause : Icons.play_arrow,
-                        color: scheme.onSurface,
-                        semanticLabel: (snapshot.data ?? false) ? 'Pause' : 'Play',
+        child: Semantics(
+          container: true,
+          button: true, // an `InkWell` does not say so (F74)
+          child: InkWell(
+            onTap: () => showWatchPage(ref),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    SizedBox(
+                      width: 96,
+                      height: 54,
+                      child: ColoredBox(
+                        color: theme.tokens.scrim,
+                        child: ref.watch(audioModeProvider)
+                            ? AudioArtSurface(thumbnailUrl: item.thumbnailUrl, scrim: false, iconSize: 24)
+                            : Stack(fit: StackFit.expand, children: [engine.videoSurface(), const VideoLoadCover()]),
                       ),
-                      // Nothing to play in a premiere, a members-only video or a
-                      // failure — the controller would ignore the press anyway.
-                      onPressed: playback.isUnplayable ? null : () => ref.read(playbackProvider.notifier).togglePlayPause(),
                     ),
-                  ),
-                  IconButton(
-                    mouseCursor: SystemMouseCursors.click,
-                    icon: Icon(Icons.close, color: scheme.onSurfaceVariant, semanticLabel: 'Close'),
-                    onPressed: () => ref.read(playbackProvider.notifier).stop(),
-                  ),
-                ],
-              ),
-              StreamBuilder<Duration>(
-                stream: engine.positionStream,
-                initialData: engine.position,
-                builder: (context, snapshot) {
-                  final hold = playback.hold;
-                  final duration = hold?.duration ?? engine.duration;
-                  final position = hold?.position ?? snapshot.data ?? Duration.zero;
-                  // A live stream has no length: what the engine calls one is how far it has read (F69).
-                  final live = playback.source != null && playback.source!.durationMs == null;
-                  final value = live
-                      ? 1.0
-                      : duration > Duration.zero
-                      ? position.inMilliseconds / duration.inMilliseconds
-                      : 0.0;
-                  return LinearProgressIndicator(
-                    value: value.clamp(0.0, 1.0),
-                    minHeight: 2,
-                    backgroundColor: scheme.surfaceContainerHighest,
-                  );
-                },
-              ),
-            ],
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            item.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 13, color: scheme.onSurface),
+                          ),
+                          // The sleep timer's note takes the channel's line for a few seconds after it
+                          // fired (Task 38): there is no control bar here to show it in.
+                          // Announced once as it appears, like the bar's own note (`SleepNoteView`).
+                          Builder(
+                            builder: (context) {
+                              final note = ref.watch(sleepNoteProvider);
+                              // The waiting screen's label is not here to say it.
+                              final trailer = playback.trailer?.stage == TrailerStage.onScreen;
+                              final line = Text(
+                                note ?? (trailer ? 'Trailer · ${item.channelName}' : item.channelName),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                              );
+                              if (note == null) return line;
+                              return Semantics(container: true, liveRegion: true, label: note, child: ExcludeSemantics(child: line));
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                    // Left of its icon: the miniplayer clips what hangs above it.
+                    // A button here too: it opens the watch page with the timer page up.
+                    SleepTimerIndicator(
+                      side: TooltipSide.left,
+                      color: scheme.onSurfaceVariant,
+                      onPressed: () {
+                        showWatchPage(ref);
+                        ref.read(playerMenuProvider.notifier).go(SettingsPage.sleepTimer);
+                      },
+                    ),
+                    StreamBuilder<bool>(
+                      stream: engine.playingStream,
+                      initialData: engine.playing,
+                      builder: (context, snapshot) => IconButton(
+                        mouseCursor: SystemMouseCursors.click,
+                        // `semanticLabel`, not `tooltip:` — this sits above the `Navigator`,
+                        // which has no `Overlay` to host one (architecture.md §2.8).
+                        icon: Icon(
+                          (snapshot.data ?? false) ? Icons.pause : Icons.play_arrow,
+                          color: scheme.onSurface,
+                          semanticLabel: (snapshot.data ?? false) ? 'Pause' : 'Play',
+                        ),
+                        // Nothing to play in a premiere, a members-only video or a
+                        // failure — the controller would ignore the press anyway.
+                        onPressed: playback.isUnplayable ? null : () => ref.read(playbackProvider.notifier).togglePlayPause(),
+                      ),
+                    ),
+                    IconButton(
+                      mouseCursor: SystemMouseCursors.click,
+                      icon: Icon(Icons.close, color: scheme.onSurfaceVariant, semanticLabel: 'Close'),
+                      onPressed: () => ref.read(playbackProvider.notifier).stop(),
+                    ),
+                  ],
+                ),
+                StreamBuilder<Duration>(
+                  stream: engine.positionStream,
+                  initialData: engine.position,
+                  builder: (context, snapshot) {
+                    final hold = playback.hold;
+                    final duration = hold?.duration ?? engine.duration;
+                    final position = hold?.position ?? snapshot.data ?? Duration.zero;
+                    // A live stream has no length: what the engine calls one is how far it has read (F69).
+                    final live = playback.source != null && playback.source!.durationMs == null;
+                    final value = live
+                        ? 1.0
+                        : duration > Duration.zero
+                        ? position.inMilliseconds / duration.inMilliseconds
+                        : 0.0;
+                    // Drawn only: what it says ("35") would be the button's, and change all the time.
+                    return ExcludeSemantics(
+                      child: LinearProgressIndicator(
+                        value: value.clamp(0.0, 1.0),
+                        minHeight: 2,
+                        backgroundColor: scheme.surfaceContainerHighest,
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       ),

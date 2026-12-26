@@ -643,6 +643,8 @@ class _TabButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Semantics(
+      container: true,
+      button: true, // an `InkWell` does not say so (F74)
       selected: selected,
       child: InkWell(
         onTap: onTap,

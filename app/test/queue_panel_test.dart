@@ -21,6 +21,8 @@ import 'package:rill/ui/queue_controller.dart';
 import 'package:rill/ui/widgets/queue_panel.dart';
 import 'package:rill/ui/widgets/shortcut_tooltip.dart';
 
+import 'windows_reader.dart';
+
 VideoItem video(String id) => VideoItem(
       kind: 'video',
       id: id,
@@ -177,6 +179,24 @@ void main() {
     final bubble = find.text('Remove');
     expect(bubble, findsOneWidget);
     expect(tester.getTopRight(bubble).dx, lessThanOrEqualTo(tester.getTopLeft(remove).dx), reason: 'to the left of the X');
+  });
+
+  testWidgets('a screen reader on Windows gets the header as one button that is open or closed, and the X by its name', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await pumpPanel(tester, ['a', 'b', 'c']);
+    List<String> header() => controlsOnWindows(tester).takeWhile((control) => !control.startsWith('Video')).toList();
+    expect(header(), ['Next: Video b, 1 / 3. Collapse queue (button, open)', 'Clear (button)', 'Collapse queue (button)']);
+    expect(controlsOnWindows(tester), isNot(contains(startsWith('Remove'))), reason: 'only under the pointer, or with the focus in the row');
+
+    await mouse.moveTo(tester.getCenter(rowFor('b')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(controlsOnWindows(tester).where((control) => control.startsWith('Remove')), ['Remove from queue (button)']);
+
+    await tester.tap(find.text('Next: Video b'));
+    await tester.pumpAndSettle();
+    expect(header(), ['Next: Video b, 1 / 3. Expand queue (button, closed)', 'Expand queue (button)']);
+    semantics.dispose();
   });
 
   testWidgets('the row slides out before the queue changes', (tester) async {
@@ -443,6 +463,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
       await tester.pumpAndSettle();
       expect(find.text('Go to Playlist'), findsOneWidget, reason: 'the context-menu key on the focused header');
+      expect(controlsOnWindows(tester), containsAllInOrder(['Go to Playlist (button)', 'Copy link (button)']), reason: 'and a screen reader gets buttons');
     });
 
     testWidgets('Copy link puts the playlist\'s own address on the clipboard and says so', (tester) async {

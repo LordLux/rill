@@ -8,6 +8,7 @@ import 'package:silky_scroll/silky_scroll.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../domain/feed_item.dart';
+import '../spoken.dart';
 
 Future<void> showShareDialog(BuildContext context, VideoItem item, {Duration position = Duration.zero}) {
   return showDialog<void>(
@@ -140,6 +141,7 @@ class _ShareDialogState extends State<ShareDialog> {
     final targets = <Widget>[
       _ShareTarget(
         label: 'Embed',
+        spoken: 'Copy embed code',
         icon: Icons.code,
         onTap: () => _copy(_embed, 'Embed code copied'),
       ),
@@ -230,6 +232,7 @@ class _ShareDialogState extends State<ShareDialog> {
       ),
       _ShareTarget(
         label: 'Email',
+        spoken: 'Send by email',
         icon: Icons.mail_outline,
         onTap: () => _openInBrowser(
           'mailto:?subject=${Uri.encodeComponent(title)}&body=${Uri.encodeComponent(_link)}',
@@ -362,18 +365,19 @@ class _ShareDialogState extends State<ShareDialog> {
                         const SizedBox(width: 8),
                         // The one white thing in the dialog, same as the mock and
                         // the same role the pills go to when they are on.
-                        Semantics(
-                          label: 'Copy link',
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4.5),
-                            child: FilledButton(
-                              onPressed: _copyLink,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: scheme.inverseSurface,
-                                foregroundColor: scheme.onInverseSurface,
-                                minimumSize: const Size(0, 32),
-                                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                              ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4.5),
+                          child: FilledButton(
+                            onPressed: _copyLink,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: scheme.inverseSurface,
+                              foregroundColor: scheme.onInverseSurface,
+                              minimumSize: const Size(0, 32),
+                              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                            ),
+                            // The name goes in the button: around it, the dialog got it.
+                            child: Semantics(
+                              label: 'Copy link',
                               child: ExcludeSemantics(
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
@@ -411,27 +415,37 @@ class _ShareDialogState extends State<ShareDialog> {
                 // to offer when the thing being shared is not the thing playing.
                 if (widget.position > Duration.zero) ...[
                   const SizedBox(height: 10),
-                  InkWell(
-                    borderRadius: BorderRadius.only(bottomLeft: Radius.circular(8), bottomRight: Radius.circular(8)),
-                    onTap: () => setState(() => _startAt = !_startAt),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-                      child: Row(
-                        children: [
-                          Checkbox(
-                            value: _startAt,
-                            visualDensity: VisualDensity.compact,
-                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            onChanged: (next) => setState(() => _startAt = next ?? false),
+                  // The row is the checkbox, to Tab to and to hear; the box in it is for the eyes and the mouse.
+                  Semantics(
+                    container: true,
+                    checked: _startAt,
+                    label: 'Start at ${spokenDuration(widget.position)}',
+                    child: InkWell(
+                      borderRadius: BorderRadius.only(bottomLeft: Radius.circular(8), bottomRight: Radius.circular(8)),
+                      onTap: () => setState(() => _startAt = !_startAt),
+                      child: ExcludeSemantics(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+                          child: Row(
+                            children: [
+                              ExcludeFocus(
+                                child: Checkbox(
+                                  value: _startAt,
+                                  visualDensity: VisualDensity.compact,
+                                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  onChanged: (next) => setState(() => _startAt = next ?? false),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text('Start at', style: TextStyle(fontSize: 13, color: scheme.onSurface)),
+                              const SizedBox(width: 8),
+                              Text(
+                                _formatDuration(widget.position),
+                                style: TextStyle(fontSize: 13, color: scheme.primary),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 8),
-                          Text('Start at', style: TextStyle(fontSize: 13, color: scheme.onSurface)),
-                          const SizedBox(width: 8),
-                          Text(
-                            _formatDuration(widget.position),
-                            style: TextStyle(fontSize: 13, color: scheme.primary),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -457,6 +471,7 @@ String _formatDuration(Duration d) {
 class _ShareTarget extends StatefulWidget {
   const _ShareTarget({
     required this.label,
+    this.spoken,
     this.icon,
     this.iconBuilder,
     this.hoverColor,
@@ -464,6 +479,9 @@ class _ShareTarget extends StatefulWidget {
   });
 
   final String label;
+
+  /// What a screen reader says, where it is not "Send to" and the label: "X" alone says nothing.
+  final String? spoken;
   final IconData? icon;
   final Widget Function(Color color, bool isHovered)? iconBuilder;
   final Color? hoverColor;
@@ -503,7 +521,9 @@ class _ShareTargetState extends State<_ShareTarget> {
               // The name is given once, on the button; the glyph and the caption below it
               // are pictures of it.
               child: Semantics(
-                label: widget.label,
+                container: true,
+                button: true,
+                label: widget.spoken ?? 'Send to ${widget.label}',
                 child: InkWell(
                   customBorder: const CircleBorder(), // the focus ring is a circle too
                   onHover: (hovered) => setState(() => _isHovered = hovered),

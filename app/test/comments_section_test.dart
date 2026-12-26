@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'dart:ui' show Tristate;
-
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsAction, SemanticsNode;
@@ -82,6 +80,14 @@ class FakeCommentsSource implements CommentsSource {
 
   @override
   Future<void> rate(String params) => _record('rate', params);
+}
+
+/// Replies that wait for the test to let them go.
+class _SlowReplies extends FakeCommentsSource {
+  final sent = Completer<void>();
+
+  @override
+  Future<void> reply(String replyParams, String text) => sent.future;
 }
 
 Comment comment(
@@ -389,9 +395,8 @@ void main() {
       );
       await tester.pump();
 
-      // The button has the name; before, it was nameless and the name sat on the comment.
-      final button = tester.getSemantics(find.bySemanticsLabel('Show 2 replies'));
-      expect(button.getSemanticsData().flagsCollection.isButton, isNot(Tristate.isFalse));
+      // The button has the name, once; before, it was nameless and the name sat on the comment, then on a group around it.
+      expect(controlsOnWindows(tester).where((control) => control.contains('repl')), ['Show 2 replies (button)']);
       final commentNode = tester.getSemantics(find.bySemanticsLabel(RegExp('^(?!Show 2 replies).*', dotAll: true)).first);
       expect(commentNode.label, isNot(contains('Show 2 replies')));
       expect(find.bySemanticsLabel(RegExp('Show 2 replies')), findsOneWidget, reason: 'said once');
@@ -541,6 +546,26 @@ void main() {
       await scrollTo(tester, bottom: false);
 
       expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'half typed');
+    });
+
+    testWidgets('Reply has a name while the reply is being sent too', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final source = _SlowReplies();
+      await tester.pumpWidget(section(source));
+      source.issued.single.completer.complete(CommentsResult(items: [comment('t1', replyParams: 'REPLY')]));
+      await tester.pump();
+      await tester.tap(find.text('Reply'));
+      await tester.pump();
+      await tester.enterText(find.widgetWithText(TextField, 'Add a reply...'), 'hello');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Reply'));
+      await tester.pump();
+      expect(controlsOnWindows(tester), contains('Sending reply (button)'));
+      source.sent.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(controlsOnWindows(tester), isNot(contains(startsWith('Sending'))));
+      semantics.dispose();
     });
 
     testWidgets("'Read more' stays open after scrolling away and back", (tester) async {

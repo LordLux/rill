@@ -833,18 +833,22 @@ class _ShelfChevronState extends State<_ShelfChevron> {
           color: Colors.transparent,
           shape: const CircleBorder(),
           clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: widget.onPressed,
-            mouseCursor: SystemMouseCursors.click,
-            hoverColor: widget.tint.onSurface.withValues(alpha: 0.1),
-            child: SizedBox(
-              width: 36,
-              height: 36,
-              child: Icon(
-                widget.backwards ? Icons.chevron_left : Icons.chevron_right,
-                size: 22,
-                color: widget.tint.onSurface,
-                semanticLabel: widget.backwards ? 'Earlier videos' : 'More videos',
+          child: Semantics(
+            container: true,
+            button: true,
+            child: InkWell(
+              onTap: widget.onPressed,
+              mouseCursor: SystemMouseCursors.click,
+              hoverColor: widget.tint.onSurface.withValues(alpha: 0.1),
+              child: SizedBox(
+                width: 36,
+                height: 36,
+                child: Icon(
+                  widget.backwards ? Icons.chevron_left : Icons.chevron_right,
+                  size: 22,
+                  color: widget.tint.onSurface,
+                  semanticLabel: widget.backwards ? 'Earlier videos' : 'More videos',
+                ),
               ),
             ),
           ),

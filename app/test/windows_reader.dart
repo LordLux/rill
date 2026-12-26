@@ -7,7 +7,7 @@
 /// the tooltip behind the label, so a control that has both says the same thing twice.
 ///
 /// Read in Flutter 3.44.9: `SetRoleFromFlutterUpdate` and `SetStateFromFlutterUpdate` in `accessibility_bridge.cc`,
-/// `get_accName` in `ax_platform_node_win.cc`. `architecture.md` F73.
+/// `get_accName` in `ax_platform_node_win.cc`. `architecture.md` F73, F74.
 library;
 
 import 'dart:ui' show CheckedState, SemanticsAction, Tristate;
@@ -47,15 +47,42 @@ List<SemanticsNode> foundOnWindows(WidgetTester tester) => [
     if (!leftOutOnWindows(node)) node,
 ];
 
-/// Everything that can be pressed, and everything that a tooltip explains, is there for a screen reader on Windows
-/// and has a name.
+/// Whether [node] has the keyboard.
+bool isFocusedOnWindows(SemanticsNode node) => node.getSemanticsData().flagsCollection.isFocused == Tristate.isTrue;
+
+/// Every control, in reading order, as a listener gets it: its name, what it is, and its state. `Audio Only (switch, off)`.
+/// What Tab reaches is one whatever it is called, so one that is read as text shows up as `Filters (text)`.
+/// One that is switched off sounds like any other: Windows is not told, so its name has to say it.
+List<String> controlsOnWindows(WidgetTester tester) => [
+  for (final node in foundOnWindows(tester))
+    if (node.getSemanticsData().flagsCollection.isFocused != Tristate.none || !_notControls.contains(roleOnWindows(node))) _said(node),
+];
+
+const _notControls = ['heading', 'picture', 'group', 'text'];
+
+String _said(SemanticsNode node) {
+  final data = node.getSemanticsData();
+  final flags = data.flagsCollection;
+  final states = [
+    roleOnWindows(node),
+    if (flags.isSelected == Tristate.isTrue) 'selected',
+    if (flags.isChecked != CheckedState.none) flags.isChecked == CheckedState.isTrue ? 'ticked' : 'not ticked',
+    if (flags.isToggled != Tristate.none) flags.isToggled == Tristate.isTrue ? 'on' : 'off',
+    if (flags.isExpanded != Tristate.none) flags.isExpanded == Tristate.isTrue ? 'open' : 'closed',
+    if (data.value.isNotEmpty) data.value,
+  ];
+  return '${nameOnWindows(node).replaceAll('\n', ', ')} (${states.join(', ')})';
+}
+
+/// Everything that can be pressed, that Tab reaches or that a tooltip explains is there for a screen reader on Windows
+/// and has a name. What Tab reaches and can be pressed says what it is too: text and a group say nothing of a press.
 const AccessibilityGuideline foundOnWindowsGuideline = _FoundOnWindows();
 
 class _FoundOnWindows extends AccessibilityGuideline {
   const _FoundOnWindows();
 
   @override
-  String get description => 'Everything that can be pressed or has a tooltip can be found with a screen reader on Windows';
+  String get description => 'Everything that can be pressed, that Tab reaches or that has a tooltip can be found by name with a screen reader on Windows, and says what it is';
 
   @override
   Evaluation evaluate(WidgetTester tester) {
@@ -64,11 +91,15 @@ class _FoundOnWindows extends AccessibilityGuideline {
       final data = node.getSemanticsData();
       if (data.flagsCollection.isHidden || data.flagsCollection.isTextField) continue;
       final pressable = data.hasAction(SemanticsAction.tap) || data.hasAction(SemanticsAction.longPress);
-      if (!pressable && data.tooltip.isEmpty) continue;
+      final reached = data.flagsCollection.isFocused != Tristate.none;
+      if (!pressable && !reached && data.tooltip.isEmpty) continue;
       if (leftOutOnWindows(node)) {
         result += Evaluation.fail('$node: Windows leaves this out: it has no label, and a tooltip is none\n');
       } else if (nameOnWindows(node).isEmpty) {
         result += Evaluation.fail('$node: this has no name\n');
+      }
+      if (pressable && reached && _notControls.contains(roleOnWindows(node))) {
+        result += Evaluation.fail('$node: Windows reads this as ${roleOnWindows(node)}: nothing says that it can be pressed\n');
       }
     }
     return result;

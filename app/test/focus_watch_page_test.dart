@@ -310,6 +310,7 @@ void main() {
       final semantics = tester.ensureSemantics();
       await openWatch(tester, alsoQueue: ['vid-2']);
       await expectLater(tester, meetsGuideline(foundOnWindowsGuideline));
+      expect(controlsOnWindows(tester), contains(matches(r'^Seek \(slider, .* of .*\)$')));
       semantics.dispose();
       finish();
     });
@@ -969,7 +970,7 @@ void main() {
         } else {
           expect(lap.length, greaterThan(toggle + 1), reason: 'an open queue follows its toggle: $lap');
         }
-        expect(foundOnWindows(tester).map(nameOnWindows), contains(hidden ? 'Show queue' : 'Hide queue'), reason: 'and a screen reader finds the toggle');
+        expect(controlsOnWindows(tester), contains(hidden ? 'Show queue (button)' : 'Hide queue (button)'), reason: 'and a screen reader finds the toggle');
         finish();
       });
     }

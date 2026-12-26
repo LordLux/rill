@@ -12,6 +12,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rill/ui/auth_controller.dart';
 import 'package:rill/ui/widgets/account_button.dart';
 
+import 'windows_reader.dart';
+
 /// An [AuthController] parked in one state, so a widget test can pump any of
 /// them without a round trip.
 class _FixedAuth extends AuthController {
@@ -74,6 +76,27 @@ void main() {
     expect(find.text('Ada Lovelace'), findsWidgets);
     expect(find.text('@ada'), findsOneWidget);
     expect(find.text('Sign out'), findsOneWidget);
+  });
+
+  testWidgets('a screen reader on Windows gets its entries as buttons, and the way back from a page', (tester) async {
+    final semantics = tester.ensureSemantics();
+    tester.view.physicalSize = const Size(1200, 1400); // all of it in sight
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pumpWith(tester, signedIn);
+    await tester.tap(find.byTooltip('Ada Lovelace'));
+    await tester.pumpAndSettle();
+    const entries = [
+      'View your channel', 'Google Account', 'Switch account', 'Sign out', //
+      'Appearance, Dark', 'Display language, English', 'Restricted Mode, Off', 'Location', 'Keyboard shortcuts', //
+      'Settings', 'Check for updates', 'Help', 'Send feedback',
+    ];
+    expect(controlsOnWindows(tester), containsAllInOrder([for (final entry in entries) '$entry (button)']));
+
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+    expect(controlsOnWindows(tester), contains('Back, Appearance (button)'));
+    semantics.dispose();
   });
 
   testWidgets('the menu is reachable by the account name as a tooltip', (tester) async {

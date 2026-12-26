@@ -6,6 +6,8 @@
 /// eventually, real unsubscribe/notification endpoints) stop being stubs.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +17,8 @@ import 'package:rill/ui/auth_controller.dart';
 import 'package:rill/theme/accent.dart';
 import 'package:rill/theme/app_theme.dart';
 import 'package:rill/ui/widgets/subscribe_button.dart';
+
+import 'windows_reader.dart';
 
 /// An [AuthController] parked in one state. The button gates itself on auth
 /// now — subscribing needs an account — so a harness has to say who is watching
@@ -120,6 +124,30 @@ void main() {
     expect(find.text('None'), findsOneWidget);
     expect(find.text('Unsubscribe'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a screen reader on Windows gets its entries as buttons, and which level is set', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(_harness(const SubscribeButton(channelId: 'chan_reader', initiallySubscribed: true)));
+    await tester.pump();
+    await tester.tap(find.text('Subscribed'));
+    await tester.pumpAndSettle();
+    expect(controlsOnWindows(tester), ['All (button)', 'Personalized (button, selected)', 'None (button)', 'Unsubscribe (button)', 'Subscribed (button)']);
+    semantics.dispose();
+  });
+
+  testWidgets('it has a name while it is working too', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final answer = Completer<bool>();
+    await tester.pumpWidget(_harness(SubscribeButton(channelId: 'chan_busy', onSubscribe: (_) => answer.future)));
+    await tester.pump();
+    await tester.tap(find.text('Subscribe'));
+    await tester.pump();
+    expect(controlsOnWindows(tester), ['Subscribing (button)']);
+    answer.complete(true);
+    await tester.pumpAndSettle();
+    expect(controlsOnWindows(tester), ['Subscribed (button)']);
+    semantics.dispose();
   });
 
   testWidgets('picking a notification level updates the pill icon and calls the hook', (tester) async {

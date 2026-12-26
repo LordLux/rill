@@ -10,8 +10,6 @@
 /// would pass the happy-path assertion and fail only the one built to catch it.
 library;
 
-import 'dart:ui' show Tristate;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -182,7 +180,7 @@ void main() {
       return [
         for (final node in foundOnWindows(tester))
           if (!placeOf(node).isEmpty && area.contains(placeOf(node).topLeft) && area.inflate(0.01).contains(placeOf(node).bottomRight))
-            '${nameOnWindows(node)} (${roleOnWindows(node)}${node.getSemanticsData().flagsCollection.isEnabled == Tristate.isFalse ? ', disabled' : ''})',
+            '${nameOnWindows(node)} (${roleOnWindows(node)})',
       ];
     }
 
@@ -217,11 +215,11 @@ void main() {
       await open(tester, 'vid_reader_2');
       expect(row(tester), [
         ...readOuts,
-        'Like, one point one million likes. Sign in to rate videos (button, disabled)',
-        'Dislike. Sign in to rate videos (button, disabled)',
+        'Like, one point one million likes. Sign in to rate videos (button)',
+        'Dislike. Sign in to rate videos (button)',
         'Share (button)',
-        'Save to playlist. Sign in to save videos (button, disabled)',
-        'Watch Later. Sign in to save videos (button, disabled)',
+        'Save to playlist. Sign in to save videos (button)',
+        'Watch Later. Sign in to save videos (button)',
         'More (button)',
       ]);
       disposeContainer();

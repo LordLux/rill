@@ -390,6 +390,20 @@ void main() {
       expect(strip.bottom - tile.bottom, greaterThan(4.0));
     });
 
+    testWidgets('a screen reader on Windows gets its two arrows as buttons', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _harness(ArtistPanelCard(artist: _panel(shelfItems: [for (var i = 0; i < 9; i++) _shelfVideo]))),
+      );
+      await tester.pumpAndSettle();
+      List<String> arrows() => controlsOnWindows(tester).where((control) => control.contains(' videos (')).toList();
+      expect(arrows(), ['More videos (button)']);
+      await tester.tap(find.byIcon(Icons.chevron_right).last);
+      await tester.pumpAndSettle();
+      expect(arrows(), unorderedEquals(['Earlier videos (button)', 'More videos (button)']));
+      semantics.dispose();
+    });
+
     testWidgets('an empty shelf renders no strip, and does not throw', (tester) async {
       // The panel is optional two ways: a search may carry no panel, and a
       // panel may carry no shelf. Only the second reaches this widget.

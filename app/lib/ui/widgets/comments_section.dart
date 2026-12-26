@@ -813,7 +813,7 @@ class _CommentsSectionState extends ConsumerState<CommentsSection> {
                                 ? const SizedBox(
                                     width: 14,
                                     height: 14,
-                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                    child: CircularProgressIndicator(strokeWidth: 2, semanticsLabel: 'Sending reply'),
                                   )
                                 : const Text('Reply'),
                           ),
@@ -826,15 +826,13 @@ class _CommentsSectionState extends ConsumerState<CommentsSection> {
             if (replyCount > 0)
               Padding(
                 padding: const EdgeInsets.only(top: 8.0),
-                // Said as what pressing it does: "Show 5 replies", not the bare "5 replies".
-                child: Semantics(
-                  // `container`, or the label merges into the *comment's* node ("... can confirm,
-                  // Show 962 replies") and the button itself is left nameless.
-                  container: true,
-                  label: '${expanded ? 'Hide' : 'Show'} $replyCount ${replyCount == 1 ? 'reply' : 'replies'}',
-                  child: TextButton(
-                    style: TextButton.styleFrom(enabledMouseCursor: SystemMouseCursors.click),
-                    onPressed: () => _toggleReplies(thread),
+                child: TextButton(
+                  style: TextButton.styleFrom(enabledMouseCursor: SystemMouseCursors.click),
+                  onPressed: () => _toggleReplies(thread),
+                  // Said as what pressing it does: "Show 5 replies", not the bare "5 replies". In the
+                  // button, which is an item of its own: around it, the name was a group's.
+                  child: Semantics(
+                    label: '${expanded ? 'Hide' : 'Show'} $replyCount ${replyCount == 1 ? 'reply' : 'replies'}',
                     child: ExcludeSemantics(
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
