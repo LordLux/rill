@@ -987,8 +987,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     final generation = _generation;
     bool stillHere() => !_disposed && generation == _generation && state.isUpcoming;
     Future<VideoDetail> lookUp(String id) async {
-      final detail =
-          VideoDetail.fromJson(await RpcClient.instance.call('video.info', {'videoId': id}) as Map<String, dynamic>);
+      final detail = await lookUpVideo(id);
       if (stillHere()) _noteTrailer(detail);
       return detail;
     }

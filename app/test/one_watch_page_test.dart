@@ -27,6 +27,7 @@ import 'package:rill/ui/player_shell.dart';
 import 'package:rill/ui/queue_controller.dart';
 
 import 'fake_engine.dart';
+import 'windows_reader.dart';
 import 'sidecar_idle.dart' hide settleReal;
 
 late FakeEngine engine;
@@ -199,6 +200,7 @@ void main() {
       await settleReal(tester);
     }
     expect(container.read(searchProvider).items, isNotEmpty);
+    expect(controlsOnWindows(tester), contains('Filters (button)'), reason: 'a screen reader on Windows gets it as one');
 
     await tester.tap(find.text('lofi beats result 1'));
     await tester.pump();

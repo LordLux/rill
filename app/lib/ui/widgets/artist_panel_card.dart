@@ -11,7 +11,9 @@ import '../../domain/artist_panel.dart';
 import '../../domain/feed_item.dart';
 import '../../theme/screen_values.dart';
 import '../../theme/tokens.dart';
+import '../focus_surface.dart';
 import '../open_video.dart';
+import '../pages/channel.dart' show openChannelPage;
 import 'channel_badge.dart';
 import 'media_tile.dart';
 import '../account_actions.dart';
@@ -106,6 +108,12 @@ class _ArtistPanelCardState extends ConsumerState<ArtistPanelCard> {
     unawaited(startMixFromTile(context, ref, playlistId, title: 'Mix - ${widget.artist.name}'));
   }
 
+  void _openChannel() {
+    final id = widget.artist.channelId;
+    if (id.isEmpty) return;
+    openChannelPage(id);
+  }
+
   void _notImplemented() {
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Not implemented')));
   }
@@ -160,6 +168,7 @@ class _ArtistPanelCardState extends ConsumerState<ArtistPanelCard> {
                       onSubscribe: _subscribe,
                       onUnsubscribe: _unsubscribe,
                       onStartMix: _startMix,
+                      onOpenChannel: artist.channelId.isEmpty ? null : _openChannel,
                       onNotImplemented: _notImplemented,
                     ),
                   ),
@@ -386,6 +395,7 @@ class _Header extends StatelessWidget {
     required this.onSubscribe,
     required this.onUnsubscribe,
     required this.onStartMix,
+    required this.onOpenChannel,
     required this.onNotImplemented,
   });
 
@@ -394,6 +404,7 @@ class _Header extends StatelessWidget {
   final Future<bool> Function(String channelId) onSubscribe;
   final Future<bool> Function(String channelId) onUnsubscribe;
   final VoidCallback onStartMix;
+  final VoidCallback? onOpenChannel;
   final VoidCallback onNotImplemented;
 
   @override
@@ -420,44 +431,60 @@ class _Header extends StatelessWidget {
                 style: TextStyle(color: tint.onSurfaceMuted, fontSize: 13, height: 1.35),
               );
 
-        final identity = Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
-                    artist.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 30,
-                      fontWeight: FontWeight.w700,
-                      height: 1.1,
-                      color: tint.onSurface,
-                    ),
+        Widget buildIdentity({required bool hovered, required ValueChanged<bool> setHovered}) {
+          final nameText = AnimatedStyledText(
+            artist.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 30,
+              fontWeight: onOpenChannel != null && hovered ? FontWeight.w900 : FontWeight.w700,
+              height: 1.1,
+              color: tint.onSurface,
+            ),
+          );
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: onOpenChannel == null
+                        ? nameText
+                        : ExcludeFocus(
+                            child: MouseRegion(
+                              cursor: SystemMouseCursors.click,
+                              onEnter: (_) => setHovered(true),
+                              onExit: (_) => setHovered(false),
+                              child: GestureDetector(
+                                onTap: onOpenChannel,
+                                child: nameText,
+                              ),
+                            ),
+                          ),
                   ),
-                ),
-                ChannelBadge(
-                  channelId: artist.channelId,
-                  isArtistChannel: true,
-                  isVerified: false,
-                  size: 18,
-                  paddingLeft: 8,
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              metadata,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: tint.onSurfaceMuted, fontSize: 13),
-            ),
-          ],
-        );
+                  ChannelBadge(
+                    channelId: artist.channelId,
+                    isArtistChannel: true,
+                    isVerified: false,
+                    size: 18,
+                    paddingLeft: 8,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                metadata,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: tint.onSurfaceMuted, fontSize: 13),
+              ),
+            ],
+          );
+        }
 
         final actions = Wrap(
           spacing: 8,
@@ -480,7 +507,7 @@ class _Header extends StatelessWidget {
               minHeight: kArtistActionHeight,
               textStyle: kArtistActionTextStyle,
             ),
-            _TintedAction(tint: tint, label: 'View Channel', onPressed: onNotImplemented),
+            if (onOpenChannel != null) _TintedAction(tint: tint, label: 'View Channel', onPressed: onOpenChannel!),
             if (artist.mixPlaylistId != null)
               _TintedAction(
                 tint: tint,
@@ -497,64 +524,79 @@ class _Header extends StatelessWidget {
           ],
         );
 
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          mainAxisSize: MainAxisSize.max,
-          children: [
-            CircleAvatar(
-              radius: 44,
-              backgroundColor: tint.onSurface.withValues(alpha: 0.10),
-              backgroundImage: artist.avatarUrl.isEmpty ? null : NetworkImage(artist.avatarUrl),
-              onBackgroundImageError: artist.avatarUrl.isEmpty ? null : (error, stackTrace) {},
-              child: artist.avatarUrl.isEmpty ? Icon(Icons.person, size: 44, color: tint.onSurfaceMuted) : null,
-            ),
-            const SizedBox(width: 20),
-            if (isWide) ...[
-              // **A fixed 2:3 split of whatever the avatar and gaps leave.**
-              //
-              // The weights are the whole point. `Flexible` and `Expanded`
-              // both default to `flex: 1`, so a pair of them divides the row
-              // exactly in half no matter what either side wants — which is
-              // what forced the action pills onto a second row while hundreds
-              // of pixels sat idle under the much narrower name block.
-              //
-              // 2:3 gives the actions half again what an even split would,
-              // comfortably more than one row of pills needs at the panel's
-              // full width, and keeps both columns at a proportion that does
-              // not move with the length of an artist's name or description.
-              Expanded(flex: kArtistIdentityFlex, child: identity),
-              const SizedBox(width: 32),
-              Expanded(
-                flex: kArtistActionsFlex,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (description != null) ...[
-                      description,
-                      const SizedBox(height: 10),
-                    ],
-                    actions,
-                  ],
-                ),
-              ),
-            ] else
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    identity,
-                    if (description != null) ...[
-                      const SizedBox(height: 8),
-                      description,
-                    ],
-                    const SizedBox(height: 14),
-                    actions,
-                  ],
-                ),
-              ),
-          ],
+        final avatar = CircleAvatar(
+          radius: 44,
+          backgroundColor: tint.onSurface.withValues(alpha: 0.10),
+          backgroundImage: artist.avatarUrl.isEmpty ? null : NetworkImage(artist.avatarUrl),
+          onBackgroundImageError: artist.avatarUrl.isEmpty ? null : (error, stackTrace) {},
+          child: artist.avatarUrl.isEmpty ? Icon(Icons.person, size: 44, color: tint.onSurfaceMuted) : null,
+        );
+
+        return HoverFlag(
+          builder: (context, hovered, setHovered) {
+            final identity = buildIdentity(hovered: hovered, setHovered: setHovered);
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              mainAxisSize: MainAxisSize.max,
+              children: [
+                onOpenChannel == null
+                    ? avatar
+                    : KeyboardTap(
+                        onTap: onOpenChannel,
+                        onHoverChanged: setHovered,
+                        label: 'Go to channel ${artist.name}',
+                        borderRadius: 44,
+                        child: ExcludeSemantics(child: avatar),
+                      ),
+                const SizedBox(width: 20),
+                if (isWide) ...[
+                  // **A fixed 2:3 split of whatever the avatar and gaps leave.**
+                  //
+                  // The weights are the whole point. `Flexible` and `Expanded`
+                  // both default to `flex: 1`, so a pair of them divides the row
+                  // exactly in half no matter what either side wants — which is
+                  // what forced the action pills onto a second row while hundreds
+                  // of pixels sat idle under the much narrower name block.
+                  //
+                  // 2:3 gives the actions half again what an even split would,
+                  // comfortably more than one row of pills needs at the panel's
+                  // full width, and keeps both columns at a proportion that does
+                  // not move with the length of an artist's name or description.
+                  Expanded(flex: kArtistIdentityFlex, child: identity),
+                  const SizedBox(width: 32),
+                  Expanded(
+                    flex: kArtistActionsFlex,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (description != null) ...[
+                          description,
+                          const SizedBox(height: 10),
+                        ],
+                        actions,
+                      ],
+                    ),
+                  ),
+                ] else
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        identity,
+                        if (description != null) ...[
+                          const SizedBox(height: 8),
+                          description,
+                        ],
+                        const SizedBox(height: 14),
+                        actions,
+                      ],
+                    ),
+                  ),
+              ],
+            );
+          },
         );
       },
     );
@@ -791,18 +833,22 @@ class _ShelfChevronState extends State<_ShelfChevron> {
           color: Colors.transparent,
           shape: const CircleBorder(),
           clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: widget.onPressed,
-            mouseCursor: SystemMouseCursors.click,
-            hoverColor: widget.tint.onSurface.withValues(alpha: 0.1),
-            child: SizedBox(
-              width: 36,
-              height: 36,
-              child: Icon(
-                widget.backwards ? Icons.chevron_left : Icons.chevron_right,
-                size: 22,
-                color: widget.tint.onSurface,
-                semanticLabel: widget.backwards ? 'Earlier videos' : 'More videos',
+          child: Semantics(
+            container: true,
+            button: true,
+            child: InkWell(
+              onTap: widget.onPressed,
+              mouseCursor: SystemMouseCursors.click,
+              hoverColor: widget.tint.onSurface.withValues(alpha: 0.1),
+              child: SizedBox(
+                width: 36,
+                height: 36,
+                child: Icon(
+                  widget.backwards ? Icons.chevron_left : Icons.chevron_right,
+                  size: 22,
+                  color: widget.tint.onSurface,
+                  semanticLabel: widget.backwards ? 'Earlier videos' : 'More videos',
+                ),
               ),
             ),
           ),

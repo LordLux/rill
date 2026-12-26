@@ -66,8 +66,9 @@ class ShortcutTooltip extends StatelessWidget {
   /// "Z" or "Shift+Z".
   final String? keyText;
 
-  /// Whether a [silent] tooltip also names its anchor for assistive technology. Off for a
-  /// control that already says the same thing itself (the volume bar: "Volume 100%").
+  /// Whether assistive technology gets the tooltip too. Off for a control that already says the
+  /// same thing itself (the volume bar: "Volume 100%"). It is never a name of its own: Windows
+  /// leaves out what has only a tooltip and is not marked as a button (`architecture.md` F73).
   final bool announce;
 
   /// How long the pointer rests before a [silent] bubble shows, where the default for the kind of

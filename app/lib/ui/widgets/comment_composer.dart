@@ -159,7 +159,7 @@ class _CommentComposerState extends State<CommentComposer> {
                             ? const SizedBox(
                                 width: 14,
                                 height: 14,
-                                child: CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(strokeWidth: 2, semanticsLabel: 'Sending comment'),
                               )
                             : const Text('Comment'),
                       ),

@@ -57,6 +57,8 @@ const ITEMS = [
   'channel',
   'gridchannel',
   'compactchannel',
+  // A channel's Shows tab: a playlist (F67).
+  'gridshow',
 ];
 
 /**
@@ -203,6 +205,14 @@ const IGNORED = [
   // home fixtures. Not an ad, so not stripped; content this app does not play,
   // so ignored like the post renderers above.
   'minigamecard',
+  // A channel Home's featured video (a player, not a tile) and its "recognition" row of
+  // fans' avatars (F67): not shipped, and known, so not logged as a surprise.
+  'channelvideoplayer',
+  'recognitionshelf',
+  // A channel page's sort sub-menu (read by path in parser/channel.ts, as chips) and the
+  // engagement panel a Featured Channels row opens: not tiles.
+  'channelsubmenu',
+  'engagementpanelsectionlist',
   'menu',
   'multipagemenu',
   'multipagemenusection',

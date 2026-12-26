@@ -51,7 +51,7 @@ function shelvesFor(tag: string) {
   }
   return [
     { category: 'members', title: 'Members row', index: 1, items: [shelfVideo('member_a', { isMembersOnly: true })] },
-    { category: 'posts', title: 'Posts row', index: 2, items: [{ kind: 'post', id: 'post_a', authorName: 'Poster', authorChannelId: null, authorAvatarUrl: null, text: 'post a text', imageUrl: null, imageFullUrl: null, publishedText: '2 days ago', likeCountText: '4K', postUrl: null }] },
+    { category: 'posts', title: 'Posts row', index: 2, items: [{ kind: 'post', id: 'post_a', authorName: 'Poster', authorChannelId: null, authorAvatarUrl: null, text: 'post a text', images: [], video: null, publishedText: '2 days ago', likeCountText: '4K', postUrl: null }], link: null },
   ];
 }
 
@@ -137,6 +137,8 @@ const CAPTIONS_FAIL_ID = 'capsfail1';
  * from outside the widget.
  */
 const ACTION_FAIL_ID = 'actionfail1';
+/** Rating this one finds out that YouTube no longer honours the session. */
+const AUTH_FAIL_ID = 'authfail1';
 
 /**
  * Task 31. Two videos whose `video.info` depends on *who is asking*, the way the
@@ -270,7 +272,9 @@ rl.on('line', (line) => {
       authState = cookie.includes('degraded')
         ? 'degraded'
         : cookie.includes('SAPISID=') ? 'authenticated' : 'anonymous';
-      process.stdout.write(JSON.stringify({ id: req.id, result: { state: authState } }) + '\n');
+      // `SLOW=1`: an answer that has not come by the time a test restarts the sidecar.
+      const answer = () => process.stdout.write(JSON.stringify({ id: req.id, result: { state: authState } }) + '\n');
+      if (cookie.includes('SLOW=1')) setTimeout(answer, 2000); else answer();
     } else if (req.method === 'auth.signOut') {
       authState = 'anonymous';
       signOuts += 1;
@@ -484,6 +488,14 @@ rl.on('line', (line) => {
         process.stdout.write(JSON.stringify({
           id: req.id,
           error: { code: 'UPSTREAM_ERROR', message: 'rating refused', retry: 'auto' },
+        }) + '\n');
+        return;
+      }
+      if (videoId === AUTH_FAIL_ID) {
+        authState = 'degraded';
+        process.stdout.write(JSON.stringify({
+          id: req.id,
+          error: { code: 'AUTH_REQUIRED', message: 'session refused', retry: 'no' },
         }) + '\n');
         return;
       }

@@ -3,10 +3,15 @@ import 'dart:math';
 
 import '../domain/feed_item.dart';
 import '../domain/video_detail.dart';
+import 'rpc/client.dart';
 
 /// How long to wait before looking at a scheduled video again. [late] is how long ago its announced
 /// start was, negative before it; [asked] is how many looks found it still waiting. Null stops looking.
 typedef StartPace = Duration? Function(Duration late, int asked);
+
+/// `video.info`: a read, never a watch.
+Future<VideoDetail> lookUpVideo(String videoId) async =>
+    VideoDetail.fromJson(await RpcClient.instance.call('video.info', {'videoId': videoId}) as Map<String, dynamic>);
 
 /// Asks again about scheduled videos around their start time (todo 121).
 ///
@@ -16,11 +21,10 @@ typedef StartPace = Duration? Function(Duration late, int asked);
 ///
 /// A tile of the newer kind gives its start only in words, so it is first looked up for the time.
 class ScheduledStarts {
-  ScheduledStarts({required this.lookUp, required this.onChanged, StartPace? pace, DateTime Function()? now})
+  ScheduledStarts({this.lookUp = lookUpVideo, required this.onChanged, StartPace? pace, DateTime Function()? now})
       : pace = pace ?? listPace,
         _now = now ?? DateTime.now;
 
-  /// `video.info`: a read, never a watch.
   final Future<VideoDetail> Function(String videoId) lookUp;
 
   /// The tile as it is now: live, already over, or moved to another time.
@@ -82,14 +86,17 @@ class ScheduledStarts {
       item.premiereAtMs == null && item.durationSeconds == null && !item.isLive && !item.isShort && !item.isPromoted;
 
   /// Follow the scheduled videos among [items], and stop following the rest.
-  void watch(Iterable<VideoItem> items) {
+  ///
+  /// [liveTab]: they are a channel's Live tab. Most of one can be scheduled, and the next to start is
+  /// the last of those (F70).
+  void watch(Iterable<VideoItem> items, {bool liveTab = false}) {
     if (_disposed) return;
     final scheduled = {for (final item in items) if (item.premiereAtMs != null || _startUnknown(item)) item.id: item};
     _waiting.removeWhere((id, _) => !scheduled.containsKey(id));
-    // Most of a long list without a length is a layout whose lengths are not read, not scheduled streams.
+    // Most of any other long list without a length is a layout whose lengths are not read, not scheduled streams.
     final unknown = items.where(_startUnknown).length;
-    var lookUps = unknown > mostLookUps && unknown * 2 > items.length ? mostLookUps : 0;
-    for (final item in scheduled.values) {
+    var lookUps = !liveTab && unknown > mostLookUps && unknown * 2 > items.length ? mostLookUps : 0;
+    for (final item in liveTab ? scheduled.values.toList().reversed : scheduled.values) {
       final known = _waiting[item.id];
       if (known != null && known.item.premiereAtMs == item.premiereAtMs) {
         known.item = item;

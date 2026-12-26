@@ -20,6 +20,7 @@ import 'package:rill/ui/widgets/account_button.dart';
 import 'package:rill/ui/ytdlp_controller.dart';
 
 import 'settings_harness.dart';
+import 'windows_reader.dart';
 
 class _FixedAuth extends AuthController {
   _FixedAuth(this.initial);
@@ -263,6 +264,7 @@ void main() {
     await openAbout(tester);
 
     expect(find.text('Not installed'), findsOneWidget);
+    expect(controlsOnWindows(tester).where((control) => control == 'Download yt-dlp (button)'), hasLength(2), reason: "the card's, and the one beside the status");
     await tester.tap(find.text('Download'));
     await tester.pump();
     expect(controller.downloadCalls, 1);

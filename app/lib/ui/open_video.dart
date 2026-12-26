@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'pages/channel.dart' show openChannelPage;
 import 'pages/playlist.dart';
 
 import '../data/rpc/client.dart';
@@ -361,6 +362,7 @@ List<TileMenuItem> tileMenuFor(
   final video = watchTargetFor(item);
   if (video == null) return [shareVideo];
 
+  final channelId = video.channelId;
   return [
     TileMenuItem(
       icon: Icons.playlist_play,
@@ -379,6 +381,14 @@ List<TileMenuItem> tileMenuFor(
       onPressed: () => unawaited(showSaveDialog(context, video.id)),
       needsAccountTo: 'save videos',
     ),
+    // Normal videos reach the channel from their avatar and name on the card; Shorts hide
+    // both, so they get the menu entry instead (omitted when the Short has no channel id).
+    if (video.isShort && channelId != null && channelId.isNotEmpty)
+      TileMenuItem(
+        icon: Icons.person_outline,
+        label: 'Go to channel',
+        onPressed: () => openChannelPage(channelId),
+      ),
     TileMenuItem(
       icon: Icons.reply,
       label: 'Share',

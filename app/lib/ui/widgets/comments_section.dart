@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,18 +8,25 @@ import 'package:silky_scroll/silky_scroll.dart';
 
 import '../../domain/comment.dart';
 import '../../domain/feed_item.dart' as domain;
+import '../../domain/youtube_link.dart' show placeholderVideoItem;
 import '../../data/comments_source.dart';
 import '../../data/rpc/client.dart';
 import '../../theme/tokens.dart';
 import '../auth_controller.dart';
 import '../focus_ring.dart' show KeyboardNavigation;
 import '../focus_surface.dart';
+import '../link_router.dart' show openLink;
 import '../open_video.dart' show copyToClipboard;
+import '../pages/channel.dart' show openChannelPage;
 import '../playback_controller.dart';
 import '../player/action_feedback.dart';
 import '../player/controls.dart' show formatClock;
+import '../player_shell.dart' show openWatch;
+import '../spoken.dart' show spokenClock;
 import 'channel_badge.dart';
 import 'comment_composer.dart';
+import 'ignore_pointer_only.dart';
+import 'linked_text.dart';
 import 'shortcut_tooltip.dart';
 
 class CommentsSection extends ConsumerStatefulWidget {
@@ -744,6 +750,7 @@ class _CommentsSectionState extends ConsumerState<CommentsSection> {
         padding: EdgeInsets.only(bottom: endsBlock ? 16.0 : 0),
         child: CommentTile(
           comment: thread,
+          videoId: widget.videoId,
           deleting: _deleting.contains(thread.id),
           onDelete: () => _confirmDelete(thread),
           onReply: thread.replyParams != null && !replying ? () => _startReply(thread) : null,
@@ -808,7 +815,7 @@ class _CommentsSectionState extends ConsumerState<CommentsSection> {
                                 ? const SizedBox(
                                     width: 14,
                                     height: 14,
-                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                    child: CircularProgressIndicator(strokeWidth: 2, semanticsLabel: 'Sending reply'),
                                   )
                                 : const Text('Reply'),
                           ),
@@ -821,15 +828,13 @@ class _CommentsSectionState extends ConsumerState<CommentsSection> {
             if (replyCount > 0)
               Padding(
                 padding: const EdgeInsets.only(top: 8.0),
-                // Said as what pressing it does: "Show 5 replies", not the bare "5 replies".
-                child: Semantics(
-                  // `container`, or the label merges into the *comment's* node ("... can confirm,
-                  // Show 962 replies") and the button itself is left nameless.
-                  container: true,
-                  label: '${expanded ? 'Hide' : 'Show'} $replyCount ${replyCount == 1 ? 'reply' : 'replies'}',
-                  child: TextButton(
-                    style: TextButton.styleFrom(enabledMouseCursor: SystemMouseCursors.click),
-                    onPressed: () => _toggleReplies(thread),
+                child: TextButton(
+                  style: TextButton.styleFrom(enabledMouseCursor: SystemMouseCursors.click),
+                  onPressed: () => _toggleReplies(thread),
+                  // Said as what pressing it does: "Show 5 replies", not the bare "5 replies". In the
+                  // button, which is an item of its own: around it, the name was a group's.
+                  child: Semantics(
+                    label: '${expanded ? 'Hide' : 'Show'} $replyCount ${replyCount == 1 ? 'reply' : 'replies'}',
                     child: ExcludeSemantics(
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -864,6 +869,7 @@ class _CommentsSectionState extends ConsumerState<CommentsSection> {
         padding: EdgeInsets.only(left: _replyIndent * safeDepth, top: 12.0, bottom: endsBlock ? 32.0 : 16.0),
         child: CommentTile(
           comment: reply,
+          videoId: widget.videoId,
           deleting: deleting,
           onDelete: () => _confirmDelete(reply, parent: thread),
           onRate: _voteDisabledReason == null ? (target) => _rate(reply, target, parent: thread) : null,
@@ -1055,6 +1061,7 @@ class CommentTile extends ConsumerWidget {
   const CommentTile({
     super.key,
     required this.comment,
+    this.videoId,
     this.deleting = false,
     this.onDelete,
     this.onReply,
@@ -1068,6 +1075,7 @@ class CommentTile extends ConsumerWidget {
   });
 
   final Comment comment;
+  final String? videoId;
 
   /// A delete of this comment is in flight: the button is disabled.
   final bool deleting;
@@ -1118,40 +1126,71 @@ class CommentTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
-    // Each comment is its own Tab group — vote, reply, copy link, its replies
-    // toggle — so Tab finishes one comment before starting the next, instead of
+    final channelId = comment.authorChannelId;
+    final VoidCallback? openChannel = channelId != null && channelId.isNotEmpty ? () => openChannelPage(channelId) : null;
+    final avatar = CircleAvatar(
+      // Empty for a comment just posted that the server has not echoed
+      // back (`_postComment`'s stand-in) — `NetworkImage('')` is an image
+      // error, not a blank, so it is left out instead.
+      backgroundImage: comment.authorAvatarUrl.isEmpty ? null : NetworkImage(comment.authorAvatarUrl),
+      onBackgroundImageError: comment.authorAvatarUrl.isEmpty ? null : (_, _) {},
+      radius: 16,
+    );
+    // Each comment is its own Tab group — author, the links in the text, vote, reply, copy
+    // link, its replies toggle — so Tab finishes one comment before starting the next, instead of
     // sorting every button in the thread by where it sits on screen.
     return FocusSurface(child: _HoverScope(
-      builder: (hovering) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
+      builder: (hovering) => HoverFlag(
+        builder: (context, authorHovered, setAuthorHovered) {
+          final authorText = AnimatedStyledText(
+            comment.authorName,
+            style: TextStyle(
+              fontWeight: openChannel != null && authorHovered
+                  ? (comment.isUploader ? FontWeight.w800 : FontWeight.w700)
+                  : (comment.isUploader ? FontWeight.bold : FontWeight.w500),
+              fontSize: 13,
+              color: scheme.onSurface,
+            ),
+          );
+          return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              CircleAvatar(
-                // Empty for a comment just posted that the server has not echoed
-                // back (`_postComment`'s stand-in) — `NetworkImage('')` is an image
-                // error, not a blank, so it is left out instead.
-                backgroundImage: comment.authorAvatarUrl.isEmpty ? null : NetworkImage(comment.authorAvatarUrl),
-                onBackgroundImageError: comment.authorAvatarUrl.isEmpty ? null : (_, _) {},
-                radius: 16,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          comment.authorName,
-                          style: TextStyle(
-                            fontWeight: comment.isUploader ? FontWeight.bold : FontWeight.w500,
-                            fontSize: 13,
-                            color: scheme.onSurface,
-                          ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  openChannel == null
+                      ? avatar
+                      : KeyboardTap(
+                          onTap: openChannel,
+                          onHoverChanged: setAuthorHovered,
+                          label: 'Go to channel ${comment.authorName}',
+                          borderRadius: 16,
+                          child: ExcludeSemantics(child: avatar),
                         ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            if (openChannel == null)
+                              authorText
+                            else
+                              // The avatar is the keyboard's Tab stop; the name is a pointer-only
+                              // duplicate, matching the watch page's channel header.
+                              ExcludeFocus(
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.click,
+                                  onEnter: (_) => setAuthorHovered(true),
+                                  onExit: (_) => setAuthorHovered(false),
+                                  child: GestureDetector(
+                                    onTap: openChannel,
+                                    child: authorText,
+                                  ),
+                                ),
+                              ),
                         // The same badge, and tooltip, as everywhere else a channel is named.
                         ChannelBadge(
                           channelId: comment.authorChannelId,
@@ -1186,7 +1225,7 @@ class CommentTile extends ConsumerWidget {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    _CommentText(text: comment.text, expanded: textExpanded, onToggle: onToggleText),
+                    _CommentText(text: comment.text, videoId: videoId, expanded: textExpanded, onToggle: onToggleText),
                   ],
                 ),
               ),
@@ -1223,9 +1262,15 @@ class CommentTile extends ConsumerWidget {
                   ShortcutTooltip(
                     label: 'Creator liked this comment', // TODO get creator name from channel info
                     silent: true,
+                    announce: false, // the icon says it: a tooltip alone is no name (F73)
                     child: Padding(
                       padding: EdgeInsets.all(8),
-                      child: Icon(Icons.favorite, size: 14, color: Theme.of(context).tokens.liveBadge),
+                      child: Icon(
+                        Icons.favorite,
+                        size: 14,
+                        color: Theme.of(context).tokens.liveBadge,
+                        semanticLabel: 'Creator liked this comment',
+                      ),
                     ),
                   ),
                 ],
@@ -1271,7 +1316,9 @@ class CommentTile extends ConsumerWidget {
             ),
           ),
         ],
-      ),
+      );
+      },
+    ),
     ));
   }
 }
@@ -1292,25 +1339,17 @@ class CommentTile extends ConsumerWidget {
 /// Shows [child] while the pointer is over the comment **or** while it holds
 /// keyboard focus, and hides it otherwise.
 ///
-/// **Focus is half of this, and it is the half that makes the control usable
-/// at all.** Measured 2026-09-21, on the real widget rather than assumed:
+/// **Focus is half of this:** hiding stops neither Tab nor a screen reader. Focus does
+/// not go through hit testing and is not gated on opacity, so with hover alone Tab would
+/// land on a button that nobody can see.
 ///
-/// - `Opacity` at exactly 0 drops its subtree from semantics altogether; a
-///   screen reader does not see the button at all while it is faded out.
-/// - `IgnorePointer(ignoring: true)` keeps the node but strips its **tap
-///   action**, so even where the node survives it cannot be activated.
-/// - Neither stops it taking **focus**: focus does not go through hit testing,
-///   and it is not gated on opacity either.
+/// A screen reader reads it all the time and can press it, hidden or not: that takes
+/// `alwaysIncludeSemantics`, because an opacity of 0 drops it from the tree, and
+/// [IgnorePointerOnly], because `IgnorePointer` takes the press away (F74).
 ///
-/// So hover alone gives the worst pair: Tab lands on a button that is invisible
-/// *and* cannot be pressed. Revealing on focus fixes both at once — it becomes
-/// visible exactly when a keyboard user reaches it, and stops being ignored, so
-/// the tap action comes back.
-///
-/// It remains easy to miss for someone scanning rather than tabbing. That is
-/// inherent to a hover-revealed control, and the reason nothing important
-/// should be put behind one — copying a link is a convenience, and the comment
-/// body is selectable without it.
+/// It remains easy to miss for someone scanning with their eyes. That is inherent to a
+/// hover-revealed control, and the reason nothing important should be put behind one —
+/// copying a link is a convenience, and the comment body is selectable without it.
 class _RevealOnHoverOrFocus extends StatefulWidget {
   const _RevealOnHoverOrFocus({required this.hovering, required this.child});
 
@@ -1355,7 +1394,7 @@ class _RevealOnHoverOrFocusState extends State<_RevealOnHoverOrFocus> {
           alwaysIncludeSemantics: true,
           // Invisible and still clickable is worse than absent — the pointer
           // would find a button nobody can see.
-          child: IgnorePointer(ignoring: !visible, child: child),
+          child: IgnorePointerOnly(ignoring: !visible, child: child),
         );
       },
       // Outside the builder so it is not rebuilt as the opacity changes; the
@@ -1420,81 +1459,88 @@ class _HoverScopeState extends State<_HoverScope> {
 }
 
 class _CommentText extends ConsumerWidget {
-  const _CommentText({required this.text, required this.expanded, required this.onToggle});
+  const _CommentText({required this.text, this.videoId, required this.expanded, required this.onToggle});
 
   final CommentText text;
+  final String? videoId;
   final bool expanded;
   final VoidCallback? onToggle;
 
+  /// What a press on [run] does. Null where the sidecar gives no target: a hashtag is coloured, and no link.
+  VoidCallback? _actionOf(CommentCommandRun run, BuildContext context, WidgetRef ref) {
+    final isSameVideoTimestamp = run.startTimeSeconds != null && (run.videoId == null || run.videoId == videoId);
+    if (isSameVideoTimestamp) {
+      return () {
+        final target = Duration(seconds: run.startTimeSeconds!);
+        final duration = ref.read(playbackProvider).hold?.duration ?? ref.read(playbackEngineProvider).duration;
+        ref.read(actionFeedbackProvider.notifier).seekTo(
+              formatClock(target),
+              fraction: duration > Duration.zero ? target.inMilliseconds / duration.inMilliseconds : null,
+            );
+        ref.read(playbackEngineProvider).seek(target);
+      };
+    }
+    if (run.videoId != null && run.videoId!.isNotEmpty) {
+      return () => openWatch(ref, placeholderVideoItem(run.videoId!));
+    }
+    if (run.url != null && run.url!.isNotEmpty) {
+      return () => openLink(run.url!, context: context);
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    InlineSpan contentSpan;
-    if (text.commandRuns == null && text.styleRuns == null) {
-      contentSpan = TextSpan(text: text.content);
-    } else {
-      final spans = <TextSpan>[];
-      int currentOffset = 0;
-      final commands = List.of(text.commandRuns ?? <CommentCommandRun>[])..sort((a, b) => a.startIndex.compareTo(b.startIndex));
-
-      for (final run in commands) {
-        if (run.startIndex > currentOffset) {
-          spans.add(TextSpan(text: text.content.substring(currentOffset, run.startIndex)));
-        }
-        final runText = text.content.substring(run.startIndex, run.startIndex + run.length);
-        final isTimestamp = run.startTimeSeconds != null;
-        spans.add(
-          TextSpan(
-            text: runText,
-            style: TextStyle(color: Theme.of(context).colorScheme.primary),
-            recognizer: isTimestamp
-                ? (TapGestureRecognizer()
-                    ..onTap = () {
-                      final target = Duration(seconds: run.startTimeSeconds!);
-                      final duration = ref.read(playbackProvider).hold?.duration ?? ref.read(playbackEngineProvider).duration;
-                      ref.read(actionFeedbackProvider.notifier).seekTo(
-                            formatClock(target),
-                            fraction: duration > Duration.zero ? target.inMilliseconds / duration.inMilliseconds : null,
-                          );
-                      ref.read(playbackEngineProvider).seek(target);
-                    })
-                : null,
+    final scheme = Theme.of(context).colorScheme;
+    final content = text.content;
+    final pieces = <TextPiece>[];
+    int currentOffset = 0;
+    final commands = List.of(text.commandRuns ?? <CommentCommandRun>[])..sort((a, b) => a.startIndex.compareTo(b.startIndex));
+    for (final run in commands) {
+      final start = run.startIndex.clamp(0, content.length);
+      final end = (run.startIndex + run.length).clamp(start, content.length);
+      if (start < currentOffset) continue;
+      final shown = content.substring(start, end);
+      pieces
+        ..add(TextPiece(content.substring(currentOffset, start)))
+        ..add(
+          TextPiece(
+            shown,
+            style: TextStyle(color: scheme.primary),
+            onTap: _actionOf(run, context, ref),
+            spoken: spokenClock(shown),
           ),
         );
-        currentOffset = run.startIndex + run.length;
-      }
-      if (currentOffset < text.content.length) {
-        spans.add(TextSpan(text: text.content.substring(currentOffset)));
-      }
-      contentSpan = TextSpan(children: spans);
+      currentOffset = end;
     }
+    pieces.add(TextPiece(content.substring(currentOffset)));
 
-    final style = TextStyle(fontSize: 14, color: Theme.of(context).colorScheme.onSurface);
-    final span = TextSpan(style: style, children: [contentSpan]);
+    final style = TextStyle(fontSize: 14, color: scheme.onSurface);
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        // Without the links: they differ in colour only, which moves nothing.
         final painter = TextPainter(
-          text: span,
+          text: TextSpan(text: content, style: style),
           maxLines: 4,
           textDirection: TextDirection.ltr,
+          textScaler: MediaQuery.textScalerOf(context),
         )..layout(maxWidth: constraints.maxWidth);
 
         final isOverflowing = painter.didExceedMaxLines;
+        painter.dispose();
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Selectable, so the body is copied the way text is copied
             // everywhere else — drag to select, Ctrl+C, or right-click for the
-            // platform menu. `SelectionArea` rather than `SelectableText.rich`
-            // because the span carries `TapGestureRecognizer`s for links and
-            // timestamps, and those keep working under it.
-            NoTabSelectionArea(
-              child: RichText(
-                text: span,
-                maxLines: expanded ? null : 4,
-                overflow: expanded ? TextOverflow.visible : (isOverflowing ? TextOverflow.ellipsis : TextOverflow.clip),
-              ),
+            // platform menu.
+            LinkedText(
+              pieces,
+              style: style,
+              maxLines: expanded ? null : 4,
+              overflow: expanded ? TextOverflow.visible : (isOverflowing ? TextOverflow.ellipsis : TextOverflow.clip),
             ),
             if (isOverflowing)
               MouseRegion(

@@ -106,6 +106,13 @@ String spokenCount(String text) {
   return text;
 }
 
+/// A like count: `1.1M` is "one point one million likes". Null for none, and for a text that is
+/// not a number.
+String? spokenLikes(String? text) {
+  if (text == null || !text.startsWith(RegExp(r'\d'))) return null;
+  return text == '1' ? 'one like' : spokenCount('$text likes');
+}
+
 /// A short age in words: `1y ago` is "one year ago", `3mo ago` is "three months ago". YouTube's
 /// own long form and anything else is returned as it came.
 String spokenAge(String text) {

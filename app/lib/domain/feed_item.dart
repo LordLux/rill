@@ -91,6 +91,7 @@ sealed class FeedItem with _$FeedItem {
     required String thumbnailUrl,
     int? videoCount,
     String? channelName,
+    String? channelId,
   }) = PlaylistItem;
 
   @FreezedUnionValue('channel')

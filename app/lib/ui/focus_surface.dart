@@ -84,11 +84,44 @@ class NoTabSelectionArea extends StatelessWidget {
   );
 }
 
+/// [NoTabSelectionArea] for a surface with controls in it (a dialog's whole content): the
+/// text selects as one, and Tab still reaches the links and buttons between it. Only the
+/// area itself is passed over.
+class SelectableSurface extends StatefulWidget {
+  const SelectableSurface({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<SelectableSurface> createState() => _SelectableSurfaceState();
+}
+
+class _SelectableSurfaceState extends State<SelectableSurface> {
+  final FocusNode _node = FocusNode(debugLabel: 'selectable surface', skipTraversal: true);
+
+  @override
+  void dispose() {
+    _node.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SelectionArea(focusNode: _node, child: widget.child);
+}
+
 /// A tap that is also a Tab stop: Enter and Space press it, and the app-wide focus
 /// ring (`focus_ring.dart`) shows it. For the bare `GestureDetector` links and
 /// buttons the keyboard could not reach.
 class KeyboardTap extends StatelessWidget {
-  const KeyboardTap({super.key, required this.onTap, required this.child, this.label, this.borderRadius = 6});
+  const KeyboardTap({
+    super.key,
+    required this.onTap,
+    required this.child,
+    this.label,
+    this.borderRadius = 6,
+    this.onHoverChanged,
+    this.onFocusChanged,
+  });
 
   final VoidCallback? onTap;
   final Widget child;
@@ -99,27 +132,109 @@ class KeyboardTap extends StatelessWidget {
   /// What a screen reader says; the child's own text is used when null.
   final String? label;
 
+  /// Notified when the pointer enters or leaves this target.
+  final ValueChanged<bool>? onHoverChanged;
+
+  /// Notified when this target gets or loses the keyboard. Not when it is taken away while it has it.
+  final ValueChanged<bool>? onFocusChanged;
+
   @override
   Widget build(BuildContext context) {
+    final detector = FocusableActionDetector(
+      enabled: onTap != null,
+      onFocusChange: onFocusChanged,
+      mouseCursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            onTap?.call();
+            return null;
+          },
+        ),
+      },
+      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: child),
+    );
     return Semantics(
-      button: true,
+      button: onTap != null, // with nothing to press it is a text (F74)
       label: label,
       child: FocusRingShape(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(borderRadius)),
-        child: FocusableActionDetector(
-        enabled: onTap != null,
-        mouseCursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
-        actions: {
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              onTap?.call();
-              return null;
-            },
-          ),
-        },
-        child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: child),
+        child: onHoverChanged == null
+            ? detector
+            : MouseRegion(
+                onEnter: (_) => onHoverChanged!(true),
+                onExit: (_) => onHoverChanged!(false),
+                child: detector,
+              ),
       ),
-      ),
+    );
+  }
+}
+
+/// Shared hover state for a clickable label (or an avatar + label pair) so hovering
+/// either target smoothly emphasizes the text.
+class HoverFlag extends StatefulWidget {
+  const HoverFlag({super.key, required this.builder});
+
+  final Widget Function(BuildContext context, bool hovered, ValueChanged<bool> setHovered) builder;
+
+  @override
+  State<HoverFlag> createState() => _HoverFlagState();
+}
+
+class _HoverFlagState extends State<HoverFlag> {
+  bool _hovered = false;
+
+  void _setHovered(bool value) {
+    if (mounted && _hovered != value) setState(() => _hovered = value);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _hovered, _setHovered);
+}
+
+/// A [Text] whose [style] animates smoothly (e.g. fontWeight/color on hover) while
+/// still passing [style] directly to [Text] so it merges with the ambient
+/// `DefaultTextStyle` (preserving Material 3 line height and font family).
+class AnimatedStyledText extends ImplicitlyAnimatedWidget {
+  const AnimatedStyledText(
+    this.data, {
+    super.key,
+    required this.style,
+    this.maxLines,
+    this.overflow,
+    super.duration = const Duration(milliseconds: 120),
+    super.curve = Curves.easeOut,
+  });
+
+  final String data;
+  final TextStyle style;
+  final int? maxLines;
+  final TextOverflow? overflow;
+
+  @override
+  ImplicitlyAnimatedWidgetState<AnimatedStyledText> createState() => _AnimatedStyledTextState();
+}
+
+class _AnimatedStyledTextState extends AnimatedWidgetBaseState<AnimatedStyledText> {
+  TextStyleTween? _style;
+
+  @override
+  void forEachTween(TweenVisitor<dynamic> visitor) {
+    _style = visitor(
+      _style,
+      widget.style,
+      (dynamic value) => TextStyleTween(begin: value as TextStyle),
+    ) as TextStyleTween?;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      widget.data,
+      maxLines: widget.maxLines,
+      overflow: widget.overflow,
+      style: _style?.evaluate(animation) ?? widget.style,
     );
   }
 }

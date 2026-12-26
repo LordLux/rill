@@ -357,42 +357,54 @@ class _SaveRow extends StatelessWidget {
       null => null,
     };
 
-    return InkWell(
-      onTap: busy ? null : () => onChanged(!ticked),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 24,
-              height: 24,
-              child: busy
-                  ? const Padding(
-                      padding: EdgeInsets.all(3),
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Checkbox(
-                      value: ticked,
-                      visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      onChanged: (next) => onChanged(next ?? false),
-                    ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 14, color: scheme.onSurface),
+    // The row is the checkbox, to Tab to and to hear; the box in it is for the eyes and the mouse.
+    return Semantics(
+      container: true,
+      checked: ticked,
+      child: InkWell(
+        // Never null: a control that is disabled loses the focus, and the press was made with it.
+        onTap: () {
+          if (!busy) onChanged(!ticked);
+        },
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
+          child: Row(
+            children: [
+              ExcludeFocus(
+                child: ExcludeSemantics(
+                  child: SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: busy
+                        ? const Padding(
+                            padding: EdgeInsets.all(3),
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Checkbox(
+                            value: ticked,
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            onChanged: (next) => onChanged(next ?? false),
+                          ),
+                  ),
+                ),
               ),
-            ),
-            if (privacyIcon != null)
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: Icon(privacyIcon, size: 16, color: scheme.onSurfaceVariant),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 14, color: scheme.onSurface),
+                ),
               ),
-          ],
+              if (privacyIcon != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Icon(privacyIcon, size: 16, color: scheme.onSurfaceVariant),
+                ),
+            ],
+          ),
         ),
       ),
     );

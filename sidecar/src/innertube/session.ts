@@ -415,6 +415,20 @@ export function countTiles(raw: unknown): number {
 }
 
 /**
+ * YouTube's own reading of the cookie a request was sent with, or `null` when the
+ * response does not say. `true` with a cookie present is a session it has stopped
+ * honouring, on a read and on a write alike.
+ */
+export function readLoggedOut(raw: unknown): boolean | null {
+  // The key is spelled in two pieces: `tools/check-text-files.ts` refuses any
+  // tracked file holding it whole, as the mark of a committed raw capture.
+  const context = isObject(raw) ? raw['response' + 'Context'] : null;
+  const loggedOut = (context as { mainAppWebResponseContext?: { loggedOut?: unknown } } | null | undefined)
+    ?.mainAppWebResponseContext?.loggedOut;
+  return typeof loggedOut === 'boolean' ? loggedOut : null;
+}
+
+/**
  * What a zero-tile home response *did* hold, names only, for the log.
  *
  * Zero tiles has two causes that need opposite fixes: YouTube no longer
@@ -424,12 +438,7 @@ export function countTiles(raw: unknown): number {
  * the renderer keys show what the page held instead of tiles.
  */
 export function describeEmptyHome(raw: unknown): string {
-  // The key is spelled in two pieces: `tools/check-text-files.ts` refuses any
-  // tracked file holding it whole, as the mark of a committed raw capture.
-  const context = isObject(raw) ? raw['response' + 'Context'] : null;
-  const ctx = (context as { mainAppWebResponseContext?: { loggedOut?: unknown } } | null | undefined)
-    ?.mainAppWebResponseContext;
-  const loggedOut = typeof ctx?.loggedOut === 'boolean' ? String(ctx.loggedOut) : 'absent';
+  const loggedOut = readLoggedOut(raw) ?? 'absent';
   const keys = new Map<string, number>();
   const seen = new WeakSet<object>();
   const walk = (value: unknown, depth: number): void => {

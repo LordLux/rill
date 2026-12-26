@@ -124,7 +124,8 @@ interface MixItem {
 }
 
 interface PlaylistItem { kind: 'playlist'; id: string; title: string;
-  thumbnailUrl: string; videoCount: number | null; channelName: string | null; }
+  thumbnailUrl: string; videoCount: number | null; channelName: string | null;
+  channelId: string | null; }
 
 interface ChannelItem { kind: 'channel'; id: string; name: string;
   avatarUrl: string; subscriberText: string | null;
@@ -132,8 +133,9 @@ interface ChannelItem { kind: 'channel'; id: string; name: string;
   isVerified: boolean; isArtistChannel: boolean; }
 
 // --- Home shelves (todo 111) ---
-// feed.home only. A shelf is a titled row between the grid's tiles; its tiles are
-// in it and not in `items`. Not a FeedItem: no other surface has anywhere to put a post.
+// feed.home and a channel's Home. A shelf is a titled row between the grid's tiles; its
+// tiles are in it and not in `items`. Not a FeedItem: no list surface has anywhere to put
+// a post, except a channel's Posts tab (Task 42), which ships ShelfItems.
 
 type ShelfCategory = 'members' | 'shorts' | 'posts' | 'other';   // from structure, never the title
 type ShelfItem = FeedItem | PostItem;
@@ -145,11 +147,21 @@ interface PostItem {
   authorChannelId: string | null;
   authorAvatarUrl: string | null;
   text: string | null;
-  imageUrl: string | null;
-  imageFullUrl: string | null;      // the same picture uncropped, to 2048 px; sized by the sidecar
+  images: PostImage[];              // YouTube's order; empty for none (Task 42 widened it)
+  video: VideoItem | null;          // an attached video; a poll is not shipped at all
   publishedText: string | null;
   likeCountText: string | null;
   postUrl: string | null;           // from the post's own link, never built from `id`
+}
+
+interface PostImage {
+  imageUrl: string;
+  imageFullUrl: string | null;      // the same picture uncropped, to 2048 px; sized by the sidecar
+}
+
+interface ShelfLink {               // a shelf's "view all"
+  playlistId: string | null;
+  tabParams: string | null;         // another tab of the same channel, opaque
 }
 
 interface Shelf {
@@ -157,6 +169,48 @@ interface Shelf {
   title: string | null;             // localised, display only
   index: number;                    // how many of this page's `items` come before it
   items: ShelfItem[];
+  link: ShelfLink | null;           // null on feed.home
+}
+
+// --- Channels (Task 42) ---
+// channel.get / .tab / .about / .search, protocol.md §3.3b. Tabs are named by their
+// params' path, never their title; every token is opaque.
+
+type ChannelTabKind = 'home' | 'videos' | 'live' | 'playlists' | 'releases' | 'podcasts' | 'shows' | 'posts';
+
+interface ChannelHeader {
+  channelId: string; name: string; handle: string | null;
+  avatarUrl: string | null; bannerUrl: string | null;
+  isVerified: boolean; isArtistChannel: boolean;
+  subscriberCountText: string | null;   // "17M": the header's own count has no unit
+  videoCountText: string | null;
+  countsLabel: string | null;           // the spoken form, with the units
+  descriptionSnippet: string | null;
+  firstLinkText: string | null; moreLinksText: string | null;
+  canSubscribe: boolean; isSubscribed: boolean;
+}
+
+interface ChannelTab { kind: ChannelTabKind; title: string; params: string; }
+interface ChannelChip { label: string; token: string; selected: boolean; role: 'sort' | 'filter'; }
+
+interface ChannelTabResult {
+  kind: ChannelTabKind | null;          // null on a continuation page
+  items: ShelfItem[]; shelves: Shelf[]; chips: ChannelChip[];
+  continuation: string | null;
+}
+
+interface ChannelPage {
+  header: ChannelHeader; tabs: ChannelTab[]; droppedTabs: string[];
+  searchParams: string | null; aboutToken: string | null;
+  firstTab: ChannelTabResult | null;
+}
+
+interface ChannelLink { title: string; url: string; }   // url unwrapped from YouTube's redirect
+
+interface ChannelAbout {
+  description: string | null; artistBio: string | null; links: ChannelLink[];
+  subscriberCountText: string | null; videoCountText: string | null; viewCountText: string | null;
+  joinedText: string | null; country: string | null; canonicalUrl: string | null;
 }
 
 // --- Comments (Task 27) ---
@@ -946,6 +1000,9 @@ the answer.
   app sets on the sidecar is re-sent from `RpcClient.onRestarted`
   (`restoreAuthWhenSidecarRestarts`); a new thing the sidecar remembers goes there too.
   yt-dlp restarts it only when `YT_DLP_PATH` changes. Playback sessions are `todo.md` 96.
+- **The session is bound to the WebView that signed in, and only that WebView can renew it — 2026-12-23.** Do not copy
+  the jar at the first complete read (Google replaces `*PSIDTS` a second later and the old one dies within minutes), and do
+  not try to renew from the sidecar: it has no key. `LoginPage._settled`, `WebSessionCookies.renew`, `architecture.md` F68.
 - **The session snapshot is removed before it is applied, and its writer starts after — 2026-11-09.** The app ends with
   `TerminateProcess`, so what a restart reads was written as things changed (`SessionWriter`, only while the setting is on).
   `restoreSessionOnStart` clears the stored copy first so a snapshot that crashes the app cannot be read again, and a
@@ -981,21 +1038,46 @@ a screen reader or only a keyboard can use it, and check it the way `architectur
   where above would leave the panel (a thumbnail corner, a header); wrap a surface that clips in
   `TooltipBounds`; `delay:` for anything the pointer crosses often; `announce: false` where the
   control already names itself. It does **not** name its control: with `IconButton(tooltip:)` gone,
-  give the icon `semanticLabel:` (the guideline test `every tap target … has a label` fails
-  otherwise). Overlay tooltips still exist in the top bar, title bar, account menu, the watch page's
-  "Audio-only stream unavailable" warning, its view-count and date read-outs (a `ShortcutTooltip`
-  without `silent`) and the audio-mode "Show/Hide queue" — convert one if it
-  shows up in a node log, and add no new ones. **A `MenuAnchor` that can scroll out from under its
-  menu needs our own close-on-scroll listener**: its built-in one does not fire under `silky_scroll`,
-  and a menu left open while its anchor leaves is the same orphan (the queue header's, 2026-10-07;
-  `architecture.md` §2.8).
-- **Every control has one name, said once.** Merging rules that bite: a non-`container`
-  `Semantics` merges *up* into the nearest node; `container: true` makes its own; a `Focus`
-  outside a container `Semantics` puts `isFocused` on the parent's node (Narrator then reads the
-  whole row); `ReorderableListView` wraps each row in an unlabelled focusable group;
-  `Image` adds "image" unless `excludeFromSemantics: true`. Spoken text goes through `ui/spoken.dart`
-  (`1:05:09` is "1 hour, 5 minutes and 9 seconds", never digits). A tile's children are narrated by
-  the tile (`media_tile.dart` `_narration`/`_quiet`).
+  give the icon `semanticLabel:` (the next rule). Overlay tooltips still exist in the top bar, title
+  bar, account menu, the watch page's "Audio-only stream unavailable" warning, its view-count and
+  date read-outs (a `ShortcutTooltip` without `silent`) and the audio-mode "Show/Hide queue" —
+  convert one if it shows up in a node log, and add no new ones. **A `MenuAnchor` that can scroll out
+  from under its menu needs our own close-on-scroll listener**: its built-in one does not fire under
+  `silky_scroll`, and a menu left open while its anchor leaves is the same orphan (the queue
+  header's, 2026-10-07; `architecture.md` §2.8).
+- **Every control has one name, said once, and a tooltip is not a name.** Windows leaves out what has
+  only a tooltip and is not marked as a button: nobody can find it, and Tab onto it says nothing (the
+  title bar's menu, back and account buttons, until 2026-12-25). It also puts a tooltip *behind* a
+  label, so a control with both says it twice. Give it a label (`semanticLabel:`, or
+  `Semantics(label:)` around it) and keep the tooltip quiet (`excludeFromSemantics: true`,
+  `announce: false`). A Tab stop laid over something that is read already is silent, and what lies
+  under it says that it has the keyboard. That is why a text with links in it is a `LinkedText`
+  (`widgets/linked_text.dart`, F74), and never a `RichText` with recognizers of its own: Tab passes
+  those by, and the text cannot be selected.
+  Test with `foundOnWindowsGuideline` (`app/test/windows_reader.dart`), never Flutter's
+  `labeledTapTargetGuideline`, which takes a tooltip for a label and passes (`architecture.md` F73).
+- **What can be pressed says that it is a button.** An `InkWell` does not: Windows reads it as plain
+  text. Put `Semantics(container: true, button: true)` around it. A row with a switch or a tick box in
+  it is that switch: `toggled:` or `checked:` and no `button:`, and what is drawn goes under
+  `ExcludeSemantics` and `ExcludeFocus` (`_MenuRow`, `_SaveRow`). A Material button and a
+  `MenuItemButton` are items of their own: the name goes *into* one (`semanticLabel:` on its icon or
+  its spinner), and `button: true` into a menu entry. A `Slider` takes `label:`,
+  `semanticFormatterCallback:` and `showValueIndicator: ShowValueIndicator.never` (without it, a
+  bubble shows the label). Test with `controlsOnWindows` (same file), which lists what a listener
+  gets (`architecture.md` F74).
+- **What is read can be pressed, or is switched off.** `IgnorePointer` takes a screen reader's press
+  away too, and leaves the control there to be read: what hides from the mouse alone goes under
+  `IgnorePointerOnly` (`widgets/ignore_pointer_only.dart`). Without an action it is no button
+  (`button: onTap != null`), or `enabled: false`. Windows is not told of that one, so `RillBinding`
+  puts ", unavailable" behind the name: do not write it into a name, only the reason if there is one
+  ("Sign in to rate videos"). One that stays enabled to keep the keyboard's place does say it itself
+  (the zoom steps; `architecture.md` F74).
+- **Merging rules that bite:** a non-`container` `Semantics` merges *up* into the nearest node;
+  `container: true` makes its own; a `Focus` outside a container `Semantics` puts `isFocused` on the
+  parent's node (Narrator then reads the whole row); `ReorderableListView` wraps each row in an
+  unlabelled focusable group; `Image` adds "image" unless `excludeFromSemantics: true`. Spoken text
+  goes through `ui/spoken.dart` (`1:05:09` is "1 hour, 5 minutes and 9 seconds", never digits). A
+  tile's children are narrated by the tile (`media_tile.dart` `_narration`/`_quiet`).
 - **Keep semantics stable across a frame.** No `Opacity(0)`/`ExcludeSemantics` above something with
   an overlay, no `GlobalKey` subtree moved between parents while semantics are on (the fullscreen
   switch went through `PlayerLayerGate` for this), no animated `Scrollable.ensureVisible` through

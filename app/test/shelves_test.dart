@@ -361,10 +361,12 @@ void main() {
     testWidgets('a post with a picture expands at the card\'s width, the picture filling it', (tester) async {
       await pumpPost(
         tester,
-        _post('post-a', text: 'short').copyWith(
-          imageUrl: 'https://yt3.ggpht.com/crop=s288-c',
-          imageFullUrl: 'https://yt3.ggpht.com/full=s2048-rw-nd-v1',
-        ),
+        _post('post-a', text: 'short').copyWith(images: const [
+          PostImage(
+            imageUrl: 'https://yt3.ggpht.com/crop=s288-c',
+            imageFullUrl: 'https://yt3.ggpht.com/full=s2048-rw-nd-v1',
+          ),
+        ]),
       );
       final cardWidth = tester.getSize(find.byType(PostCard)).width;
       await hover(tester, find.text('Poster post-a'));

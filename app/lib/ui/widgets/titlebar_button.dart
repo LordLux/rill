@@ -15,8 +15,9 @@ import '../page_wrapper.dart';
 /// [InkWell] (and a [Tooltip] when [tooltip] is also set). Use this for passive
 /// content like icons.
 ///
-/// **[onTap] null** → the child manages its own interaction (e.g. a
-/// [PopupMenuButton]). The shell only contributes sizing, padding, and the
+/// **[onTap] null** → the button is disabled, or the child manages its own
+/// interaction (e.g. a [PopupMenuButton]) and has a name of its own: then leave
+/// [tooltip] null. The shell only contributes sizing, padding, and the
 /// [Material] the child's own ink will splash against.
 class TitleBarWidgetButton extends ConsumerWidget {
   const TitleBarWidgetButton({
@@ -24,13 +25,17 @@ class TitleBarWidgetButton extends ConsumerWidget {
     required this.child,
     this.onTap,
     this.tooltip,
+    this.label,
     this.overrideRadius,
     this.focusNode,
   });
 
   final Widget child;
   final VoidCallback? onTap;
+
+  /// What the button does. Also its name for a screen reader, disabled or not, unless it has a [label].
   final String? tooltip;
+  final String? label;
   final double? overrideRadius;
 
   /// For a button that opens something and has to take focus back when it
@@ -51,7 +56,13 @@ class TitleBarWidgetButton extends ConsumerWidget {
 
     if (onTap != null) {
       content = InkWell(onTap: onTap, borderRadius: br, focusNode: focusNode, child: content);
-      if (tooltip != null) content = Tooltip(message: tooltip!, child: content);
+      if (tooltip != null) content = Tooltip(message: tooltip!, excludeFromSemantics: true, child: content);
+    }
+    final name = label ?? tooltip;
+    if (name != null) {
+      // Windows leaves out a control that has only a tooltip, its focus included, and says a name
+      // and a tooltip both (F73). Around the tooltip, so that its overlay hangs off this node.
+      content = Semantics(container: true, button: true, enabled: onTap != null, label: name, child: content);
     }
 
     return Padding(
@@ -75,6 +86,7 @@ class TitleBarIconButton extends ConsumerWidget {
     super.key,
     required this.icon,
     required this.tooltip,
+    this.label,
     required this.onTap,
     required this.scheme,
     this.overrideRadius,
@@ -82,6 +94,9 @@ class TitleBarIconButton extends ConsumerWidget {
 
   final IconData icon;
   final String tooltip;
+
+  /// What a screen reader says, where that is not the tooltip.
+  final String? label;
   final VoidCallback? onTap;
   final ColorScheme scheme;
   final double? overrideRadius;
@@ -98,10 +113,11 @@ class TitleBarIconButton extends ConsumerWidget {
       color: enabled ? scheme.onSurface : scheme.onSurface.withValues(alpha: 0.38),
       size: 22,
     );
-    if (!enabled) child = Tooltip(message: tooltip, child: child);
+    if (!enabled) child = Tooltip(message: tooltip, excludeFromSemantics: true, child: child);
     return TitleBarWidgetButton(
       onTap: onTap,
       tooltip: tooltip,
+      label: label,
       overrideRadius: overrideRadius,
       child: child,
     );

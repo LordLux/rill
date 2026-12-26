@@ -15,6 +15,7 @@ import '../page_wrapper.dart';
 import '../player_shell.dart' show rootNavigatorKey;
 import '../open_video.dart';
 import '../focus_surface.dart';
+import 'channel.dart' show openChannelPage;
 import '../../theme/screen_values.dart';
 import '../../theme/tokens.dart';
 import '../../domain/artist_panel.dart';
@@ -447,30 +448,63 @@ class _PlaylistHeaderWidget extends ConsumerWidget {
         ),
         if (owner != null && owner.isNotEmpty) ...[
           const SizedBox(height: 10),
-          Row(
-            children: [
-              if (avatar != null) ...[
-                CircleAvatar(
-                  radius: 12,
-                  backgroundColor: tint.on.withValues(alpha: 0.12),
-                  backgroundImage: NetworkImage(avatar),
-                  onBackgroundImageError: (error, stackTrace) {},
-                ),
-                const SizedBox(width: 8),
-              ],
-              Text('by ', style: ownerStyle),
-              Flexible(
-                child: NoTabSelectionArea(
-                  child: Text(
-                    owner,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: ownerStyle,
+          () {
+            final ownerChannelId = header?.ownerChannelId;
+            final canOpen = ownerChannelId != null && ownerChannelId.isNotEmpty;
+            final ownerAvatar = avatar == null
+                ? null
+                : CircleAvatar(
+                    radius: 12,
+                    backgroundColor: tint.on.withValues(alpha: 0.12),
+                    backgroundImage: NetworkImage(avatar),
+                    onBackgroundImageError: (error, stackTrace) {},
+                  );
+            if (!canOpen) {
+              return Row(
+                children: [
+                  if (ownerAvatar != null) ...[ownerAvatar, const SizedBox(width: 8)],
+                  Text('by ', style: ownerStyle),
+                  Flexible(
+                    child: NoTabSelectionArea(
+                      child: Text(
+                        owner,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: ownerStyle,
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            }
+            return HoverFlag(
+              builder: (context, ownerHovered, setOwnerHovered) => KeyboardTap(
+                label: 'Go to channel $owner',
+                borderRadius: 6,
+                onTap: () => openChannelPage(ownerChannelId),
+                onHoverChanged: setOwnerHovered,
+                child: ExcludeSemantics(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (ownerAvatar != null) ...[ownerAvatar, const SizedBox(width: 8)],
+                      Text('by ', style: ownerStyle),
+                      Flexible(
+                        child: AnimatedStyledText(
+                          owner,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: ownerStyle.copyWith(
+                            fontWeight: ownerHovered ? FontWeight.w800 : ownerStyle.fontWeight,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-            ],
-          ),
+            );
+          }(),
         ],
         const SizedBox(height: 8),
         NoTabSelectionArea(child: Text(_meta(), style: TextStyle(fontSize: 12.5, color: tint.onMuted))),

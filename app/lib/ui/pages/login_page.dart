@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -101,6 +102,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   /// still incomplete or YouTube had not honoured the session yet is unknown —
   /// `_logAttempt` is there to say (`todo.md` 56).
   static const List<Duration> _retryBackoff = [Duration(milliseconds: 1500), Duration(seconds: 3)];
+
+  /// How long the jar has to stay the same to count as finished when Google never says
+  /// it bound the session, how often it is looked at, and when to stop waiting.
+  static const Duration _settleQuiet = Duration(seconds: 3);
+  static const Duration _settleStep = Duration(milliseconds: 500);
+  static const Duration _settleLimit = Duration(seconds: 10);
 
   /// Time since this page opened, for the diagnostic lines.
   final Stopwatch _sinceOpened = Stopwatch()..start();
@@ -242,7 +249,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       // read afresh each time: the same header again would only repeat a
       // verdict the jar may already have outgrown.
       var status = AuthStatus.unknown;
+      Map<String, String>? sent;
       for (var attempt = 0; ; attempt++) {
+        // Every attempt, not only the first: the first may have been made with Google's own
+        // cookies, and YouTube's are then only just arriving. The jar just refused has settled.
+        if (!mapEquals(jar, sent) || hasGoogleLogin(jar.keys)) jar = await _settled(jar);
+        if (!mounted) return;
+        sent = jar;
         _logAttempt(attempt, jar);
         status = await ref.read(authProvider.notifier).signIn(cookieHeader(jar));
         if (!mounted) return;
@@ -306,6 +319,26 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     } finally {
       _checking = false;
     }
+  }
+
+  /// The jar once Google has stopped writing to it — `architecture.md` F68.
+  ///
+  /// The session cookies are all there a second or two before they are final: the
+  /// WebView then registers a key for the session and Google replaces `*PSIDTS`. Copying
+  /// the jar at the first complete read stored the value being replaced, and every such
+  /// sign-in expired within minutes.
+  Future<Map<String, String>> _settled(Map<String, String> jar) async {
+    var last = jar;
+    var quiet = Duration.zero;
+    for (var waited = Duration.zero; waited < _settleLimit; waited += _settleStep) {
+      if (isSessionBound(last.keys) || quiet >= _settleQuiet) break;
+      await Future<void>.delayed(_settleStep);
+      if (!mounted) return last;
+      final now = await ref.read(webSessionCookiesProvider).read();
+      quiet = mapEquals(now, last) && !hasGoogleLogin(now.keys) ? quiet + _settleStep : Duration.zero;
+      if (hasSessionCookies(now.keys)) last = now;
+    }
+    return last;
   }
 
   /// One line per sign-in attempt: which cookie *names* the jar held and how long

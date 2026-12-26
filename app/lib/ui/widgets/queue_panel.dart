@@ -20,6 +20,7 @@ import '../spoken.dart';
 import 'channel_badge.dart';
 import 'shortcut_tooltip.dart';
 import 'media_tile.dart' show DurationBadgeTone, durationToneFor, formatVideoDuration;
+import '../pages/channel.dart' show openChannelPage;
 import '../pages/playlist.dart' show openPlaylistPage;
 
 /// A row's exit when its own X is pressed: the clear sweep's slide, then the
@@ -699,7 +700,7 @@ class _EmbeddedQueuePanelState extends ConsumerState<EmbeddedQueuePanel> with Ti
                       style: _headerMenuItemStyle,
                       leadingIcon: const Icon(Icons.playlist_play),
                       onPressed: () => openPlaylistPage(queue.mix!.playlistId),
-                      child: const Text('Go to Playlist'),
+                      child: Semantics(button: true, child: const Text('Go to Playlist')), // no button on Windows without it (F74)
                     ),
                   // A mix too: it has a link, only no page to go to.
                   if (queueLinkFor(queue) case final url?)
@@ -718,7 +719,7 @@ class _EmbeddedQueuePanelState extends ConsumerState<EmbeddedQueuePanel> with Ti
                           );
                         }
                       },
-                      child: const Text('Copy link'),
+                      child: Semantics(button: true, child: const Text('Copy link')),
                     ),
                 ],
                 builder: (context, menuController, child) {
@@ -755,154 +756,163 @@ class _EmbeddedQueuePanelState extends ConsumerState<EmbeddedQueuePanel> with Ti
                             onSecondaryTapUp: (details) => queueLinkFor(queue) == null
                                 ? null
                                 : menuController.open(position: details.localPosition),
-                            child: InkWell(
-                              onTap: _clearing ? null : () => _onCollapse(),
-                              borderRadius: _expanded ? const BorderRadius.vertical(top: Radius.circular(12)) : BorderRadius.circular(12),
-                              child: Padding(
-                                padding: EdgeInsets.only(left: 16, top: 12, bottom: 12, right: 6),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              // A mix says so, and says which one. The queue
-                                              // behaves differently at its end — it extends
-                                              // rather than stopping — so the panel naming
-                                              // it is not decoration (Task 26 §3).
-                                              if (queue.isMix) ...[
-                                                Icon(
-                                                  queue.mix!.isPlaylist ? Icons.playlist_play : Icons.podcasts,
-                                                  size: queue.mix!.isPlaylist ? 18 : 15,
-                                                  color: scheme.onSurfaceVariant,
-                                                ),
-                                                const SizedBox(width: 6),
-                                              ],
-                                              Expanded(
-                                                child: Text(
-                                                  _headerTitle(queue, nextItem),
-                                                  style: TextStyle(
-                                                    fontSize: 16,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: scheme.onSurface,
+                            // One button, and in it the two that it holds: Clear, and the arrow.
+                            child: Semantics(
+                              container: true,
+                              button: true,
+                              expanded: _expanded,
+                              // Windows puts it after the name. Narrator may leave "expanded" out.
+                              tooltip: _expanded ? 'Collapse queue' : 'Expand queue',
+                              child: InkWell(
+                                onTap: _clearing ? null : () => _onCollapse(),
+                                borderRadius: _expanded ? const BorderRadius.vertical(top: Radius.circular(12)) : BorderRadius.circular(12),
+                                child: Padding(
+                                  padding: EdgeInsets.only(left: 16, top: 12, bottom: 12, right: 6),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                // A mix says so, and says which one. The queue
+                                                // behaves differently at its end — it extends
+                                                // rather than stopping — so the panel naming
+                                                // it is not decoration (Task 26 §3).
+                                                if (queue.isMix) ...[
+                                                  Icon(
+                                                    queue.mix!.isPlaylist ? Icons.playlist_play : Icons.podcasts,
+                                                    size: queue.mix!.isPlaylist ? 18 : 15,
+                                                    color: scheme.onSurfaceVariant,
                                                   ),
+                                                  const SizedBox(width: 6),
+                                                ],
+                                                Expanded(
+                                                  child: Text(
+                                                    _headerTitle(queue, nextItem),
+                                                    style: TextStyle(
+                                                      fontSize: 16,
+                                                      fontWeight: FontWeight.w600,
+                                                      color: scheme.onSurface,
+                                                    ),
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Builder(
+                                              builder: (context) {
+                                                // Both states built every time. Passing the *current*
+                                                // subtitle to both slots meant the text swapped
+                                                // instantly and the crossfade faded between two
+                                                // copies of the same thing.
+                                                Text line(String text) => Text(
+                                                  text,
+                                                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
                                                   maxLines: 1,
                                                   overflow: TextOverflow.ellipsis,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Builder(
-                                            builder: (context) {
-                                              // Both states built every time. Passing the *current*
-                                              // subtitle to both slots meant the text swapped
-                                              // instantly and the crossfade faded between two
-                                              // copies of the same thing.
-                                              Text line(String text) => Text(
-                                                text,
-                                                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                              );
+                                                );
 
-                                              // A playlist keeps its position where it is and
-                                              // changes only what follows it.
-                                              if (queue.mix?.isPlaylist ?? false) {
-                                                Widget tail(bool expanded) {
-                                                  final text = _playlistTail(queue, controller, expanded);
-                                                  return text == null ? const SizedBox(width: double.infinity) : line(' · $text');
+                                                // A playlist keeps its position where it is and
+                                                // changes only what follows it.
+                                                if (queue.mix?.isPlaylist ?? false) {
+                                                  Widget tail(bool expanded) {
+                                                    final text = _playlistTail(queue, controller, expanded);
+                                                    return text == null ? const SizedBox(width: double.infinity) : line(' · $text');
+                                                  }
+
+                                                  final same = _playlistTail(queue, controller, false) == _playlistTail(queue, controller, true);
+                                                  return Row(
+                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                    children: [
+                                                      line(_position(queue)),
+                                                      Expanded(
+                                                        // One widget when both states say the same thing,
+                                                        // so there is nothing to animate and nothing said twice.
+                                                        child: same
+                                                            ? tail(_expanded)
+                                                            : AnimatedCrossFade(
+                                                                duration: const Duration(milliseconds: 200),
+                                                                alignment: Alignment.topLeft,
+                                                                crossFadeState: _expanded ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+                                                                firstChild: tail(false),
+                                                                secondChild: tail(true),
+                                                              ),
+                                                      ),
+                                                    ],
+                                                  );
                                                 }
 
-                                                final same = _playlistTail(queue, controller, false) == _playlistTail(queue, controller, true);
-                                                return Row(
-                                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                                  children: [
-                                                    line(_position(queue)),
-                                                    Expanded(
-                                                      // One widget when both states say the same thing,
-                                                      // so there is nothing to animate and nothing said twice.
-                                                      child: same
-                                                          ? tail(_expanded)
-                                                          : AnimatedCrossFade(
-                                                              duration: const Duration(milliseconds: 200),
-                                                              alignment: Alignment.topLeft,
-                                                              crossFadeState: _expanded ? CrossFadeState.showSecond : CrossFadeState.showFirst,
-                                                              firstChild: tail(false),
-                                                              secondChild: tail(true),
-                                                            ),
-                                                    ),
-                                                  ],
+                                                Widget subtitleFor(bool expanded) {
+                                                  final (text, icon) = _headerSubtitle(queue, controller, expanded);
+                                                  return _mixSubtitle(icon, line(text));
+                                                }
+
+                                                return AnimatedCrossFade(
+                                                  duration: const Duration(milliseconds: 200),
+                                                  crossFadeState: _expanded ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+                                                  // subtitle slides upwards when appearing
+                                                  firstChild: subtitleFor(false),
+                                                  secondChild: subtitleFor(true),
                                                 );
-                                              }
-
-                                              Widget subtitleFor(bool expanded) {
-                                                final (text, icon) = _headerSubtitle(queue, controller, expanded);
-                                                return _mixSubtitle(icon, line(text));
-                                              }
-
-                                              return AnimatedCrossFade(
-                                                duration: const Duration(milliseconds: 200),
-                                                crossFadeState: _expanded ? CrossFadeState.showSecond : CrossFadeState.showFirst,
-                                                // subtitle slides upwards when appearing
-                                                firstChild: subtitleFor(false),
-                                                secondChild: subtitleFor(true),
-                                              );
-                                            },
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    AnimatedCrossFade(
-                                      duration: const Duration(milliseconds: 200),
-                                      crossFadeState: _expanded ? CrossFadeState.showFirst : CrossFadeState.showSecond,
-                                      firstChild: Row(
-                                        children: [
-                                          TextButton(
-                                            onPressed: _clearing ? null : () => _animateClear(controller),
-                                            style: TextButton.styleFrom(
-                                              visualDensity: VisualDensity.compact,
-                                              foregroundColor: scheme.onSurface,
+                                              },
                                             ),
-                                            child: Row(
-                                              children: [
-                                                RotationTransition(
-                                                  turns: _iconSpinCtrl.drive(
-                                                    Tween(begin: 0.0, end: 0.5).chain(CurveTween(curve: Curves.easeOutCubic)),
-                                                  ),
-                                                  child: const Icon(Icons.clear_all_sharp, size: 18),
-                                                ),
-                                                const SizedBox(width: 4),
-                                                const Text('Clear'),
-                                              ],
-                                            ),
-                                          ),
-                                          const SizedBox(width: 2),
-                                        ],
-                                      ),
-                                      secondChild: const SizedBox.shrink(),
-                                    ),
-                                    // The tooltip is outside the rotation (it would be turned upside down) and opens to
-                                    // the left: above the button is outside the panel, which clips it.
-                                    ShortcutTooltip(
-                                      label: _expanded ? 'Collapse queue' : 'Expand queue',
-                                      silent: true,
-                                      side: TooltipSide.left,
-                                      child: AnimatedRotation(
-                                        turns: _expanded ? 0 : 0.5,
-                                        duration: const Duration(milliseconds: 300),
-                                        curve: Curves.easeOutCubic,
-                                        child: IconButton(
-                                          // The icon names the button: `IconButton(tooltip:)` used to.
-                                          icon: Icon(Icons.keyboard_arrow_up, semanticLabel: _expanded ? 'Collapse queue' : 'Expand queue'),
-                                          color: scheme.onSurfaceVariant,
-                                          onPressed: _clearing ? null : () => _onCollapse(),
+                                          ],
                                         ),
                                       ),
-                                    ),
-                                  ],
+                                      AnimatedCrossFade(
+                                        duration: const Duration(milliseconds: 200),
+                                        crossFadeState: _expanded ? CrossFadeState.showFirst : CrossFadeState.showSecond,
+                                        firstChild: Row(
+                                          children: [
+                                            TextButton(
+                                              onPressed: _clearing ? null : () => _animateClear(controller),
+                                              style: TextButton.styleFrom(
+                                                visualDensity: VisualDensity.compact,
+                                                foregroundColor: scheme.onSurface,
+                                              ),
+                                              child: Row(
+                                                children: [
+                                                  RotationTransition(
+                                                    turns: _iconSpinCtrl.drive(
+                                                      Tween(begin: 0.0, end: 0.5).chain(CurveTween(curve: Curves.easeOutCubic)),
+                                                    ),
+                                                    child: const Icon(Icons.clear_all_sharp, size: 18),
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  const Text('Clear'),
+                                                ],
+                                              ),
+                                            ),
+                                            const SizedBox(width: 2),
+                                          ],
+                                        ),
+                                        secondChild: const SizedBox.shrink(),
+                                      ),
+                                      // The tooltip is outside the rotation (it would be turned upside down) and opens to
+                                      // the left: above the button is outside the panel, which clips it.
+                                      ShortcutTooltip(
+                                        label: _expanded ? 'Collapse queue' : 'Expand queue',
+                                        silent: true,
+                                        announce: false, // it would be the header's
+                                        side: TooltipSide.left,
+                                        child: AnimatedRotation(
+                                          turns: _expanded ? 0 : 0.5,
+                                          duration: const Duration(milliseconds: 300),
+                                          curve: Curves.easeOutCubic,
+                                          child: IconButton(
+                                            // The icon names the button: `IconButton(tooltip:)` used to.
+                                            icon: Icon(Icons.keyboard_arrow_up, semanticLabel: _expanded ? 'Collapse queue' : 'Expand queue'),
+                                            color: scheme.onSurfaceVariant,
+                                            onPressed: _clearing ? null : () => _onCollapse(),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -1454,27 +1464,55 @@ class _QueueItemTileState extends State<_QueueItemTile> {
                     ),
                   ),
                 ),
-                subtitle: ExcludeSemantics(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          widget.item.channelName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12, color: widget.scheme.onSurfaceVariant),
-                        ),
-                      ),
-                      ChannelBadge(
+                subtitle: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: !inert && widget.item.channelId != null && widget.item.channelId!.isNotEmpty
+                          ? HoverFlag(
+                              builder: (context, channelHovered, setChannelHovered) => Semantics(
+                                container: true,
+                                child: KeyboardTap(
+                                  label: 'Go to channel ${widget.item.channelName}',
+                                  borderRadius: 4,
+                                  onTap: () => openChannelPage(widget.item.channelId!),
+                                  onHoverChanged: setChannelHovered,
+                                  child: ExcludeSemantics(
+                                    child: AnimatedStyledText(
+                                      widget.item.channelName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: channelHovered
+                                            ? widget.scheme.onSurface
+                                            : widget.scheme.onSurfaceVariant,
+                                        fontWeight: channelHovered ? FontWeight.w700 : FontWeight.w400,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            )
+                          : ExcludeSemantics(
+                              child: Text(
+                                widget.item.channelName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12, color: widget.scheme.onSurfaceVariant),
+                              ),
+                            ),
+                    ),
+                    ExcludeSemantics(
+                      child: ChannelBadge(
                         channelId: widget.item.channelId,
                         isArtistChannel: widget.item.isArtistChannel,
                         isVerified: widget.item.isVerified,
                         size: 12,
                         paddingLeft: 4,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -1492,14 +1530,10 @@ class _QueueItemTileState extends State<_QueueItemTile> {
                       child: AnimatedCrossFade(
                         duration: const Duration(milliseconds: 50),
                         crossFadeState: !inert && (_isHovered || (_focusWithin && _keyboard)) ? CrossFadeState.showFirst : CrossFadeState.showSecond,
-                        firstChild: Semantics(
-                          container: true,
-                          label: 'Remove from queue',
-                          child: IconButton(
-                            mouseCursor: SystemMouseCursors.click,
-                            icon: ExcludeSemantics(child: Icon(Icons.close, size: 18, color: widget.scheme.onSurfaceVariant)),
-                            onPressed: widget.onRemove,
-                          ),
+                        firstChild: IconButton(
+                          mouseCursor: SystemMouseCursors.click,
+                          icon: Icon(Icons.close, size: 18, color: widget.scheme.onSurfaceVariant, semanticLabel: 'Remove from queue'),
+                          onPressed: widget.onRemove,
                         ),
                         secondChild: const SizedBox.shrink(),
                       ),

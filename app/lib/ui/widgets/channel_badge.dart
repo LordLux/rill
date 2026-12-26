@@ -54,16 +54,25 @@ class ChannelBadge extends ConsumerWidget {
     
     // In the tree, not an overlay: this is on every tile, and an overlay tooltip's semantics node
     // is what an AXTree error was traced to when a tile went away under it (`architecture.md` F51).
-    final icon = ShortcutTooltip(
-      label: isArtistChannel ? 'Verified artist channel' : 'Verified channel',
-      silent: true,
-      delay: const Duration(milliseconds: 300),
-      child: SvgPicture.asset(
-        asset,
-        width: size,
-        height: size,
-        // ignore: deprecated_member_use
-        color: scheme.onSurfaceVariant,
+    final name = isArtistChannel ? 'Verified artist channel' : 'Verified channel';
+    // Its own label, not the tooltip: beside most names it is an item by itself, and Windows leaves
+    // out one that has only a tooltip (F73).
+    final icon = Semantics(
+      label: name,
+      child: ShortcutTooltip(
+        label: name,
+        silent: true,
+        announce: false,
+        delay: const Duration(milliseconds: 300),
+        child: SvgPicture.asset(
+          asset,
+          width: size,
+          height: size,
+          // The picture would add the word "image" after the name.
+          excludeFromSemantics: true,
+          // ignore: deprecated_member_use
+          color: scheme.onSurfaceVariant,
+        ),
       ),
     );
 

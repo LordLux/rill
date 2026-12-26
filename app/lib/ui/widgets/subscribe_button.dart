@@ -290,6 +290,7 @@ class _SubscribeButtonState extends ConsumerState<SubscribeButton> {
                 height: 16,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
+                  semanticsLabel: 'Subscribing', // the button's only name while it stands here
                   color: widget.unsubscribedForeground ?? scheme.surface,
                 ),
               )
@@ -364,9 +365,13 @@ class _SubscribeButtonState extends ConsumerState<SubscribeButton> {
                 child: Icon(level.icon),
               ),
               onPressed: () => _setLevel(level),
-              child: Padding(
-                padding: const EdgeInsets.only(right: 16),
-                child: Text(level.label),
+              child: Semantics(
+                button: true, // in here: a menu entry is an item of its own, and no button on Windows (F74)
+                selected: level == _level,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 16),
+                  child: Text(level.label),
+                ),
               ),
             )),
           ),
@@ -384,7 +389,7 @@ class _SubscribeButtonState extends ConsumerState<SubscribeButton> {
               child: const Icon(Icons.person_remove_outlined),
             ),
             onPressed: _unsubscribe,
-            child: const Text('Unsubscribe'),
+            child: Semantics(button: true, child: const Text('Unsubscribe')),
           )),
         ),
       ],

@@ -12,6 +12,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import '../data/playback/engine.dart';
+import '../data/redact.dart';
 import '../data/rpc/client.dart';
 import '../domain/caption_track.dart';
 import '../domain/playback_source.dart';
@@ -383,7 +384,8 @@ class HoverPreview {
     try {
       await engine.open(variant);
     } on Object catch (error) {
-      stderr.writeln('preview $videoId: would not open ($error)');
+      // An engine failure quotes the signed URL, and with it the viewer's address (todo 119).
+      stderr.writeln('preview $videoId: would not open (${redactStreamIp('$error')})');
       if (generation == _generation) stop();
       return;
     }

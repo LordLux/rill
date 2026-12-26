@@ -20,6 +20,7 @@ import 'package:rill/ui/widgets/comment_composer.dart';
 import 'package:rill/ui/widgets/media_tile.dart';
 
 import 'focus_traversal_test.dart' show focused, tabThrough;
+import 'windows_reader.dart';
 
 void main() {
   // The app's own state machine, as in `main`: on after Tab, off after a click or Esc.
@@ -256,6 +257,9 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(find.text('Search filters'), findsOneWidget);
+
+      // The X has a name, for a screen reader on Windows.
+      expect(controlsOnWindows(tester).first, 'Close (button)');
 
       // Close button first, then the options, in reading order — not just the X.
       final walk = await tabThrough(tester, 6);
