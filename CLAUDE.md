@@ -455,8 +455,13 @@ rill todo [n...] [-s soon] [-q text]   # read docs/todo.md: index, items by numb
 **Generated code is not committed.** `*.g.dart` and `*.freezed.dart` are
 gitignored, so a fresh clone does not compile until `build_runner` has run —
 `setup.bat` does it once, and it has to be re-run after changing any `freezed`
-or `json_serializable` model. If it fails, the `build_runner` note under
-"Notes that will bite otherwise" is where to start.
+or `json_serializable` model, **a pull that changes one included**: the old code
+stays behind, and the build fails naming a getter or a constructor, not the reason.
+Since 2026-12-26 every `rill` command that compiles the app (`build`, `run`, `zip`,
+`flutter`, `check`) re-runs it when needed (`tools/model-code.ts`); a bare
+`fvm flutter build`, `run` or `test` does not. It looks at `lib/domain`, so that is
+where a model and every type it uses belong. If it fails, the `build_runner` note
+under "Notes that will bite otherwise" is where to start.
 
 **App commands go through `fvm`, never the global SDK.** `app/.fvmrc` pins
 Flutter 3.44.9, and a bare `flutter`/`dart` in `app/` is a different SDK that

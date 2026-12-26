@@ -2348,10 +2348,10 @@ YouTube Music's own search (`todo.md` 45); third-party cover APIs were rejected
   and `if:`. Actions minutes are free on a public repository. It also takes load off the
   local runs, whose timing-sensitive tests fail on a busy machine (`todo.md` 94).
 - **The gate is four jobs side by side** (2026-12-18): `repo-checks` (todo file, text
-  files, workflow tests; Bun only), `sidecar` (`bun run check`; no Flutter SDK, which is
-  most of the toolchain's five minutes), `app-lint`, and `app-tests` on four runners. It was
-  one ~16-minute job; now it takes about as long as its longest job. The app's tests are split
-  by **file**, by `test_suite_guard.dart --shard=K/N`, not by `flutter test --total-shards`,
+  files, workflow tests, the model code check; Bun only), `sidecar` (`bun run check`; no
+  Flutter SDK, which is most of the toolchain's five minutes), `app-lint`, and `app-tests` on
+  four runners. It was one ~16-minute job; now it takes about as long as its longest job. The
+  app's tests are split by **file**, by `test_suite_guard.dart --shard=K/N`, not by `flutter test --total-shards`,
   which splits by test: that compiles every file on every shard and leaves files with no
   tests on most of them, which the guard's zero-test check would rightly fail. Every guard run
   ends with its ten slowest files.
