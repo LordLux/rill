@@ -36,6 +36,7 @@ import '../video_info.dart';
 import '../../data/playback/engine.dart';
 import '../widgets/adaptive_meta_row.dart';
 import '../widgets/channel_badge.dart';
+import '../widgets/ignore_pointer_only.dart';
 import '../widgets/media_tile.dart';
 import '../widgets/queue_panel.dart';
 import '../account_actions.dart';
@@ -2049,9 +2050,9 @@ class LinkifiedTextState extends State<LinkifiedText> {
         for (final target in _targets)
           Positioned.fromRect(
             rect: target.rect,
-            // Keyboard only: the pointer goes through to the span's own recognizer,
-            // so a drag that starts on a link can still select text.
-            child: IgnorePointer(
+            // For the keyboard, and a screen reader's press: the pointer goes through to the
+            // span's own recognizer, so a drag that starts on a link can still select text.
+            child: IgnorePointerOnly(
               // Its own node: without it the name merges up, and names whatever holds the text.
               child: Semantics(
                 container: true,

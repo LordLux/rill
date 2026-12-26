@@ -1050,9 +1050,9 @@ a screen reader or only a keyboard can use it, and check it the way `architectur
   title bar's menu, back and account buttons, until 2026-12-25). It also puts a tooltip *behind* a
   label, so a control with both says it twice. Give it a label (`semanticLabel:`, or
   `Semantics(label:)` around it) and keep the tooltip quiet (`excludeFromSemantics: true`,
-  `announce: false`). Windows is not told that a control is disabled either: the name has to say so.
-  Test with `foundOnWindowsGuideline` (`app/test/windows_reader.dart`), never Flutter's
-  `labeledTapTargetGuideline`, which takes a tooltip for a label and passes (`architecture.md` F73).
+  `announce: false`). Test with `foundOnWindowsGuideline` (`app/test/windows_reader.dart`), never
+  Flutter's `labeledTapTargetGuideline`, which takes a tooltip for a label and passes
+  (`architecture.md` F73).
 - **What can be pressed says that it is a button.** An `InkWell` does not: Windows reads it as plain
   text. Put `Semantics(container: true, button: true)` around it. A row with a switch or a tick box in
   it is that switch: `toggled:` or `checked:` and no `button:`, and what is drawn goes under
@@ -1062,6 +1062,13 @@ a screen reader or only a keyboard can use it, and check it the way `architectur
   `semanticFormatterCallback:` and `showValueIndicator: ShowValueIndicator.never` (without it, a
   bubble shows the label). Test with `controlsOnWindows` (same file), which lists what a listener
   gets (`architecture.md` F74).
+- **What is read can be pressed, or is switched off.** `IgnorePointer` takes a screen reader's press
+  away too, and leaves the control there to be read: what hides from the mouse alone goes under
+  `IgnorePointerOnly` (`widgets/ignore_pointer_only.dart`). Without an action it is no button
+  (`button: onTap != null`), or `enabled: false`. Windows is not told of that one, so `RillBinding`
+  puts ", unavailable" behind the name: do not write it into a name, only the reason if there is one
+  ("Sign in to rate videos"). One that stays enabled to keep the keyboard's place does say it itself
+  (the zoom steps; `architecture.md` F74).
 - **Merging rules that bite:** a non-`container` `Semantics` merges *up* into the nearest node;
   `container: true` makes its own; a `Focus` outside a container `Semantics` puts `isFocused` on the
   parent's node (Narrator then reads the whole row); `ReorderableListView` wraps each row in an

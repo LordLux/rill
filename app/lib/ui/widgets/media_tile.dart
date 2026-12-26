@@ -1344,7 +1344,7 @@ class _MediaTileState extends State<MediaTile> {
             child: Semantics(
               label: _narration(),
               // It opens something: said as a button, not as an anonymous "group".
-              button: true,
+              button: widget.onTap != null,
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [

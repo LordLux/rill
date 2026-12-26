@@ -215,11 +215,11 @@ void main() {
       await open(tester, 'vid_reader_2');
       expect(row(tester), [
         ...readOuts,
-        'Like, one point one million likes. Sign in to rate videos (button)',
-        'Dislike. Sign in to rate videos (button)',
+        'Like, one point one million likes. Sign in to rate videos, unavailable (button)',
+        'Dislike. Sign in to rate videos, unavailable (button)',
         'Share (button)',
-        'Save to playlist. Sign in to save videos (button)',
-        'Watch Later. Sign in to save videos (button)',
+        'Save to playlist. Sign in to save videos, unavailable (button)',
+        'Watch Later. Sign in to save videos, unavailable (button)',
         'More (button)',
       ]);
       disposeContainer();

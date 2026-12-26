@@ -21,7 +21,7 @@ import 'package:rill/ui/widgets/titlebar_button.dart';
 
 import 'windows_reader.dart';
 
-const _notifications = 'Notifications — not available yet';
+const _notifications = 'Notifications, unavailable';
 const _sidebar = ['Home', 'Subscriptions', 'Playlists', 'History', 'Settings'];
 
 /// An [AuthController] parked in one state.
@@ -111,7 +111,6 @@ void main() {
   });
 
   testWidgets('only Notifications is disabled', (tester) async {
-    // Flutter does not pass this on to Windows (F73). There the words "not available yet" say it.
     final semantics = tester.ensureSemantics();
     await pumpPage(tester);
     expect([for (final MapEntry(:key, :value) in buttons(tester).entries) if (value.isEnabled == Tristate.isFalse) key], [_notifications]);
@@ -153,7 +152,7 @@ void main() {
     final semantics = tester.ensureSemantics();
     await pumpPage(tester, auth: const AuthState(status: AuthStatus.anonymous, isBusy: true));
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    expect(buttons(tester)['Log in']?.isEnabled, Tristate.isFalse);
+    expect(buttons(tester)['Log in, unavailable']?.isEnabled, Tristate.isFalse);
     semantics.dispose();
   });
 }

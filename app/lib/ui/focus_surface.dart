@@ -150,7 +150,7 @@ class KeyboardTap extends StatelessWidget {
       child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: child),
     );
     return Semantics(
-      button: true,
+      button: onTap != null, // with nothing to press it is a text (F74)
       label: label,
       child: FocusRingShape(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(borderRadius)),

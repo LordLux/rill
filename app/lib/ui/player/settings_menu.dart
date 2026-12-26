@@ -1337,8 +1337,8 @@ class _ForceStylePageState extends ConsumerState<_ForceStylePage> {
             _hoverProperty = 'style';
             _hoverActive = null;
           }),
-          // On or off, and what it overrides. That it waits goes in the name: Windows is not told
-          // that a control is switched off (F73).
+          // On or off, what it overrides, and why it cannot be pressed. That it cannot comes by
+          // itself, behind the name (F74).
           child: Semantics(
             container: true,
             label: masterSwitch ? 'Override $label' : 'Override $label. Force Style is off',

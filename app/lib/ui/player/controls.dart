@@ -45,6 +45,7 @@ import '../queue_controller.dart';
 import '../video_info.dart';
 import '../focus_ring.dart' show KeyboardNavigation;
 import '../focus_surface.dart';
+import '../widgets/ignore_pointer_only.dart';
 import '../widgets/queue_panel.dart' show EmbeddedQueuePanel;
 import '../widgets/shortcut_tooltip.dart';
 import 'action_feedback.dart';
@@ -636,7 +637,8 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
                           offset: Offset.zero.translate(_visible ? 0 : 0.15, 0),
                           duration: _fadeDuration(_visible),
                           curve: _visible ? Curves.decelerate : Curves.easeInExpo,
-                          child: IgnorePointer(
+                          // As on the bar below.
+                          child: IgnorePointerOnly(
                             ignoring: !_visible,
                             child: DecoratedBox(
                               decoration: BoxDecoration(
@@ -743,7 +745,9 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
                         // Tab runs in the same key event that wakes the bar, so it found the
                         // controls still excluded and skipped them: every walk of the watch
                         // page started at the queue instead of the player.
-                        child: IgnorePointer(
+                        //
+                        // A screen reader finds them too, and can press them: each brings the bar back.
+                        child: IgnorePointerOnly(
                           ignoring: !_visible,
                           child: GestureDetector(
                             // Absorbs. A click on the bar's background is not a click on

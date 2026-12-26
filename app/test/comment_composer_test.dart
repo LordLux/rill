@@ -53,10 +53,16 @@ void main() {
     expect(postButton, findsOneWidget);
     expect(tester.widget<FilledButton>(postButton).onPressed, isNull,
         reason: 'whitespace is not a comment');
+    expect(controlsOnWindows(tester), contains('Comment, unavailable (button)'), reason: 'a screen reader hears it too');
 
     await tester.enterText(field, '  hello  ');
     await tester.pump();
     expect(tester.widget<FilledButton>(postButton).onPressed, isNotNull);
+    expect(controlsOnWindows(tester), contains('Comment (button)'));
+
+    await tester.enterText(field, '');
+    await tester.pump();
+    expect(controlsOnWindows(tester), contains('Comment, unavailable (button)'), reason: 'open, with nothing typed');
   });
 
   testWidgets('posts the trimmed text, then empties and collapses', (tester) async {
@@ -109,7 +115,7 @@ void main() {
     expect(tester.widget<FilledButton>(postButton).onPressed, isNull);
     expect(tester.widget<TextField>(field).enabled, isFalse);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    expect(controlsOnWindows(tester), contains('Sending comment (button)'), reason: 'and a screen reader is told what the spinner means');
+    expect(controlsOnWindows(tester), contains('Sending comment, unavailable (button)'), reason: 'and a screen reader is told what the spinner means');
 
     await tester.tap(postButton, warnIfMissed: false);
     await tester.pump();

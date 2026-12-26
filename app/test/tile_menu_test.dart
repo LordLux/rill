@@ -280,8 +280,9 @@ void main() {
     Future<List<String>> entries(WidgetTester tester, AuthStatus auth) async {
       await tester.pumpWidget(harness(TileFor(video()), auth: auth));
       await openMenu(tester);
-      final [tile, ...menu, button] = controlsOnWindows(tester);
-      expect([tile, button], [startsWith('Video, A video'), 'More actions (button)']);
+      // The tile itself opens nothing here, so it is no control.
+      final [...menu, button] = controlsOnWindows(tester);
+      expect(button, 'More actions (button)');
       return menu;
     }
 
@@ -301,8 +302,8 @@ void main() {
       final heard = await entries(tester, AuthStatus.anonymous);
       expect(heard, [
         'Add to queue (button)',
-        'Save to Watch Later, Sign in to save videos (button)',
-        'Save to playlist…, Sign in to save videos (button)',
+        'Save to Watch Later, Sign in to save videos, unavailable (button)',
+        'Save to playlist…, Sign in to save videos, unavailable (button)',
         'Share (button)',
       ]);
       expect(foundOnWindows(tester).where((node) => nameOnWindows(node).contains('Sign in to save videos')), hasLength(2), reason: 'each once');

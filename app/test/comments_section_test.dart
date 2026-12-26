@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart' show SemanticsAction, SemanticsNode;
+import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:rill/ui/focus_ring.dart' show KeyboardNavigation;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -560,7 +560,11 @@ void main() {
       await tester.pump();
       await tester.tap(find.widgetWithText(FilledButton, 'Reply'));
       await tester.pump();
-      expect(controlsOnWindows(tester), contains('Sending reply (button)'));
+      expect(
+        foundOnWindows(tester).map(nameOnWindows).where((name) => name.contains('unavailable')),
+        ['Cancel, unavailable', 'Sending reply, unavailable'],
+        reason: 'the two buttons, and not the comment that holds them',
+      );
       source.sent.complete();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
@@ -819,14 +823,11 @@ void main() {
       // Transparent and still hit-testable is worse than absent: the pointer
       // finds a button nobody can see.
       await pumpTileFor(tester, comment('c1'));
-
-      final ignoring = tester.widget<IgnorePointer>(
-        find.ancestor(
-          of: find.byIcon(Icons.link),
-          matching: find.byType(IgnorePointer),
-        ).first,
-      );
-      expect(ignoring.ignoring, isTrue);
+      expect(find.byIcon(Icons.link).hitTestable(), findsNothing);
+      // A touch, which does not hover first.
+      await tester.tapAt(tester.getCenter(find.byIcon(Icons.link)));
+      await tester.pump();
+      expect(lastCopy, isNull);
     });
 
     testWidgets('asks the section to copy, which is the half that knows the video', (tester) async {
@@ -844,10 +845,8 @@ void main() {
     });
 
     testWidgets('keyboard focus reveals it, so Tab never lands on an invisible button', (tester) async {
-      // Measured 2026-09-21: `IgnorePointer(ignoring: true)` drops a subtree
-      // from semantics but does *not* stop it taking focus. Hiding on hover
-      // alone therefore gave the worst pair — Tab focuses a button nobody can
-      // see, and a screen reader is never told it exists.
+      // Hiding does not stop it taking focus: with hover alone, Tab would focus a
+      // button that nobody can see.
       await pumpTileFor(tester, comment('c1'));
       expect(opacityOfCopy(tester), 0);
 
@@ -864,35 +863,16 @@ void main() {
       expect(opacityOfCopy(tester), 1);
     });
 
-    testWidgets('it is not actionable while hidden, and is once focused', (tester) async {
-      // Measured, not assumed: `IgnorePointer` keeps the semantics node (the
-      // tooltip text survives) and strips the **tap action**. So while hidden a
-      // screen reader can read it but not press it — which is why focus has to
-      // reveal it, or Tab lands somewhere invisible and inert.
+    testWidgets('a screen reader can press it while it is invisible', (tester) async {
+      // It is read all the time. `IgnorePointer` would keep it in the tree and take the
+      // press away (F74).
       final handle = tester.ensureSemantics();
       await pumpTileFor(tester, comment('c1'));
-
-      // The tap action is the part that actually differs; the tooltip text
-      // survives either way, and which node it lands on depends on how the
-      // tile's semantics merge, so it is not what this asserts.
-      expect(
-        tester.getSemantics(find.byIcon(Icons.link)).getSemanticsData().hasAction(SemanticsAction.tap),
-        isFalse,
-        reason: 'hidden: a screen reader can reach it but not activate it',
-      );
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      Focus.of(tester.element(find.byIcon(Icons.link))).requestFocus();
-      // Settled, not pumped: `Opacity` at exactly 0 drops the subtree from
-      // semantics on its own, so the action only comes back once the fade has
-      // actually left zero.
-      await tester.pumpAndSettle();
-
-      expect(
-        tester.getSemantics(find.byIcon(Icons.link)).getSemanticsData().hasAction(SemanticsAction.tap),
-        isTrue,
-        reason: 'revealed by focus, so it can actually be activated',
-      );
+      expect(opacityOfCopy(tester), 0);
+      expect(controlsOnWindows(tester), contains('Copy link to this comment (button)'));
+      pressOnWindows(tester, 'Copy link to this comment');
+      await tester.pump();
+      expect(lastCopy, isNotNull);
       handle.dispose();
     });
 

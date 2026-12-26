@@ -1147,8 +1147,8 @@ void main() {
       await tester.pump();
       expect(controlsOnWindows(tester).skip(1), [
         'Force Style (switch, off)',
-        'Override Font. Force Style is off (switch, off)',
-        for (final part in parts.skip(1)) 'Override $part. Force Style is off (switch, on)',
+        'Override Font. Force Style is off, unavailable (switch, off)',
+        for (final part in parts.skip(1)) 'Override $part. Force Style is off, unavailable (switch, on)',
       ]);
 
       // For the keyboard too: the pointer was kept off them, and Tab was not.

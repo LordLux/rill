@@ -43,6 +43,7 @@ import 'ui/player/controls_probe.dart';
 import 'ui/player/launch_probe.dart';
 import 'ui/player_shell.dart';
 import 'ui/queue_controller.dart';
+import 'ui/rill_binding.dart';
 import 'ui/semantics_probe.dart';
 import 'ui/session_probe.dart';
 import 'ui/standby_probe.dart';
@@ -56,7 +57,7 @@ import 'ui/update_controller.dart';
 import 'ui/ytdlp_controller.dart';
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  RillBinding.ensureInitialized();
   KeyboardNavigation.install();
   KeyboardResync.install();
   // First, so nothing below can print a cookie or an error the log misses.

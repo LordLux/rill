@@ -143,7 +143,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Subscribe'));
     await tester.pump();
-    expect(controlsOnWindows(tester), ['Subscribing (button)']);
+    expect(controlsOnWindows(tester), ['Subscribing, unavailable (button)']);
     answer.complete(true);
     await tester.pumpAndSettle();
     expect(controlsOnWindows(tester), ['Subscribed (button)']);

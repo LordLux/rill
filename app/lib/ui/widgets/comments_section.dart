@@ -25,6 +25,7 @@ import '../player/controls.dart' show formatClock;
 import '../player_shell.dart' show openWatch;
 import 'channel_badge.dart';
 import 'comment_composer.dart';
+import 'ignore_pointer_only.dart';
 import 'shortcut_tooltip.dart';
 
 class CommentsSection extends ConsumerStatefulWidget {
@@ -1337,25 +1338,17 @@ class CommentTile extends ConsumerWidget {
 /// Shows [child] while the pointer is over the comment **or** while it holds
 /// keyboard focus, and hides it otherwise.
 ///
-/// **Focus is half of this, and it is the half that makes the control usable
-/// at all.** Measured 2026-09-21, on the real widget rather than assumed:
+/// **Focus is half of this:** hiding stops neither Tab nor a screen reader. Focus does
+/// not go through hit testing and is not gated on opacity, so with hover alone Tab would
+/// land on a button that nobody can see.
 ///
-/// - `Opacity` at exactly 0 drops its subtree from semantics altogether; a
-///   screen reader does not see the button at all while it is faded out.
-/// - `IgnorePointer(ignoring: true)` keeps the node but strips its **tap
-///   action**, so even where the node survives it cannot be activated.
-/// - Neither stops it taking **focus**: focus does not go through hit testing,
-///   and it is not gated on opacity either.
+/// A screen reader reads it all the time and can press it, hidden or not: that takes
+/// `alwaysIncludeSemantics`, because an opacity of 0 drops it from the tree, and
+/// [IgnorePointerOnly], because `IgnorePointer` takes the press away (F74).
 ///
-/// So hover alone gives the worst pair: Tab lands on a button that is invisible
-/// *and* cannot be pressed. Revealing on focus fixes both at once — it becomes
-/// visible exactly when a keyboard user reaches it, and stops being ignored, so
-/// the tap action comes back.
-///
-/// It remains easy to miss for someone scanning rather than tabbing. That is
-/// inherent to a hover-revealed control, and the reason nothing important
-/// should be put behind one — copying a link is a convenience, and the comment
-/// body is selectable without it.
+/// It remains easy to miss for someone scanning with their eyes. That is inherent to a
+/// hover-revealed control, and the reason nothing important should be put behind one —
+/// copying a link is a convenience, and the comment body is selectable without it.
 class _RevealOnHoverOrFocus extends StatefulWidget {
   const _RevealOnHoverOrFocus({required this.hovering, required this.child});
 
@@ -1400,7 +1393,7 @@ class _RevealOnHoverOrFocusState extends State<_RevealOnHoverOrFocus> {
           alwaysIncludeSemantics: true,
           // Invisible and still clickable is worse than absent — the pointer
           // would find a button nobody can see.
-          child: IgnorePointer(ignoring: !visible, child: child),
+          child: IgnorePointerOnly(ignoring: !visible, child: child),
         );
       },
       // Outside the builder so it is not rebuilt as the opacity changes; the

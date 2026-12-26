@@ -236,6 +236,7 @@ class _NotificationButton extends StatelessWidget {
     final button = TitleBarIconButton(
       icon: Icons.notifications_none,
       tooltip: 'Notifications — not available yet',
+      label: 'Notifications', // "unavailable" comes behind it (F74)
       onTap: null,
       scheme: scheme,
       overrideRadius: ScreenValues.railItemBorderRadius,
