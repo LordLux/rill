@@ -24,6 +24,7 @@ import 'ui/focus_probe.dart';
 import 'ui/focus_ring.dart';
 import 'ui/hide_queue_controller.dart';
 import 'ui/members_only_preference.dart';
+import 'ui/posts_view_preference.dart';
 import 'ui/promoted_preference.dart';
 import 'ui/shelf_visibility.dart';
 import 'ui/key_diag.dart';
@@ -42,7 +43,9 @@ import 'ui/player/controls_probe.dart';
 import 'ui/player/launch_probe.dart';
 import 'ui/player_shell.dart';
 import 'ui/queue_controller.dart';
+import 'ui/rill_binding.dart';
 import 'ui/semantics_probe.dart';
+import 'ui/session_probe.dart';
 import 'ui/standby_probe.dart';
 import 'ui/scroll_step.dart';
 import 'ui/session_restore.dart';
@@ -54,7 +57,7 @@ import 'ui/update_controller.dart';
 import 'ui/ytdlp_controller.dart';
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  RillBinding.ensureInitialized();
   KeyboardNavigation.install();
   KeyboardResync.install();
   // First, so nothing below can print a cookie or an error the log misses.
@@ -83,6 +86,14 @@ Future<void> main() async {
   // youtube.com, and exits. No account, no credentials.
   if (Platform.environment['RILL_AUTH_PROBE'] == '1') {
     runAuthProbe();
+    return;
+  }
+
+  // `RILL_SESSION_PROBE=<minutes,…>` renews the session in a WebView2 profile, asks
+  // YouTube about it, and exits. Names and verdicts only (`ui/session_probe.dart`).
+  final sessionProbe = Platform.environment['RILL_SESSION_PROBE']?.trim();
+  if (sessionProbe != null && sessionProbe.isNotEmpty) {
+    runSessionProbe(sessionProbe);
     return;
   }
 
@@ -146,6 +157,7 @@ Future<void> main() async {
   final shelfVisibility = await readShelfVisibility();
   final promotedVisible = await readPromotedVisible();
   final membersOnlyVisible = await readMembersOnlyVisible();
+  final postsView = await readPostsView();
   final zoomSettings = await readZoomSettings();
 
   // Decided before the sidecar can possibly spawn — `RpcClient` reads
@@ -166,6 +178,7 @@ Future<void> main() async {
       shelfVisibilityProvider.overrideWith(() => ShelfVisibility(initial: shelfVisibility)),
       promotedVisibleProvider.overrideWith(() => PromotedVisible(initial: promotedVisible)),
       membersOnlyVisibleProvider.overrideWith(() => MembersOnlyVisible(initial: membersOnlyVisible)),
+      postsViewProvider.overrideWith(() => PostsViewController(initial: postsView)),
       restoreSessionProvider.overrideWith(() => RestoreSessionController(initial: restoreSession)),
       zoomSettingsProvider.overrideWith(() => ZoomSettingsController(initial: zoomSettings)),
       scrollStepProvider.overrideWith(() => ScrollStepController(initial: scrollStep)),
@@ -205,6 +218,9 @@ Future<void> main() async {
   unawaited(container.read(authProvider.notifier).restore());
   // And again whenever the sidecar comes back from an exit or a restart.
   restoreAuthWhenSidecarRestarts(container);
+  // And measured again when YouTube refuses a call that needed the account.
+  recheckAuthWhenRefused(container);
+  keepSessionRenewed(container);
   // `RILL_COOKIE_DUMP=1`: the WebView2 jar, names only (Task 33 §1).
   unawaited(dumpCookieJar('startup'));
   // After the account (above), and not awaited: the last session's queue and page, if this start is to bring them

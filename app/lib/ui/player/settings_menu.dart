@@ -423,6 +423,7 @@ class _PlayerSettingsMenuState extends ConsumerState<PlayerSettingsMenu> {
                 const Positioned.fill(child: AbsorbPointer()),
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true, // nothing for a screen reader to press
                   onTap: () {}, // Absorb taps so they don't fall through to the video
                   child: Material(
                     key: settingsMenuPanelKey,
@@ -570,10 +571,7 @@ class _RootPage extends ConsumerWidget {
             return _MenuRow(
               icon: isAudioOnly ? Icons.headset : Icons.headset_off,
               label: 'Audio Only',
-              trailing: Switch(
-                value: isAudioOnly,
-                onChanged: (val) => ref.read(audioModeProvider.notifier).setMode(val),
-              ),
+              on: isAudioOnly,
               onTap: () => ref.read(audioModeProvider.notifier).toggle(),
             );
           },
@@ -1037,7 +1035,7 @@ class _MenuHeader extends StatelessWidget {
       child: Row(
         children: [
           if (onBack != null) ...[
-            Icon(Icons.chevron_left, size: 20, color: scheme.onSurface),
+            Icon(Icons.chevron_left, size: 20, color: scheme.onSurface, semanticLabel: 'Back'),
             const SizedBox(width: 8),
           ],
           Expanded(
@@ -1065,7 +1063,7 @@ class _MenuHeader extends StatelessWidget {
     if (onBack != null) {
       content = Padding(
         padding: const EdgeInsets.only(top: 6, bottom: 6),
-        child: InkWell(key: playerSettingsBackKey, onTap: onBack, child: content),
+        child: Semantics(container: true, button: true, child: InkWell(key: playerSettingsBackKey, onTap: onBack, child: content)),
       );
     } else {
       content = Padding(
@@ -1087,13 +1085,17 @@ class _MenuHeader extends StatelessWidget {
 /// Kept from the old menu so the tests that name it still mean something.
 const Key playerQualityAutoKey = ValueKey('player-quality-auto');
 
-/// A row on the root page: icon, label, optional trailing value and chevron.
+/// A row on the root page: icon, label, optional trailing value and chevron, or a switch.
 class _MenuRow extends StatelessWidget {
-  const _MenuRow({super.key, required this.icon, required this.label, this.trailing, required this.onTap});
+  const _MenuRow({super.key, required this.icon, required this.label, this.trailing, this.on, required this.onTap});
 
   final IconData icon;
   final String label;
   final Widget? trailing;
+
+  /// For a row that is a switch: whether it is on. The row is then the one thing to Tab to and to
+  /// hear, and the switch drawn at its end is for the eyes and the mouse.
+  final bool? on;
   final VoidCallback? onTap;
 
   @override
@@ -1102,27 +1104,39 @@ class _MenuRow extends StatelessWidget {
     final enabled = onTap != null;
     final foreground = enabled ? scheme.onSurface : scheme.onSurface.withValues(alpha: 0.38);
 
-    return InkWell(
-      onTap: onTap,
-      mouseCursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
-        child: Row(
-          children: [
-            Icon(icon, size: 18, color: foreground),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 13, color: foreground),
+    return Semantics(
+      container: true,
+      // Not both: Windows calls whatever is a button a button, switch or not (F74).
+      button: enabled && on == null,
+      toggled: on,
+      child: InkWell(
+        onTap: onTap,
+        mouseCursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: foreground),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, color: foreground),
+                ),
               ),
-            ),
-            SizedBox(
-              child: trailing,
-            ),
-          ],
+              SizedBox(
+                child: on == null
+                    ? trailing
+                    : ExcludeFocus(
+                        child: ExcludeSemantics(
+                          child: Switch(value: on!, onChanged: enabled ? (_) => onTap!() : null),
+                        ),
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1323,43 +1337,56 @@ class _ForceStylePageState extends ConsumerState<_ForceStylePage> {
             _hoverProperty = 'style';
             _hoverActive = null;
           }),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () {
-              onChanged(!active);
-              if (_hoverProperty == label) setState(() => _hoverActive = !active);
-            },
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
-              decoration: BoxDecoration(
-                color: backgroundColor,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: isHovered ? scheme.outline : scheme.outlineVariant,
-                  width: isHovered ? 1.5 : 0,
-                ),
-              ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    icon,
-                    size: 20,
-                    color: foregroundColor,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    style: TextStyle(
-                      fontSize: 10,
-                      height: 1.1,
-                      fontWeight: FontWeight.w500,
-                      color: labelColor,
+          // On or off, what it overrides, and why it cannot be pressed. That it cannot comes by
+          // itself, behind the name (F74).
+          child: Semantics(
+            container: true,
+            label: masterSwitch ? 'Override $label' : 'Override $label. Force Style is off',
+            toggled: active,
+            enabled: masterSwitch,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              // Null for the keyboard, which the `IgnorePointer` above does not stop.
+              onTap: !masterSwitch
+                  ? null
+                  : () {
+                      onChanged(!active);
+                      if (_hoverProperty == label) setState(() => _hoverActive = !active);
+                    },
+              child: ExcludeSemantics(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  decoration: BoxDecoration(
+                    color: backgroundColor,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isHovered ? scheme.outline : scheme.outlineVariant,
+                      width: isHovered ? 1.5 : 0,
                     ),
                   ),
-                ],
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        icon,
+                        size: 20,
+                        color: foregroundColor,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        label,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        style: TextStyle(
+                          fontSize: 10,
+                          height: 1.1,
+                          fontWeight: FontWeight.w500,
+                          color: labelColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -1386,10 +1413,7 @@ class _ForceStylePageState extends ConsumerState<_ForceStylePage> {
           child: _MenuRow(
             icon: Icons.auto_fix_high,
             label: 'Force Style',
-            trailing: Switch(
-              value: masterSwitch,
-              onChanged: (v) => onForceStyleChanged(v, controller, style),
-            ),
+            on: masterSwitch,
             onTap: () => onForceStyleChanged(!masterSwitch, controller, style),
           ),
         ),
@@ -1533,12 +1557,14 @@ class CaptionStylePage extends ConsumerWidget {
         Divider(height: 1, color: scheme.outlineVariant),
         _StyleSection(label: 'Font'),
         _StyleChoices<String?>(
+          spoken: 'Font',
           value: style.fontFamily,
           options: captionFontOptions,
           onPicked: (family) => apply(style.copyWith(fontFamily: family)),
         ),
         _StyleSlider(
           label: 'Size',
+          spoken: 'Caption size',
           value: style.fontSizePercent ?? 100,
           min: 50,
           max: 300,
@@ -1554,11 +1580,13 @@ class CaptionStylePage extends ConsumerWidget {
         // to "Default" here does not clear the other.
         _StyleColors(
           label: 'Colour',
+          spoken: 'Text colour',
           value: style.textColor,
           onPicked: (colour) => apply(style.copyWith(textColor: colour)),
         ),
         _StyleSlider(
           label: 'Opacity',
+          spoken: 'Text opacity',
           value: style.textOpacity != null ? style.textOpacity! * 100 : -25,
           min: -25,
           max: 100,
@@ -1576,11 +1604,13 @@ class CaptionStylePage extends ConsumerWidget {
         _StyleSection(label: 'Background'),
         _StyleColors(
           label: 'Colour',
+          spoken: 'Background colour',
           value: style.background,
           onPicked: (colour) => apply(style.copyWith(background: colour)),
         ),
         _StyleSlider(
           label: 'Opacity',
+          spoken: 'Background opacity',
           value: style.backgroundOpacity != null ? style.backgroundOpacity! * 100 : -25,
           min: -25,
           max: 100,
@@ -1602,11 +1632,13 @@ class CaptionStylePage extends ConsumerWidget {
         _StyleSection(label: 'Window'),
         _StyleColors(
           label: 'Colour',
+          spoken: 'Window colour',
           value: style.window,
           onPicked: (colour) => apply(style.copyWith(window: colour)),
         ),
         _StyleSlider(
           label: 'Opacity',
+          spoken: 'Window opacity',
           value: style.windowOpacity != null ? style.windowOpacity! * 100 : -25,
           min: -25,
           max: 100,
@@ -1623,6 +1655,7 @@ class CaptionStylePage extends ConsumerWidget {
         Divider(height: 13, indent: 12, endIndent: 12, color: scheme.outlineVariant),
         _StyleSection(label: 'Character edge'),
         _StyleChoices<CaptionEdgeStyle?>(
+          spoken: 'Character edge',
           value: style.edgeStyle,
           options: captionEdgeOptions,
           onPicked: (edge) => apply(style.copyWith(edgeStyle: edge)),
@@ -1687,8 +1720,11 @@ class _StyleSection extends StatelessWidget {
 /// A wrapping row of chips — the menu is 248 px wide and a `DropdownButton`
 /// inside a panel that is itself an overlay is a second overlay to position.
 class _StyleChoices<T> extends StatelessWidget {
-  const _StyleChoices({required this.value, required this.options, required this.onPicked});
+  const _StyleChoices({required this.spoken, required this.value, required this.options, required this.onPicked});
 
+  /// What a screen reader says before a choice, as on the settings page (`SettingsChoiceChips`):
+  /// two sections have a "Default".
+  final String spoken;
   final T value;
   final List<({String label, T value})> options;
   final ValueChanged<T> onPicked;
@@ -1703,20 +1739,29 @@ class _StyleChoices<T> extends StatelessWidget {
         runSpacing: 6,
         children: [
           for (final option in options)
-            InkWell(
-              onTap: () => onPicked(option.value),
-              borderRadius: BorderRadius.circular(999),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: option.value == value ? scheme.primary : scheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  option.label,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: option.value == value ? scheme.onPrimary : scheme.onSurface,
+            Semantics(
+              container: true,
+              button: true,
+              selected: option.value == value,
+              inMutuallyExclusiveGroup: true,
+              label: '$spoken: ${option.label}',
+              child: InkWell(
+                onTap: () => onPicked(option.value),
+                borderRadius: BorderRadius.circular(999),
+                child: ExcludeSemantics(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: option.value == value ? scheme.primary : scheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      option.label,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: option.value == value ? scheme.onPrimary : scheme.onSurface,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -1729,9 +1774,13 @@ class _StyleChoices<T> extends StatelessWidget {
 
 /// Swatches, with the first one struck through for "leave it to the track".
 class _StyleColors extends StatelessWidget {
-  const _StyleColors({required this.label, required this.value, required this.onPicked});
+  const _StyleColors({required this.label, required this.spoken, required this.value, required this.onPicked});
 
   final String label;
+
+  /// What a screen reader says before a colour's name, as on the settings page (`SettingsSwatches`):
+  /// a swatch is only a colour, and every section has a "Colour".
+  final String spoken;
   final Color? value;
   final ValueChanged<Color?> onPicked;
 
@@ -1759,21 +1808,27 @@ class _StyleColors extends StatelessWidget {
               spacing: 6,
               runSpacing: 6,
               children: [
-                for (final swatch in captionPalette)
-                  InkWell(
-                    onTap: () => onPicked(swatch),
-                    child: Container(
-                      width: 18,
-                      height: 18,
-                      decoration: BoxDecoration(
-                        color: swatch ?? scheme.surfaceContainerHighest,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: isPicked(swatch) ? scheme.primary : scheme.outlineVariant,
-                          width: isPicked(swatch) ? 2 : 1,
+                for (final (i, swatch) in captionPalette.indexed)
+                  Semantics(
+                    button: true,
+                    selected: isPicked(swatch),
+                    inMutuallyExclusiveGroup: true,
+                    label: '$spoken: ${captionPaletteNames[i]}',
+                    child: InkWell(
+                      onTap: () => onPicked(swatch),
+                      child: Container(
+                        width: 18,
+                        height: 18,
+                        decoration: BoxDecoration(
+                          color: swatch ?? scheme.surfaceContainerHighest,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: isPicked(swatch) ? scheme.primary : scheme.outlineVariant,
+                            width: isPicked(swatch) ? 2 : 1,
+                          ),
                         ),
+                        child: swatch == null ? Icon(Icons.remove, size: 12, color: scheme.onSurfaceVariant) : null,
                       ),
-                      child: swatch == null ? Icon(Icons.remove, size: 12, color: scheme.onSurfaceVariant) : null,
                     ),
                   ),
               ],
@@ -1788,6 +1843,7 @@ class _StyleColors extends StatelessWidget {
 class _StyleSlider extends StatelessWidget {
   const _StyleSlider({
     required this.label,
+    required this.spoken,
     required this.value,
     required this.min,
     required this.max,
@@ -1797,6 +1853,9 @@ class _StyleSlider extends StatelessWidget {
   });
 
   final String label;
+
+  /// What a screen reader calls it: three sections have an "Opacity".
+  final String spoken;
   final double value;
   final double min;
   final double max;
@@ -1813,7 +1872,8 @@ class _StyleSlider extends StatelessWidget {
         children: [
           SizedBox(
             width: 56,
-            child: Text(label, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+            // Both texts are the slider's own to say.
+            child: ExcludeSemantics(child: Text(label, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant))),
           ),
           Expanded(
             child: SliderTheme(
@@ -1823,16 +1883,22 @@ class _StyleSlider extends StatelessWidget {
                 min: min,
                 max: max,
                 divisions: divisions,
+                label: spoken,
+                showValueIndicator: ShowValueIndicator.never, // it would show the name
+                // Left out, it says how far along the track the thumb is: "20%" for a size of 100%.
+                semanticFormatterCallback: format,
                 onChanged: onChanged,
               ),
             ),
           ),
           SizedBox(
             width: 38,
-            child: Text(
-              format(value),
-              textAlign: TextAlign.right,
-              style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+            child: ExcludeSemantics(
+              child: Text(
+                format(value),
+                textAlign: TextAlign.right,
+                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+              ),
             ),
           ),
         ],

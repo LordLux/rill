@@ -69,6 +69,8 @@ jobs:
         run: bun test tools/workflow-gate-sync.test.ts
       - name: Workflows - which pull requests may skip the Windows jobs (needs no install)
         run: bun test tools/ci-changes.test.ts
+      - name: Model code - when rill generates it again (needs no install)
+        run: bun test tools/model-code.test.ts
 
   sidecar:
     needs: changes

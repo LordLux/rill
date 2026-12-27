@@ -242,6 +242,15 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('but a channel\'s Live tab can be full of them, and its next one is the last', (tester) async {
+    answer = (id) => detail(id, at: begins);
+    starts.watch([for (var i = 0; i < 20; i++) tile('v$i', null), tile('over', null, length: 600)], liveTab: true);
+    await pass(tester, const Duration(minutes: 1));
+    // MUTATION: treat it like a feed, which looks up none of so many, or begin with the furthest away.
+    expect(asked, [for (var i = 19; i >= 10; i--) 'v$i']);
+    await finish(tester);
+  });
+
   testWidgets('many of them on one page are not a burst of requests', (tester) async {
     answer = (id) => detail(id, at: begins);
     final page = [for (var i = 0; i < 60; i++) tile('v$i', null, length: i.isEven ? 600 : null)];

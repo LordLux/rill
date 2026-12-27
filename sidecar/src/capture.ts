@@ -35,6 +35,8 @@ import { parseFeed } from './parser/index.ts';
 import { parseComments } from './parser/comments.ts';
 import { parseVideoDetail } from './parser/video.ts';
 import { CARRIED, CAPTURE_FILES, lostFixtures, unownedEntries } from './fixtures.ts';
+import { tabSlugFromParams } from './parser/channel.ts';
+import { asArray, deepFind, get, isObject, str, type Json } from './parser/tree.ts';
 
 const log = logger('capture');
 
@@ -59,6 +61,13 @@ const SEARCH_QUERY = process.env.YT_SEARCH_QUERY ?? 'lofi hip hop';
  * an artist-name query is a worse source for either.
  */
 const ARTIST_SEARCH_QUERY = process.env.YT_ARTIST_QUERY ?? 'Ado';
+/**
+ * A large public channel with Home, Videos, Live, Playlists and Posts tabs and members-only
+ * uploads (Task 42 §1), and a query its search answers with more than a page.
+ */
+const CHANNEL = process.env.YT_CHANNEL ?? 'UCXuqSBlHAE6Xw-yeJA0Tunw';
+const CHANNEL_QUERY = process.env.YT_CHANNEL_QUERY ?? 'review';
+const MISSING_CHANNEL = 'UCzzzzzzzzzzzzzzzzzzzzzz';
 
 interface ManifestEntry {
   file: string;
@@ -374,6 +383,72 @@ async function main(): Promise<void> {
   } else if (commentsRaw) {
     log.error('no thread on the first comments page has replies — comments-replies will be missing');
   }
+
+  // --- Channel pages (Task 42) ---------------------------------------------
+  // Anonymous, like the comments above, so nothing account-derived (the subscribe
+  // state) is baked into the corpus; architecture.md F67 has what each one shows. The
+  // tabs chain off the header page's own params, which is also what the app sends.
+  const channelHome = (await capture('channel-home', '/browse', { browseId: CHANNEL }, () =>
+    anonymousWeb.execute('/browse', { browseId: CHANNEL }),
+  )) as Json | null;
+  const channelTabs = asArray(get(channelHome, 'contents', 'twoColumnBrowseResultsRenderer', 'tabs'));
+  const tabParams = (slug: string): string | null => {
+    for (const tab of channelTabs) {
+      const params = str(get(tab, 'tabRenderer', 'endpoint', 'browseEndpoint', 'params'));
+      if (params && tabSlugFromParams(params) === slug) return params;
+    }
+    return null;
+  };
+  // One literal stage each, so `fixtures.test.ts` can see every stage this file writes.
+  const videosParams = tabParams('videos');
+  if (videosParams) {
+    await capture('channel-videos', '/browse', { browseId: CHANNEL, params: '<videos params>' }, () =>
+      anonymousWeb.execute('/browse', { browseId: CHANNEL, params: videosParams }),
+    );
+  }
+  const playlistsParams = tabParams('playlists');
+  if (playlistsParams) {
+    await capture('channel-playlists', '/browse', { browseId: CHANNEL, params: '<playlists params>' }, () =>
+      anonymousWeb.execute('/browse', { browseId: CHANNEL, params: playlistsParams }),
+    );
+  }
+  const postsParams = tabParams('posts');
+  if (postsParams) {
+    await capture('channel-posts', '/browse', { browseId: CHANNEL, params: '<posts params>' }, () =>
+      anonymousWeb.execute('/browse', { browseId: CHANNEL, params: postsParams }),
+    );
+  }
+  const aboutToken = str(
+    get(
+      deepFind(get(channelHome, 'header', 'pageHeaderRenderer', 'content', 'pageHeaderViewModel', 'description'), (node) =>
+        isObject(node['continuationCommand']),
+      ),
+      'continuationCommand',
+      'token',
+    ),
+  );
+  if (aboutToken) {
+    await capture('channel-about', '/browse', { continuation: '<about token>' }, () =>
+      anonymousWeb.execute('/browse', { continuation: aboutToken }),
+    );
+  }
+  const searchParams = str(
+    get(
+      channelTabs.map((tab) => get(tab, 'expandableTabRenderer')).find((tab) => tab !== null),
+      'endpoint',
+      'browseEndpoint',
+      'params',
+    ),
+  );
+  if (searchParams) {
+    await capture('channel-search', '/browse', { browseId: CHANNEL, params: '<search params>', query: CHANNEL_QUERY }, () =>
+      anonymousWeb.execute('/browse', { browseId: CHANNEL, params: searchParams, query: CHANNEL_QUERY }),
+    );
+  }
+  // A channel id that exists nowhere: YouTube's 200 with an ERROR alert, which NOT_FOUND keys on.
+  await capture('channel-missing', '/browse', { browseId: MISSING_CHANNEL }, () =>
+    anonymousWeb.execute('/browse', { browseId: MISSING_CHANNEL }),
+  );
 
   // --- Player responses ----------------------------------------------------
   // Two clients, two independent calls (§2.3). WEB is expected to come back

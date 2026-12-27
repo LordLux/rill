@@ -66,6 +66,15 @@ export const CAPTURE_FILES: readonly CaptureFile[] = [
   { name: 'player-vr.json', required: true },
   { name: 'comments.json', required: true },
   { name: 'comments-replies.json', required: true },
+  // Task 42: a channel's header page and the missing-channel answer always exist; the tabs,
+  // About and search chain off the header's own params and may be absent.
+  { name: 'channel-home.json', required: true },
+  { name: 'channel-videos.json', required: false },
+  { name: 'channel-playlists.json', required: false },
+  { name: 'channel-posts.json', required: false },
+  { name: 'channel-about.json', required: false },
+  { name: 'channel-search.json', required: false },
+  { name: 'channel-missing.json', required: true },
   { name: 'manifest.json', required: true },
 ];
 

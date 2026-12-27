@@ -298,20 +298,24 @@ class _UpdateCard extends ConsumerWidget {
             const SizedBox(height: 4),
             Align(
               alignment: Alignment.centerLeft,
-              child: InkWell(
-                borderRadius: const BorderRadius.all(Radius.circular(4)),
-                onTap: () => unawaited(
-                  launchUrl(Uri.parse('${UpdateConfig.releasePageBase}${manifest.tag}'), mode: LaunchMode.externalApplication),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('Full release notes', style: textTheme.bodySmall?.copyWith(color: scheme.primary)),
-                      const SizedBox(width: 4),
-                      Icon(Icons.north_east, size: 14, color: scheme.primary),
-                    ],
+              child: Semantics(
+                container: true,
+                link: true,
+                child: InkWell(
+                  borderRadius: const BorderRadius.all(Radius.circular(4)),
+                  onTap: () => unawaited(
+                    launchUrl(Uri.parse('${UpdateConfig.releasePageBase}${manifest.tag}'), mode: LaunchMode.externalApplication),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('Full release notes', style: textTheme.bodySmall?.copyWith(color: scheme.primary)),
+                        const SizedBox(width: 4),
+                        Icon(Icons.north_east, size: 14, color: scheme.primary),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -530,10 +534,18 @@ class YtDlpInfoRow extends ConsumerWidget {
                 const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2)),
               ] else if (canDownload) ...[
                 const SizedBox(width: 8),
-                InkWell(
-                  borderRadius: const BorderRadius.all(Radius.circular(4)),
-                  onTap: () => ref.read(ytDlpControllerProvider.notifier).download(),
-                  child: Text('Download', style: style?.copyWith(color: scheme.primary, fontWeight: FontWeight.w600)),
+                Semantics(
+                  container: true,
+                  button: true,
+                  child: InkWell(
+                    borderRadius: const BorderRadius.all(Radius.circular(4)),
+                    onTap: () => ref.read(ytDlpControllerProvider.notifier).download(),
+                    child: Text(
+                      'Download',
+                      semanticsLabel: 'Download yt-dlp', // an update has a "Download" too
+                      style: style?.copyWith(color: scheme.primary, fontWeight: FontWeight.w600),
+                    ),
+                  ),
                 ),
               ],
             ],

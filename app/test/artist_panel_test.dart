@@ -24,6 +24,8 @@ import 'package:rill/ui/widgets/artist_panel_card.dart';
 import 'package:rill/ui/widgets/media_tile.dart';
 import 'package:rill/ui/widgets/subscribe_button.dart';
 
+import 'windows_reader.dart';
+
 /// Every key `ArtistPanel` can consume. Hand-written from
 /// `lib/domain/artist_panel.dart`, never derived from the payload — deriving
 /// it would let the corpus define its own expectation and make this unfailable.
@@ -199,6 +201,11 @@ void main() {
       );
       expect(find.text('Sanitised Description 1'), findsOneWidget);
       expect(find.byType(SubscribeButton), findsOneWidget);
+      expect(
+        foundOnWindows(tester).where((node) => nameOnWindows(node).contains('Verified artist channel')),
+        hasLength(1),
+        reason: 'the mark beside the name, for a screen reader',
+      );
       expect(tester.takeException(), isNull);
     });
 
@@ -381,6 +388,20 @@ void main() {
       final tile = tester.getRect(find.byType(MediaTile));
       expect(tile.top - strip.top, greaterThan(10.0));
       expect(strip.bottom - tile.bottom, greaterThan(4.0));
+    });
+
+    testWidgets('a screen reader on Windows gets its two arrows as buttons', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _harness(ArtistPanelCard(artist: _panel(shelfItems: [for (var i = 0; i < 9; i++) _shelfVideo]))),
+      );
+      await tester.pumpAndSettle();
+      List<String> arrows() => controlsOnWindows(tester).where((control) => control.contains(' videos (')).toList();
+      expect(arrows(), ['More videos (button)']);
+      await tester.tap(find.byIcon(Icons.chevron_right).last);
+      await tester.pumpAndSettle();
+      expect(arrows(), unorderedEquals(['Earlier videos (button)', 'More videos (button)']));
+      semantics.dispose();
     });
 
     testWidgets('an empty shelf renders no strip, and does not throw', (tester) async {

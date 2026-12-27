@@ -20,6 +20,7 @@ import 'package:rill/ui/widgets/account_button.dart';
 import 'package:rill/ui/widgets/update_banner.dart';
 
 import 'settings_harness.dart';
+import 'windows_reader.dart';
 
 class _FixedAuth extends AuthController {
   _FixedAuth(this.initial);
@@ -131,6 +132,7 @@ void main() {
     expect(find.text('Rill 0.3.0 is ready!'), findsOneWidget);
     expect(find.text('Faster home feed'), findsOneWidget);
     expect(find.text('Full release notes'), findsOneWidget);
+    expect(controlsOnWindows(tester), contains('Full release notes (link)'), reason: 'it opens the browser');
     // The card comes first, above the version and the switch.
     expect(
       tester.getTopLeft(find.byKey(const ValueKey('update-card'))).dy,

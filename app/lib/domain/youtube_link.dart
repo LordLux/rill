@@ -56,6 +56,51 @@ String? playlistIdFromLink(String text) {
   return id;
 }
 
+final _channelId = RegExp(r'^UC[\w-]{22}$');
+const _channelPageTabs = {'featured', 'videos', 'streams', 'shorts', 'playlists', 'releases', 'podcasts', 'shows', 'posts', 'community', 'about', 'search', 'store'};
+/// Supported non-default channel tabs kept on the link so `channel.get` lands on that tab.
+const _honouredChannelTabs = {'videos', 'streams', 'playlists', 'releases', 'podcasts', 'shows', 'posts', 'community'};
+
+/// What `channel.get` should open for a pasted channel link: the `UC…` id of a plain
+/// `/channel/UC…` link, or a normalised channel link for `/@handle`, `/c/…`, `/user/…`
+/// and any link naming a supported tab (`/@x/videos`, `/channel/UC…/playlists`, which the
+/// sidecar resolves with that tab's params, Task 42). Null for anything else.
+///
+/// The same "a link and nothing else" rule and hosts as [videoIdFromLink]. A bare `/name`
+/// is not taken, because `youtube.com/feed` or `/results` look the same.
+String? channelTargetFromLink(String text) {
+  final uri = _webLink(text);
+  if (uri == null || !_isYoutube(uri.host.toLowerCase()) || uri.host.toLowerCase().startsWith('music.')) return null;
+  final segments = uri.pathSegments.where((segment) => segment.isNotEmpty).toList();
+  if (segments.isEmpty) return null;
+  final rest = segments.skip(segments.first.startsWith('@') ? 1 : 2).toList();
+  if (rest.length > 1 || (rest.length == 1 && !_channelPageTabs.contains(rest.single))) return null;
+  final tab = rest.length == 1 && _honouredChannelTabs.contains(rest.single) ? '/${rest.single}' : '';
+  final first = segments.first;
+  if (first == 'channel') {
+    final id = segments.length >= 2 ? segments[1] : null;
+    if (id == null || !_channelId.hasMatch(id)) return null;
+    return tab.isEmpty ? id : 'https://www.youtube.com/channel/$id$tab';
+  }
+  if (first.startsWith('@') && first.length > 1) return 'https://www.youtube.com/$first$tab';
+  if ((first == 'c' || first == 'user') && segments.length >= 2) return 'https://www.youtube.com/$first/${segments[1]}$tab';
+  return null;
+}
+
+final _bareHandle = RegExp(r'^@([^\s/?#&@]+)(?:/([a-z]+))?$');
+
+/// What `channel.get` should open for a bare `@handle` (or `@handle/videos`) typed into the
+/// search box, or null for anything else.
+String? channelTargetFromHandle(String text) {
+  final match = _bareHandle.firstMatch(text.trim());
+  if (match == null) return null;
+  final handle = Uri.encodeComponent(match.group(1)!);
+  final rawTab = match.group(2);
+  if (rawTab != null && !_channelPageTabs.contains(rawTab)) return null;
+  final tab = rawTab != null && _honouredChannelTabs.contains(rawTab) ? '/$rawTab' : '';
+  return 'https://www.youtube.com/@$handle$tab';
+}
+
 bool _isYoutube(String host) => host == 'youtube.com' || host.endsWith('.youtube.com');
 
 /// [text] as a web address, when it is one and nothing else.

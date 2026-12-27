@@ -44,6 +44,14 @@ void main() {
       expect(spokenCount('No views'), 'No views');
     });
 
+    test('a like count is said as likes, and only when there is one', () {
+      expect(spokenLikes('1.1M'), 'one point one million likes');
+      expect(spokenLikes('38'), 'thirty-eight likes');
+      expect(spokenLikes('1'), 'one like');
+      expect(spokenLikes('Like'), isNull);
+      expect(spokenLikes(null), isNull);
+    });
+
     test('a short age is spelled out, and a long one is left alone', () {
       expect(spokenAge('1y ago'), 'one year ago');
       expect(spokenAge('5y ago'), 'five years ago');

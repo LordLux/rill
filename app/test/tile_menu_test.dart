@@ -18,6 +18,8 @@ import 'package:rill/ui/queue_controller.dart';
 import 'package:rill/ui/widgets/media_tile.dart';
 import 'package:rill/ui/widgets/save_dialog.dart';
 
+import 'windows_reader.dart';
+
 const TileSpec spec = TileSpec(
   title: 'A video',
   thumbnailUrl: 'https://i.ytimg.com/vi/aaaaaaaaaaa/hq.jpg',
@@ -274,6 +276,41 @@ void main() {
     });
   });
 
+  group('a screen reader on Windows', () {
+    Future<List<String>> entries(WidgetTester tester, AuthStatus auth) async {
+      await tester.pumpWidget(harness(TileFor(video()), auth: auth));
+      await openMenu(tester);
+      // The tile itself opens nothing here, so it is no control.
+      final [...menu, button] = controlsOnWindows(tester);
+      expect(button, 'More actions (button)');
+      return menu;
+    }
+
+    testWidgets('gets the entries as buttons', (tester) async {
+      final semantics = tester.ensureSemantics();
+      expect(await entries(tester, AuthStatus.authenticated), [
+        'Add to queue (button)',
+        'Save to Watch Later (button)',
+        'Save to playlist… (button)',
+        'Share (button)',
+      ]);
+      semantics.dispose();
+    });
+
+    testWidgets('hears from the entry itself that it needs an account', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final heard = await entries(tester, AuthStatus.anonymous);
+      expect(heard, [
+        'Add to queue (button)',
+        'Save to Watch Later, Sign in to save videos, unavailable (button)',
+        'Save to playlist…, Sign in to save videos, unavailable (button)',
+        'Share (button)',
+      ]);
+      expect(foundOnWindows(tester).where((node) => nameOnWindows(node).contains('Sign in to save videos')), hasLength(2), reason: 'each once');
+      semantics.dispose();
+    });
+  });
+
   group('what each kind of tile offers', () {
     testWidgets('a video: queue, save, save to a playlist, and share, in that order, all pressable', (tester) async {
       expect(await menuOf(tester, video()), [
@@ -296,6 +333,63 @@ void main() {
     testWidgets('a mix and a playlist are not videos: they offer the link and nothing to save or queue', (tester) async {
       expect(await menuOf(tester, mixWithSeed), [('Copy link', true)]);
       expect(await menuOf(tester, playlist), [('Copy link', true)]);
+    });
+
+    testWidgets('Go to channel appears only on Shorts with a channelId', (tester) async {
+      const normalWithChannel = FeedItem.video(
+        kind: 'video',
+        id: 'bbbbbbbbbbb',
+        title: 'Normal video',
+        channelName: 'Channel',
+        channelId: 'UCsynthetic000000000000a',
+        thumbnailUrl: 'https://i.ytimg.com/vi/bbbbbbbbbbb/hq.jpg',
+        isLive: false,
+        canWatchLater: true,
+        canAddToQueue: true,
+      );
+      const shortWithChannel = FeedItem.video(
+        kind: 'video',
+        id: 'ccccccccccc',
+        title: 'A Short',
+        channelName: 'Channel',
+        channelId: 'UCsynthetic000000000000a',
+        thumbnailUrl: 'https://i.ytimg.com/vi/ccccccccccc/hq.jpg',
+        isLive: false,
+        isShort: true,
+        canWatchLater: true,
+        canAddToQueue: true,
+      );
+      const shortWithoutChannel = FeedItem.video(
+        kind: 'video',
+        id: 'ddddddddddd',
+        title: 'Anonymous Short',
+        channelName: 'Channel',
+        thumbnailUrl: 'https://i.ytimg.com/vi/ddddddddddd/hq.jpg',
+        isLive: false,
+        isShort: true,
+        canWatchLater: true,
+        canAddToQueue: true,
+      );
+
+      expect(await menuOf(tester, normalWithChannel), [
+        ('Add to queue', true),
+        ('Save to Watch Later', true),
+        ('Save to playlist…', true),
+        ('Share', true),
+      ]);
+      expect(await menuOf(tester, shortWithChannel), [
+        ('Add to queue', true),
+        ('Save to Watch Later', true),
+        ('Save to playlist…', true),
+        ('Go to channel', true),
+        ('Share', true),
+      ]);
+      expect(await menuOf(tester, shortWithoutChannel), [
+        ('Add to queue', true),
+        ('Save to Watch Later', true),
+        ('Save to playlist…', true),
+        ('Share', true),
+      ]);
     });
 
     test('a kind with no link has no menu at all, so its button stays disabled', () {

@@ -178,6 +178,7 @@ class _ScrubberBarState extends State<ScrubberBar> with TickerProviderStateMixin
         canRequestFocus: widget.focusable,
         child: Semantics(
           slider: true,
+          label: 'Seek',
           enabled: enabled,
           value: formatter(value),
           increasedValue: formatter(up),

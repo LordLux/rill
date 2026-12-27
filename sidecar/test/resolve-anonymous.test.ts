@@ -58,7 +58,7 @@ function sourceFiles(dir: string): string[] {
 }
 
 /**
- * The four places a cookie may be attached to a session, and why each is allowed.
+ * The five places a cookie may be attached to a session, and why each is allowed.
  *
  * Anything else is a bug this test exists to name.
  */
@@ -76,6 +76,11 @@ const COOKIE_ALLOWED = new Map<string, string>([
     'capture-viewer-state.ts',
     'the other offline capture tool, for the same reason: never on a request path, ' +
       'and it needs the signed-in viewer whose state it is capturing',
+  ],
+  [
+    'channel-shape.ts',
+    'the names-only channel dump (Task 42 §1.8), run by hand: never on a request path, ' +
+      'browse only (WEB), and it needs the signed-in view of a channel header it measures',
   ],
   [
     'playback/age-restricted.ts',

@@ -204,11 +204,21 @@ interface PostItem {
   authorChannelId: string | null;
   authorAvatarUrl: string | null;
   text: string | null;
-  imageUrl: string | null;
-  imageFullUrl: string | null;
+  images: PostImage[];
+  video: VideoItem | null;
   publishedText: string | null;
   likeCountText: string | null;
   postUrl: string | null;
+}
+
+interface PostImage {
+  imageUrl: string;
+  imageFullUrl: string | null;
+}
+
+interface ShelfLink {
+  playlistId: string | null;
+  tabParams: string | null;
 }
 
 interface Shelf {
@@ -216,8 +226,25 @@ interface Shelf {
   title: string | null;
   index: number;
   items: ShelfItem[];
+  link: ShelfLink | null;
 }
 ```
+
+- **A post has any number of pictures and at most one video** (Task 42, widened
+  2026-12-20). Of 50 channel posts measured: 23 with one image, 18 with several, 7 with a
+  video, 1 text only, 1 poll. `images` is in YouTube's order, empty for none; `imageFullUrl` is
+  the same picture uncropped (to 2048 px), null when it is not on Google's image host.
+  `video` is the attached video as an ordinary `VideoItem`. **`text` holds whole addresses:**
+  YouTube cuts a long one short in the text it shows (`https://www.example.com/a-lon...`) and
+  keeps the real one in the run's endpoint, so the sidecar puts that one in the text, its
+  `youtube.com/redirect` wrapper removed (`parser/links.ts`). **A poll, or any attachment
+  this list does not name, is not shipped:** the post is dropped and the drop logged, not
+  shown with a hole in it. A channel's Posts tab spells the post `backstagePostRenderer`
+  inside a `backstagePostThreadRenderer`; it is the same post as the home shelf's
+  `postRenderer`, and maps the same way.
+- **`link` is where the shelf's "view all" goes**, on a channel's Home (§3.3b): a playlist,
+  or another tab of the same channel by its params. Null when the shelf has none, or when
+  YouTube's goes somewhere this app does not (a panel); `feed.home`'s shelves have none.
 
 - **`category` is decided from what the tiles are, never from `title`.** The title is
   localised, which is the members label's trap again. `shorts`: every tile is a Short;
@@ -228,8 +255,11 @@ interface Shelf {
   come before the shelf; the client adds its own running total when it appends a
   continuation. Several shelves can share an index; array order is page order.
 - **A Short is a `VideoItem` with `isShort: true`** (`channelName: ''`, no duration), so
-  the app's Short tile and open-as-video path apply unchanged. A post is a `PostItem`,
-  which exists only inside a `Shelf`: a post anywhere else is still ignored.
+  the app's Short tile and open-as-video path apply unchanged. `canWatchLater` and
+  `canAddToQueue` are `true`: both need only the video id, although YouTube's own tile
+  offers neither. A post is a `PostItem`,
+  which exists only inside a `Shelf` and on a channel's Posts tab (§3.3b): a post
+  anywhere else is still ignored.
 - **The sidecar ships every shelf and the app filters** by category; the sidecar does
   not know the setting and stays a pure parser. A shelf with no mappable tile is not
   sent.
@@ -296,6 +326,13 @@ both generations. The metadata rows of a `lockupViewModel` hold the owner's name
 and the first two videos' titles, and until 2026-10-06 the parser took the first
 number it found in them: `8Click` shipped as 8 videos, and `[1 HOUR] · 1:00:02`
 as 110002. A tile with no badge has `videoCount: null`.
+
+**A playlist tile's `channelId` is its owner's**, read off the link on its name, so the name opens
+the channel (Task 42 §5). Measured 2026-12-22 on the F67 captures: 22 of 22 playlists in search
+name their owner. **The same line holds something else on a channel's own pages:** the localised
+type label ("Playlist"), linked to the channel; for a show, a video's title; for a podcast, "View
+full podcast". There the sidecar puts the channel's own id and name (§3.3b). A line naming several
+channels (an album by six artists) has `channelId: null`: it has no single channel to open.
 
 **`feed.watchLater` and `feed.history` are specified and do not exist.** Watch Later and history are reachable today only as writes (`action.addToWatchLater` / `action.removeFromPlaylist`); the feed surfaces are intended but not built.
 
@@ -975,6 +1012,161 @@ unverified against a live capture** — built from a community reference
 implementation's typed accessor for this renderer, read as documentation of
 the raw shape only (hard invariant 1), not from a fixture in this repo. If
 `myRating` reads wrong on a real account, start there.
+
+### 3.3b Channels — Task 42, measured 2026-12-20
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `channel.get` | `{channelId}` or `{url}` | `ChannelPage` |
+| `channel.tab` | `{channelId, params?, continuation?}` | `ChannelTabResult` |
+| `channel.about` | `{token}` | `ChannelAbout` |
+| `channel.search` | `{channelId, params?, query?, continuation?}` | `{items[], continuation}` |
+
+All four read `/browse` with the browse session (cookie or not), so the subscribe
+state and members-only tiles are the viewer's. `architecture.md` F67 has the
+measurements behind every rule below.
+
+- **`channel.get` takes a `UC…` id or any channel link** (`/@handle`, `/channel/UC…`,
+  `/c/…`, `/user/…`, a bare `/Name`, `m.youtube.com`), resolved through
+  `/navigation/resolve_url`. A link that resolves to something other than a channel is
+  `BAD_REQUEST`. **A channel that does not exist is `NOT_FOUND`**, from structure in both
+  of its shapes: an unknown handle is HTTP 404 from `resolve_url`, and an unknown `UC…`
+  id resolves and then `/browse` answers 200 with an `ERROR` alert and no `contents`;
+  the message is the alert's own sentence when there is one.
+- **The response already holds the default tab**, so `ChannelPage.firstTab` carries it and
+  opening a channel is one request. The default is Home where a channel has one and the
+  first tab otherwise (a small channel opens on Videos). **A link that names a tab this app
+  shows** (`/@x/videos`) opens on it: `resolve_url` answers that tab's params and the browse
+  is sent with them. A link to one it does not show (`/@x/shorts`) opens the default tab.
+- **Tabs are named by what they open, never by their title.** A tab's `params` is a
+  protobuf whose first field is the tab's path (`featured`, `videos`, `streams`,
+  `playlists`, `releases`, `podcasts`, `shows`, `posts`); `kind` is read from that.
+  Shorts is dropped silently (out of scope, always). A tab whose path is anything else
+  (Store, Courses, Membership, a new one) is dropped and its title listed in
+  `droppedTabs`, which the app logs and shows once in a snackbar. The search tab is not a
+  tab here: its `params` is `searchParams`.
+- **`params`, `continuation` and every chip `token` are opaque** and go back exactly as
+  they came. A chip's token may stand for a continuation or for a tab's params (the
+  Playlists sort is a params reload, the Videos sort a continuation); the sidecar knows
+  which, and the client passes it as `continuation` either way.
+- **The channel's own tiles name no channel.** On Videos, Live and search, every tile came
+  with `channelId: null` (30 of 30 per page, every tab, every channel measured), because
+  the page is the channel. The sidecar fills a null `channelId`, an empty `channelName`
+  and a null `channelAvatarUrl` from the page's own header on those tabs, so a tile's
+  avatar and name are never a dead click. A tile that names a channel keeps its own.
+  Home's rows are filled more carefully, because they also hold other channels' tiles: only
+  one that links this channel is named (59 of 269 videos on the captured Homes linked it and
+  left the name out, 2026-12-22).
+- **`channel.about` takes `ChannelPage.aboutToken`**, the continuation behind the header's
+  "…more", or, on a channel with no description, behind its "and N more links" (the same
+  panel), so About is one request. Its links are YouTube's `/redirect?…&q=<target>` URLs;
+  `url` is the target, unwrapped, and it ships only as an http(s) URL with a host: a
+  target that is anything else (`javascript:`, a stray string) is left out, never
+  shipped as a redirect or as text the client would open.
+- **`channel.search` needs `ChannelPage.searchParams`** and a `query` on the first page;
+  later pages pass `continuation` alone.
+- **A continuation page has no header**, so on one only the tiles' `channelId` is filled
+  (from the request). `channelName` stays `''` on a video, and on a playlist the type label
+  or `null`; the client puts its own header's name there.
+- **Every parameter is checked before a request is made:** `channel.get` takes exactly
+  one of `channelId` (a `UC…` id) and `url` (on youtube.com); `channel.tab` needs `params`
+  or `continuation`; `channel.search` needs `params` and `query`, or a `continuation`.
+  Anything else is `BAD_REQUEST`.
+- **Shorts are classified, not removed**, as everywhere else: a Short in a tab or in
+  search results is a `VideoItem` with `isShort: true`, and the channel page leaves it out.
+- **The subscribe state is read the way the search artist panel's is.** Anonymously the
+  header's button is a sign-in prompt (`canSubscribe: true`, `isSubscribed: false`); a Topic
+  channel has none (`canSubscribe: false`). Signed in, it is a `subscribeButtonViewModel`, its
+  state in `frameworkUpdates`' `subscriptionStateEntity` through its `stateEntityStoreKey`
+  (§3.3), with a classic `subscribeButtonRenderer.subscribed` as the fallback. Measured
+  2026-12-22 on one channel the account subscribes to and one it does not: the field was
+  `true` and `false`, as the account has it. A button of any other shape that holds a `subscribeEndpoint` or an
+  `unsubscribeEndpoint` still counts as a button (an unsubscribe-only one is "subscribed"),
+  and its shape is logged. The same two dumps (`bun run channel-shape`)
+  carry the bell's level in a `subscriptionNotificationStateEntity` (`…_ALL`, `…_OCCASIONAL`),
+  which no field ships. Neither held anything members-only, so that shape is still unmeasured
+  on a channel page.
+- **A header that is not a `pageHeaderViewModel` costs its details, not the page**
+  (invariant 4). The id, name, handle (from the vanity URL), avatar and description come
+  from `channelMetadataRenderer`, the banner from a `c4TabbedHeaderRenderer` if there is
+  one; the counts, marks and links are null. The tabs ship as ever.
+
+```ts
+type ChannelTabKind = 'home' | 'videos' | 'live' | 'playlists' | 'releases' | 'podcasts' | 'shows' | 'posts';
+
+interface ChannelHeader {
+  channelId: string;
+  name: string;
+  handle: string | null;              // "@name"; null on a Topic channel
+  avatarUrl: string | null;
+  bannerUrl: string | null;
+  isVerified: boolean;                // the title's CHECK_CIRCLE_FILLED mark
+  isArtistChannel: boolean;           // the title's AUDIO_BADGE mark
+  subscriberCountText: string | null; // "17M": YouTube's header puts an icon, not a word, beside it
+  videoCountText: string | null;      // "8K", the same way
+  countsLabel: string | null;         // "17 million subscribers, 8K videos": what Narrator says
+  descriptionSnippet: string | null;
+  firstLinkText: string | null;       // "lttstore.com"
+  moreLinksText: string | null;       // "and 6 more links"
+  canSubscribe: boolean;
+  isSubscribed: boolean;
+}
+
+interface ChannelTab {
+  kind: ChannelTabKind;
+  title: string;                      // localised, display only
+  params: string;                     // opaque; channel.tab
+}
+
+interface ChannelChip {
+  label: string;
+  token: string;                      // opaque; channel.tab's continuation
+  selected: boolean;
+  role: 'sort' | 'filter';            // Latest/Popular/Oldest, or Members only/Public
+}
+
+interface ChannelTabResult {
+  kind: ChannelTabKind | null;        // null on a continuation page
+  items: ShelfItem[];                 // posts on Posts, tiles everywhere else
+  shelves: Shelf[];                   // Home's rows; empty on every other tab
+  chips: ChannelChip[];
+  continuation: string | null;
+}
+
+interface ChannelPage {
+  header: ChannelHeader;
+  tabs: ChannelTab[];                 // YouTube's order
+  droppedTabs: string[];              // titles of tabs this app does not show
+  searchParams: string | null;        // null when the channel has no search
+  aboutToken: string | null;
+  firstTab: ChannelTabResult | null;
+}
+
+interface ChannelLink {
+  title: string;
+  url: string;                        // the target, unwrapped from YouTube's redirect
+}
+
+interface ChannelAbout {
+  description: string | null;         // plain text; the app linkifies it
+  artistBio: string | null;
+  links: ChannelLink[];
+  subscriberCountText: string | null; // "17M subscribers": About's own strings carry units
+  videoCountText: string | null;
+  viewCountText: string | null;
+  joinedText: string | null;          // "Joined Nov 25, 2008"
+  country: string | null;
+  canonicalUrl: string | null;        // "www.youtube.com/@name", for display
+}
+```
+
+- **The header's counts have no unit in them.** YouTube's header writes `17M`, a video
+  icon, `8K`, with a person icon in front; each number is named by the icon before it,
+  never by position, because a channel can put its pronouns in the same row. The words
+  are only in the accessibility label, which ships as `countsLabel`.
+- **Home's rows are `Shelf`s**, with `link` set where YouTube's "view all" opens a
+  playlist or another tab of this channel. Featured Channels is a shelf of `ChannelItem`s.
+  The featured video and the "recognition" shelf are not shipped.
 
 ### 3.4 Actions
 
@@ -1803,7 +1995,7 @@ them has a `retry` value:
 
 | Code | `retry` | UI response |
 | --- | --- | --- |
-| `AUTH_REQUIRED` | `no` | Login flow |
+| `AUTH_REQUIRED` | `no` | Login flow. Also what a write answers when YouTube refuses the session it was sent with; the app then asks `auth.status` again (`architecture.md` §2.5) |
 | `BAD_REQUEST` | `no` | This is a client bug. Surface it — never retry, never swallow |
 | `STREAM_UNAVAILABLE` | `user` | "Unavailable" state on the video, with a retry affordance |
 | `VIDEO_UPCOMING` | `no` | The premiere slate: thumbnail or the host's trailer, scheduled time, reminder. **Not** an error state |

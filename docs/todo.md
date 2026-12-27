@@ -110,7 +110,9 @@ Two causes are still unknown; neither blocks anything.
    Record the answer in `architecture.md` and keep or drop the retry accordingly.
    Since 2026-11-17 the sidecar also logs `degraded home response: loggedOut=…`
    on each such attempt (F64): `true` means YouTube had not taken the cookies as a
-   login yet, `false` means it did and sent an empty home page.
+   login yet, `false` means it did and sent an empty home page. Since 2026-12-23
+   the page also waits for Google to finish binding the session before it copies the
+   jar (F68), so an attempt that is refused now is not the unfinished jar.
 2. **Comment votes: which failure it was is unmeasured.** The list is now
    re-fetched on every identity change, so a vote is always made on rows fetched
    under the identity voting, and the user confirmed votes stick. What the old
@@ -390,8 +392,8 @@ Share through `share_dialog.dart`. A playlist tile's title opens it, and so does
 - **Editing the viewer's own playlist** (title, visibility, removing a video):
   `action.removeFromPlaylist`, `playlist.create` and `playlist.delete` exist,
   anything else is measured first.
-- **The owner is text, not a link.** `ownerChannelId` is carried and unused until
-  channel pages exist (item 61).
+- ~~**The owner is text, not a link.**~~ **Done** (Task 42 §5): `ownerChannelId`
+  opens the channel page by mouse and keyboard when present.
 - **Unavailable entries** are omitted by YouTube anonymously and need parameters
   not yet sent, so they have no signal besides not arriving.
 - **No continuation response has been captured.** `corpus/playlist-get-continuation.json`
@@ -427,19 +429,6 @@ page has a search box, but whether the `FEhistory` browse takes a query from the
 **Done when:** a history page reachable from the rail pages back through real
 history, search works or the page says it is unavailable, and the protocol
 marking is gone.
-
-### 61. Channel (profile) pages
-
-Nothing opens a channel. Clicking a channel's name or avatar should open its
-page: banner, avatar, name, handle, subscribers, subscribe button, and tabs
-(Home, Videos, Live, Playlists, …) — **never Shorts**, as everywhere. Needs a
-sidecar method, measured first: the `/browse {browseId: UC…}` response and each
-tab's `params`. Reuse `SubscribeButton` and what the artist panel
-(`artist_panel_card.dart`) already draws.
-
-**Done when:** every channel name and avatar (feed, search, watch page, comments)
-opens the page, the Videos tab pages, and subscribing follows the identity rules
-(Task 31).
 
 ### 62. The artist badge is missing on queue items and tiles
 
@@ -497,25 +486,6 @@ collapsed rail.
 
 **Done when:** every destination in the expanded rail is reachable collapsed, or
 its absence is a decision written in the code.
-
-### 67. Comments: selectable text, clickable links and timestamps
-
-Comment text cannot be selected, its links do nothing, and its timestamps
-(`1:23`) do nothing. The text already arrives as runs (`CommentTextRun`,
-`CommentStyleRun`, `CommentCommandRun`, `CLAUDE.md` DTO block), so the commands
-are there. Wanted: selectable with the mouse (a `SelectionArea`); a link opens in
-the browser, or in the app when it is a YouTube link (`domain/youtube_link.dart`
-parses those); a timestamp seeks the current video when the comment belongs to
-it.
-
-**State on 2026-10-14:** a timestamp run already has a tap that seeks
-(`_CommentText` in `widgets/comments_section.dart`), a link run has none, and
-neither works in the running app as reported that day. Why the timestamp's tap
-does not land is not looked into: start there, since nothing has to be built for
-it. A comment under another video than the one playing must not seek.
-
-**Done when:** all three work in the running app, with a widget test for a
-timestamp seeking and a link being dispatched.
 
 ### 93. Playlist page: links in the description do nothing
 
@@ -624,6 +594,38 @@ video.
 ---
 
 ## Low priority
+
+### 126. Queue panel rows: right-click context menu
+
+Raised during Task 42 §7 hand-off (2026-12-22): add a right-click (and keyboard menu) context menu
+on rows in `QueuePanel` (`app/lib/ui/widgets/queue_panel.dart`) with actions such as *Go to
+channel*, *Copy link*, *Save to Watch Later*, *Save to playlist…*, and *Remove from queue*. Once
+that menu exists, decide whether to keep or remove the inline clickable channel name on queue rows.
+
+### 127. Watch Later: seamless overflow continuation playlists past YouTube's 5,000-video cap
+
+Proposed 2026-12-22: YouTube hard-caps Watch Later (`WL`) at 5,000 videos and refuses further adds
+once full (unlike Liked Videos `LL`, which rolls old entries off server-side). Because Watch Later
+entries are explicitly saved by the viewer, Rill must not drop old entries. Instead, when `WL` (or
+the latest continuation bucket) hits 5,000 videos, create a hidden private continuation playlist on
+the viewer's account and stitch the chain (`WL` + continuation buckets) behind one unified Watch
+Later surface in Rill — surviving reinstalls and multiple machines without any separate sync server,
+and degrading to ordinary private playlists on youtube.com.
+
+**Key details to get right:**
+- **Full vs degraded:** distinguish YouTube's "playlist is full" refusal from an auth
+  `STATUS_FAILED` (verify the exact InnerTube response first) so a degraded session never spawns
+  empty overflow playlists.
+- **Hidden from ordinary playlist lists:** recognise Rill's continuation playlists (e.g. a stable
+  naming/marker convention) so Library and the *Save to playlist…* dialog hide them and show one
+  Watch Later.
+- **Membership & removal:** route *Save to Watch Later*, *Remove from Watch Later*, and "already
+  saved" checks to whichever bucket (`WL` or overflow `#N`) holds the video, and page seamlessly
+  across buckets in one list.
+
+**Done when:** saving past 5,000 Watch Later items transparently rolls into a private continuation
+playlist, Watch Later reads and removes across `WL` and all overflow buckets as one list, and
+overflow buckets stay hidden from ordinary playlist lists.
 
 ### 45. Covers for the songs YouTube does not credit — try YouTube Music search
 
@@ -1767,6 +1769,23 @@ on by default, that insets only the controls to the video's own rectangle in the
 
 **Done when:** in theatre with the switch on, the control bar and scrubber are as wide as the picture on any video
 shape, with the player full width and crops unchanged; with it off they span the player.
+
+### 124. Channel page: remaining post kinds and dropped tabs
+
+Task 42 built the channel page (`ui/pages/channel.dart`, `sidecar/src/parser/channel.ts`)
+with Home, Videos, Live, Playlists, Releases, Podcasts, Shows and Posts, plus text,
+single/multi-image and attached-video posts. Left out by scope (logged and reported):
+
+- **Post kinds not shown yet:** polls (`pollRenderer` — 1 of 50 captured posts in F67)
+  and any quiz / image-poll attachments, plus voting on them and post comments. Today
+  `mapPost` drops posts carrying an unsupported attachment and logs the renderer name.
+- **Channel tabs left out:** Store (`store`), Courses (`courses`), Membership, and any
+  other tab path outside `TAB_KINDS`. Today `parseChannelPage` drops them into
+  `droppedTabs` (logged and shown once in a snackbar) so there is never a dead tab.
+
+**Done when:** poll posts render (read-only or votable, after measuring the vote endpoint),
+and any tab promoted into scope is measured, mapped in `TAB_KINDS`, and rendered instead
+of listed in `droppedTabs`.
 
 ## Triggered — read when one of these fires
 

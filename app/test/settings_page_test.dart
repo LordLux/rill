@@ -47,6 +47,7 @@ import 'package:silky_scroll/silky_scroll.dart' show SilkyScrollGlobalManager;
 
 import 'fake_engine.dart';
 import 'settings_harness.dart';
+import 'windows_reader.dart';
 
 class _FixedAuth extends AuthController {
   _FixedAuth(this.initial);
@@ -549,7 +550,7 @@ void main() {
       testWidgets('every tap target in ${section.title} has a label', (tester) async {
         final handle = tester.ensureSemantics();
         await pumpSettings(tester, section: section.id);
-        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(foundOnWindowsGuideline));
         handle.dispose();
       });
     }

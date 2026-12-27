@@ -8,6 +8,7 @@ import 'dart:ui' show Tristate;
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +19,7 @@ import 'package:rill/ui/audio_mode_controller.dart';
 import 'package:rill/ui/auth_controller.dart';
 import 'package:rill/ui/focus_ring.dart';
 import 'package:rill/ui/hide_queue_controller.dart';
+import 'package:rill/ui/link_router.dart' show externalBrowserOpenerForTest;
 import 'package:rill/ui/playback_controller.dart';
 import 'package:rill/ui/player/controls.dart';
 import 'package:rill/ui/player/player_slates.dart' show unavailableRetryKey;
@@ -28,10 +30,12 @@ import 'package:rill/ui/player/window_chrome.dart';
 import 'package:rill/ui/page_wrapper.dart';
 import 'package:rill/ui/player_shell.dart';
 import 'package:rill/ui/queue_controller.dart';
+import 'package:rill/ui/verified_channels_controller.dart';
 
 import 'fake_engine.dart';
 import 'focus_traversal_test.dart' show focused, tabThrough;
 import 'sidecar_idle.dart';
+import 'windows_reader.dart';
 
 VideoItem video(String id) => VideoItem(
       kind: 'video',
@@ -304,10 +308,46 @@ void main() {
       });
     }
 
+    testWidgets('"Learn more" about comments that are turned off is a stop, and opens the page', (tester) async {
+      final opened = <String>[];
+      externalBrowserOpenerForTest = opened.add;
+      addTearDown(() => externalBrowserOpenerForTest = null);
+      final semantics = tester.ensureSemantics();
+      await openWatch(tester);
+      List<String> focusedOnWindows() => [
+        for (final node in foundOnWindows(tester))
+          if (isFocusedOnWindows(node)) '${nameOnWindows(node)} (${roleOnWindows(node)})',
+      ];
+      for (var i = 0; i < 40 && !focusedOnWindows().contains('Learn more (link)'); i++) {
+        await tabThrough(tester, 1);
+      }
+      expect(focusedOnWindows(), ['Learn more (link)']);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(opened, ['https://support.google.com/youtube/answer/9706180']);
+
+      // In the middle of its column, as wide as that is: a `Stack` would give it the width of its words, on the left.
+      final line = tester.renderObject<RenderParagraph>(find.textContaining('Comments are turned off.', findRichText: true));
+      final words = line.getBoxesForSelection(const TextSelection(baseOffset: 0, extentOffset: 35));
+      expect(words.first.left, greaterThan(50));
+      expect(words.first.left, moreOrLessEquals(line.size.width - words.last.right, epsilon: 1));
+      semantics.dispose();
+      finish();
+    });
+
     testWidgets('every tap target on the watch page has a label', (tester) async {
       final semantics = tester.ensureSemantics();
       await openWatch(tester, alsoQueue: ['vid-2']);
-      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(foundOnWindowsGuideline));
+      expect(controlsOnWindows(tester), contains(matches(r'^Seek \(slider, .* of .*\)$')));
+      semantics.dispose();
+      finish();
+    });
+
+    testWidgets("so has the mark beside a verified channel's name", (tester) async {
+      final semantics = tester.ensureSemantics();
+      container.read(verifiedChannelsProvider.notifier).markVerified('chan_001');
+      await openWatch(tester);
+      expect(foundOnWindows(tester).where((node) => nameOnWindows(node).contains('Verified channel')), hasLength(1));
       semantics.dispose();
       finish();
     });
@@ -958,6 +998,7 @@ void main() {
         } else {
           expect(lap.length, greaterThan(toggle + 1), reason: 'an open queue follows its toggle: $lap');
         }
+        expect(controlsOnWindows(tester), contains(hidden ? 'Show queue (button)' : 'Hide queue (button)'), reason: 'and a screen reader finds the toggle');
         finish();
       });
     }

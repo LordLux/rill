@@ -44,6 +44,9 @@ function Show-Help {
     Write-Host '  - It also copies the VC++ runtime (MSVCP140/VCRUNTIME140/VCRUNTIME140_1) from'
     Write-Host '    System32 into the release folder, the same three DLLs the release workflow stages,'
     Write-Host '    so a build/run/zip output still starts on a machine without them already installed.'
+    Write-Host '  - Whatever compiles the app (build, run, flutter, zip, check) first generates the model'
+    Write-Host '    code (*.freezed.dart, *.g.dart) again if a model changed, as after a pull. That takes'
+    Write-Host '    about a minute. A bare ''fvm flutter build'' or ''fvm flutter test'' does not do it.'
     Write-Host '  - It requires fvm (Flutter Version Management) and stops without it. Falling back to'
     Write-Host '    the global Flutter re-resolves app/pubspec.lock and breaks the next fvm command.'
     Write-Host '  - Loads YT_COOKIE from .env. A checkout can come up signed in with the variable unset'
@@ -64,6 +67,21 @@ function Invoke-Step([string]$Label, [scriptblock]$Command) {
     $global:LASTEXITCODE = 0
     & $Command
     if ($LASTEXITCODE -ne 0) { throw "$Label failed (exit $LASTEXITCODE)." }
+}
+
+# The generated model code is not in git, so a pull that changes a model leaves the old code
+# behind, and the Flutter build fails on it. The generator takes about a minute, so it runs only
+# if something it reads or wrote changed: tools/model-code.ts has the details.
+function Update-ModelCode {
+    $outdated = "$(Invoke-Step 'model-code.ts' { bun tools/model-code.ts --begin })"
+    if (-not $outdated) { return }
+    $madeFrom, $reason = $outdated -split ' ', 2
+    Write-Host "Generating the model code ($reason)..."
+    Set-Location 'app'
+    Invoke-Step 'flutter pub get' { fvm flutter pub get }
+    Invoke-Step 'build_runner' { fvm dart run build_runner build }
+    Set-Location $PSScriptRoot
+    Invoke-Step 'model-code.ts' { bun tools/model-code.ts --done $madeFrom }
 }
 
 function Get-AppDir([bool]$DebugMode) {
@@ -161,8 +179,8 @@ if ($Action -ne 'open' -and -not (Get-Command 'fvm' -ErrorAction SilentlyContinu
         'then run setup.bat.')
     exit 1
 }
-if ($Action -in @('build', 'run', 'zip') -and -not (Get-Command 'bun' -ErrorAction SilentlyContinue)) {
-    [Console]::Error.WriteLine('rill: bun is not installed or not on PATH; it builds the sidecar.')
+if ($Action -in @('build', 'run', 'flutter', 'zip') -and -not (Get-Command 'bun' -ErrorAction SilentlyContinue)) {
+    [Console]::Error.WriteLine('rill: bun is not installed or not on PATH; it builds the sidecar and checks the model code.')
     exit 1
 }
 
@@ -205,11 +223,15 @@ try {
         Invoke-Step 'workflow gate sync' { bun test tools/workflow-gate-sync.test.ts }
         # Which pull requests may skip the Windows gate jobs (tools/ci-changes.ts).
         Invoke-Step 'ci changes' { bun test tools/ci-changes.test.ts }
+        # When the model code is generated again (Update-ModelCode above).
+        Invoke-Step 'model code check' { bun test tools/model-code.test.ts }
+        Update-ModelCode
         Set-Location 'app'
         Invoke-Step 'test_suite_guard.dart' { fvm dart run tool/test_suite_guard.dart }
         Invoke-Step 'lint_gate.dart' { fvm dart run tool/lint_gate.dart }
         Write-Host 'Check passed.'
     } elseif ($Action -eq 'flutter') {
+        Update-ModelCode
         Write-Host 'Running Flutter app in release mode...'
         Set-Location 'app'
         $flutterArgs = @('run', '--release', '-d', 'windows')
@@ -254,6 +276,7 @@ try {
         Copy-Item -Force 'sidecar\dist\sidecar.exe' "$debugDir\sidecar\dist\sidecar.exe"
         Write-Host "  ok: $debugDir\sidecar\dist\sidecar.exe"
 
+        Update-ModelCode
         Write-Host 'Running Flutter app in debug mode...'
         Set-Location 'app'
         $flutterArgs = @('run', '-d', 'windows')
@@ -277,6 +300,7 @@ try {
         Invoke-Step 'bun run build' { bun run build }
         Set-Location $PSScriptRoot
 
+        Update-ModelCode
         Write-Host 'Building Flutter app...'
         Set-Location 'app'
         $flutterArgs = @('build', 'windows')

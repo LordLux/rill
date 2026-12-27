@@ -207,8 +207,8 @@ function classicTile(video: FakeVideo): unknown {
   };
 }
 
-/** The newer tile, which the feeds send. It has the start only in words. */
-function lockupTile(video: FakeVideo): unknown {
+/** The newer tile, which the feeds and a channel's page send. It has the start only in words. */
+function lockupTile(video: FakeVideo, { named = true } = {}): unknown {
   const on = isOn(video);
   const part = (content: string) => ({ text: { content } });
   return {
@@ -233,7 +233,7 @@ function lockupTile(video: FakeVideo): unknown {
           metadata: {
             contentMetadataViewModel: {
               metadataRows: [
-                { metadataParts: [part(CHANNEL.name)] },
+                ...(named ? [{ metadataParts: [part(CHANNEL.name)] }] : []),
                 { metadataParts: video.file ? [part('64 views')] : on ? [part('64 watching')] : [part('23 waiting'), part(`Scheduled for ${clockText(video)}`)] },
               ],
             },
@@ -251,6 +251,50 @@ const home = () => ({
     },
   },
 });
+
+/** The channel's page: Home, with all of it in one row, or the Live tab. Its own tiles do not name it (F67). */
+function channel(asked: string | undefined): unknown {
+  // A tab's params are a protobuf whose first field is the tab's path.
+  const params = (path: string) => Buffer.from([0x12, path.length, ...Buffer.from(path)]).toString('base64');
+  const live = { browseEndpoint: { browseId: CHANNEL.id, params: params('streams') } };
+  const isLive = asked === live.browseEndpoint.params;
+  const tiles = all.map((video) => lockupTile(video, { named: false }));
+  const row = { title: run('Live streams'), endpoint: live, content: { horizontalListRenderer: { items: tiles } } };
+  return {
+    header: {
+      pageHeaderRenderer: {
+        content: {
+          pageHeaderViewModel: {
+            title: { dynamicTextViewModel: { text: { content: CHANNEL.name } } },
+            image: { decoratedAvatarViewModel: { avatar: { avatarViewModel: { image: { sources: picture('avatar').thumbnails } } } } },
+          },
+        },
+      },
+    },
+    metadata: { channelMetadataRenderer: { externalId: CHANNEL.id, title: CHANNEL.name } },
+    contents: {
+      twoColumnBrowseResultsRenderer: {
+        tabs: [
+          {
+            tabRenderer: {
+              title: 'Home',
+              endpoint: { browseEndpoint: { browseId: CHANNEL.id, params: params('featured') } },
+              ...(isLive ? {} : { selected: true, content: { sectionListRenderer: { contents: [{ itemSectionRenderer: { contents: [{ shelfRenderer: row }] } }] } } }),
+            },
+          },
+          {
+            tabRenderer: {
+              title: 'Live',
+              endpoint: live,
+              ...(isLive ? { selected: true, content: { richGridRenderer: { contents: tiles.map((content) => ({ richItemRenderer: { content } })) } } } : {}),
+            },
+          },
+        ],
+      },
+    },
+  };
+}
+
 const search = () => ({
   contents: { twoColumnSearchResultsRenderer: { primaryContents: { sectionListRenderer: { contents: [{ itemSectionRenderer: { contents: all.map(classicTile) } }] } } } },
 });
@@ -276,7 +320,7 @@ function answer(url: URL, body: string | null): { type: string; text: string } |
     if (url.pathname.startsWith('/s/player/')) return { type: 'text/javascript', text: 'var _yt_player={};(function(g){var a={signatureTimestamp:20000,b:1};})(_yt_player);' };
     const endpoint = /^\/youtubei\/v1\/(.+)$/.exec(url.pathname)?.[1];
     if (endpoint === undefined) return null;
-    const asked = JSON.parse(body ?? '{}') as { videoId?: string; context?: { client?: { rolloutToken?: string; clientName?: string } } };
+    const asked = JSON.parse(body ?? '{}') as { videoId?: string; browseId?: string; params?: string; context?: { client?: { rolloutToken?: string; clientName?: string } } };
     // By the rollout token and not by the visitor id: it is what half a new identity would keep.
     const asker = { who: asked.context?.client?.rolloutToken ?? 'nobody', client: asked.context?.client?.clientName ?? 'none' };
     const video = all.find((candidate) => candidate.id === asked.videoId);
@@ -288,7 +332,7 @@ function answer(url: URL, body: string | null): { type: string; text: string } |
     if (endpoint === 'player' && trailer) return json(filePlayer(trailer, trailer.id, 'A trailer', asker));
     if (endpoint === 'config') return json({});
     if (endpoint === 'next' && video) return json(next(video));
-    if (endpoint === 'browse') return json(home());
+    if (endpoint === 'browse') return json(asked.browseId === CHANNEL.id ? channel(asked.params) : home());
     if (endpoint === 'search') return json(search());
   }
   return null;

@@ -11,6 +11,7 @@ import '../members_only_preference.dart';
 import '../open_video.dart';
 import '../promoted_preference.dart';
 import 'feed_grid_metrics.dart';
+import 'feed_view.dart' show ChannelTile;
 import 'media_tile.dart';
 import 'post_card.dart';
 
@@ -40,9 +41,12 @@ IconData _iconFor(ShelfCategory category) => switch (category) {
 /// Geometry is borrowed from the two shelves `FeedView` already had (the members row's
 /// 16:9 tiles, the Shorts row's tall ones) so a tile looks the same here as it did there.
 class ShelfRow extends ConsumerWidget {
-  const ShelfRow({super.key, required this.shelf});
+  const ShelfRow({super.key, required this.shelf, this.trailing});
 
   final Shelf shelf;
+
+  /// Beside the title: a channel Home's "View all" / "Play all" (Task 42). Null for none.
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -83,6 +87,7 @@ class ShelfRow extends ConsumerWidget {
                         style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: scheme.onSurface),
                       ),
                     ),
+                    if (trailing != null) ...[const SizedBox(width: 12), trailing!],
                   ],
                 ),
               ),
@@ -122,6 +127,9 @@ class ShelfRow extends ConsumerWidget {
     switch (entry) {
       case ShelfPost(:final post):
         return PostCard(post: post);
+      // A channel Home's Featured Channels row (Task 42): channels, not media.
+      case ShelfTile(item: final ChannelItem channel):
+        return ChannelTile.small(channel: channel);
       case ShelfTile(:final item):
         final spec = specFor(item);
         if (spec == null) return const SizedBox.shrink();

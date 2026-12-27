@@ -605,13 +605,17 @@ class _AccountRootPage extends StatelessWidget {
             ),
           ),
           // ── "View your channel" link ────────────────────────────────────
-          InkWell(
-            onTap: () {},
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-              child: Text(
-                'View your channel',
-                style: textTheme.bodySmall?.copyWith(color: scheme.primary),
+          Semantics(
+            container: true,
+            button: true,
+            child: InkWell(
+              onTap: () {},
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                child: Text(
+                  'View your channel',
+                  style: textTheme.bodySmall?.copyWith(color: scheme.primary),
+                ),
               ),
             ),
           ),
@@ -746,7 +750,7 @@ class _AccountMenuPageHeader extends StatelessWidget {
       child: Row(
         children: [
           if (onBack != null) ...[
-            Icon(Icons.chevron_left, size: 20, color: scheme.onSurface),
+            Icon(Icons.chevron_left, size: 20, color: scheme.onSurface, semanticLabel: 'Back'),
             const SizedBox(width: 6),
           ],
           Expanded(
@@ -764,7 +768,7 @@ class _AccountMenuPageHeader extends StatelessWidget {
       ),
     );
 
-    if (onBack != null) row = InkWell(onTap: onBack, child: row);
+    if (onBack != null) row = Semantics(container: true, button: true, child: InkWell(onTap: onBack, child: row));
     if (trailing != null) {
       row = Row(
         children: [
@@ -830,22 +834,26 @@ class _AccountMenuItem extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-        child: Row(
-          children: [
-            leading ?? Icon(icon, size: 20, color: color ?? scheme.onSurface),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Text(
-                label,
-                style: textTheme.bodySmall?.copyWith(color: color ?? scheme.onSurface),
+    return Semantics(
+      container: true,
+      button: onTap != null, // "Checking for updates…" is a notice, with nothing to press
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+          child: Row(
+            children: [
+              leading ?? Icon(icon, size: 20, color: color ?? scheme.onSurface),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Text(
+                  label,
+                  style: textTheme.bodySmall?.copyWith(color: color ?? scheme.onSurface),
+                ),
               ),
-            ),
-            ?trailing,
-          ],
+              ?trailing,
+            ],
+          ),
         ),
       ),
     );

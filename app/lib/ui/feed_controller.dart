@@ -7,7 +7,6 @@ import '../domain/artist_panel.dart';
 import '../domain/feed_item.dart';
 import '../domain/search_filters.dart';
 import '../domain/shelf.dart';
-import '../domain/video_detail.dart';
 import '../data/rpc/client.dart';
 import '../data/scheduled_starts.dart';
 import 'auth_controller.dart';
@@ -51,7 +50,7 @@ class SurfaceConfig {
   /// `chipBars[surface]` is never written for a surface that has none.
   final bool hasChips;
 
-  /// Whether an empty, unfiltered first page is ambiguous enough to need
+  /// Whether an empty first page is ambiguous enough to need
   /// `auth.verify` — home and subscriptions both go empty for "no
   /// recommendations yet" and for "the session is degraded", and only
   /// `auth.verify` tells those apart (protocol.md §3.1). Search's empty page
@@ -354,31 +353,17 @@ class FeedController extends Notifier<FeedState> {
   ScheduledStarts? _scheduled;
 
   void _followScheduled() {
-    final scheduled = _scheduled ??= ScheduledStarts(
-      lookUp: (id) async => VideoDetail.fromJson(await RpcClient.instance.call('video.info', {'videoId': id}) as Map<String, dynamic>),
-      onChanged: _replaceTile,
-    );
+    final scheduled = _scheduled ??= ScheduledStarts(onChanged: _replaceTile);
     scheduled.watch([
       ...state.items.whereType<VideoItem>(),
-      for (final shelf in state.shelves)
-        for (final entry in shelf.items)
-          if (entry case ShelfTile(item: final VideoItem video)) video,
+      for (final shelf in state.shelves) ...shelf.items.videos,
     ]);
   }
 
   void _replaceTile(VideoItem next) {
-    FeedItem swap(FeedItem item) => item is VideoItem && item.id == next.id ? next : item;
     state = state.copyWith(
-      items: [for (final item in state.items) swap(item)],
-      shelves: [
-        for (final shelf in state.shelves)
-          Shelf(
-            category: shelf.category,
-            title: shelf.title,
-            index: shelf.index,
-            items: [for (final entry in shelf.items) entry is ShelfTile ? ShelfTile(swap(entry.item)) : entry],
-          ),
-      ],
+      items: [for (final item in state.items) item is VideoItem && item.id == next.id ? next : item],
+      shelves: [for (final shelf in state.shelves) shelf.withItems(shelf.items.withVideo(next))],
     );
   }
 
@@ -514,10 +499,10 @@ class FeedController extends Notifier<FeedState> {
       // explain — no recommendations yet, or a session the server stopped
       // honouring. Search has no such ambiguity: an empty page just means no
       // results, so this never runs there (`config.checkAuthOnEmpty`).
-      if (config.checkAuthOnEmpty &&
-          (response['items'] as List?)?.isEmpty == true &&
-          !isLoadMore &&
-          chipToken == null) {
+      //
+      // Under any chip, "All" (the empty token) included: a dead session empties
+      // every one of them, and "Nothing here yet." is the wrong thing to say then.
+      if (config.checkAuthOnEmpty && (response['items'] as List?)?.isEmpty == true && !isLoadMore) {
         final authResponse = await RpcClient.instance.call('auth.verify', {});
         if (generation != _generation) return;
         final stateStr = authResponse['state'] as String?;

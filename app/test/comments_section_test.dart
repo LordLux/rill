@@ -1,10 +1,8 @@
 import 'dart:async';
 
-import 'dart:ui' show Tristate;
-
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart' show SemanticsAction;
+import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:rill/ui/focus_ring.dart' show KeyboardNavigation;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +14,8 @@ import 'package:rill/domain/feed_item.dart' as domain;
 import 'package:rill/ui/widgets/comment_composer.dart';
 import 'package:rill/ui/widgets/comments_section.dart';
 import 'package:rill/ui/widgets/shortcut_tooltip.dart';
+
+import 'windows_reader.dart';
 
 /// A page the widget asked for, held open until the test answers it.
 class IssuedPage {
@@ -80,6 +80,14 @@ class FakeCommentsSource implements CommentsSource {
 
   @override
   Future<void> rate(String params) => _record('rate', params);
+}
+
+/// Replies that wait for the test to let them go.
+class _SlowReplies extends FakeCommentsSource {
+  final sent = Completer<void>();
+
+  @override
+  Future<void> reply(String replyParams, String text) => sent.future;
 }
 
 Comment comment(
@@ -387,9 +395,8 @@ void main() {
       );
       await tester.pump();
 
-      // The button has the name; before, it was nameless and the name sat on the comment.
-      final button = tester.getSemantics(find.bySemanticsLabel('Show 2 replies'));
-      expect(button.getSemanticsData().flagsCollection.isButton, isNot(Tristate.isFalse));
+      // The button has the name, once; before, it was nameless and the name sat on the comment, then on a group around it.
+      expect(controlsOnWindows(tester).where((control) => control.contains('repl')), ['Show 2 replies (button)']);
       final commentNode = tester.getSemantics(find.bySemanticsLabel(RegExp('^(?!Show 2 replies).*', dotAll: true)).first);
       expect(commentNode.label, isNot(contains('Show 2 replies')));
       expect(find.bySemanticsLabel(RegExp('Show 2 replies')), findsOneWidget, reason: 'said once');
@@ -539,6 +546,30 @@ void main() {
       await scrollTo(tester, bottom: false);
 
       expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'half typed');
+    });
+
+    testWidgets('Reply has a name while the reply is being sent too', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final source = _SlowReplies();
+      await tester.pumpWidget(section(source));
+      source.issued.single.completer.complete(CommentsResult(items: [comment('t1', replyParams: 'REPLY')]));
+      await tester.pump();
+      await tester.tap(find.text('Reply'));
+      await tester.pump();
+      await tester.enterText(find.widgetWithText(TextField, 'Add a reply...'), 'hello');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Reply'));
+      await tester.pump();
+      expect(
+        foundOnWindows(tester).map(nameOnWindows).where((name) => name.contains('unavailable')),
+        ['Cancel, unavailable', 'Sending reply, unavailable'],
+        reason: 'the two buttons, and not the comment that holds them',
+      );
+      source.sent.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(controlsOnWindows(tester), isNot(contains(startsWith('Sending'))));
+      semantics.dispose();
     });
 
     testWidgets("'Read more' stays open after scrolling away and back", (tester) async {
@@ -792,14 +823,11 @@ void main() {
       // Transparent and still hit-testable is worse than absent: the pointer
       // finds a button nobody can see.
       await pumpTileFor(tester, comment('c1'));
-
-      final ignoring = tester.widget<IgnorePointer>(
-        find.ancestor(
-          of: find.byIcon(Icons.link),
-          matching: find.byType(IgnorePointer),
-        ).first,
-      );
-      expect(ignoring.ignoring, isTrue);
+      expect(find.byIcon(Icons.link).hitTestable(), findsNothing);
+      // A touch, which does not hover first.
+      await tester.tapAt(tester.getCenter(find.byIcon(Icons.link)));
+      await tester.pump();
+      expect(lastCopy, isNull);
     });
 
     testWidgets('asks the section to copy, which is the half that knows the video', (tester) async {
@@ -817,10 +845,8 @@ void main() {
     });
 
     testWidgets('keyboard focus reveals it, so Tab never lands on an invisible button', (tester) async {
-      // Measured 2026-09-21: `IgnorePointer(ignoring: true)` drops a subtree
-      // from semantics but does *not* stop it taking focus. Hiding on hover
-      // alone therefore gave the worst pair — Tab focuses a button nobody can
-      // see, and a screen reader is never told it exists.
+      // Hiding does not stop it taking focus: with hover alone, Tab would focus a
+      // button that nobody can see.
       await pumpTileFor(tester, comment('c1'));
       expect(opacityOfCopy(tester), 0);
 
@@ -837,35 +863,16 @@ void main() {
       expect(opacityOfCopy(tester), 1);
     });
 
-    testWidgets('it is not actionable while hidden, and is once focused', (tester) async {
-      // Measured, not assumed: `IgnorePointer` keeps the semantics node (the
-      // tooltip text survives) and strips the **tap action**. So while hidden a
-      // screen reader can read it but not press it — which is why focus has to
-      // reveal it, or Tab lands somewhere invisible and inert.
+    testWidgets('a screen reader can press it while it is invisible', (tester) async {
+      // It is read all the time. `IgnorePointer` would keep it in the tree and take the
+      // press away (F74).
       final handle = tester.ensureSemantics();
       await pumpTileFor(tester, comment('c1'));
-
-      // The tap action is the part that actually differs; the tooltip text
-      // survives either way, and which node it lands on depends on how the
-      // tile's semantics merge, so it is not what this asserts.
-      expect(
-        tester.getSemantics(find.byIcon(Icons.link)).getSemanticsData().hasAction(SemanticsAction.tap),
-        isFalse,
-        reason: 'hidden: a screen reader can reach it but not activate it',
-      );
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      Focus.of(tester.element(find.byIcon(Icons.link))).requestFocus();
-      // Settled, not pumped: `Opacity` at exactly 0 drops the subtree from
-      // semantics on its own, so the action only comes back once the fade has
-      // actually left zero.
-      await tester.pumpAndSettle();
-
-      expect(
-        tester.getSemantics(find.byIcon(Icons.link)).getSemanticsData().hasAction(SemanticsAction.tap),
-        isTrue,
-        reason: 'revealed by focus, so it can actually be activated',
-      );
+      expect(opacityOfCopy(tester), 0);
+      expect(controlsOnWindows(tester), contains('Copy link to this comment (button)'));
+      pressOnWindows(tester, 'Copy link to this comment');
+      await tester.pump();
+      expect(lastCopy, isNotNull);
       handle.dispose();
     });
 
@@ -874,31 +881,6 @@ void main() {
       expect(find.byIcon(Icons.link), findsNothing);
     });
   });
-
-  group('CommentTile — the body is selectable', () {
-    testWidgets('the comment text sits in a SelectionArea, so it can be selected and copied', (tester) async {
-      // Copying the *text* is not a button: it is ordinary text selection —
-      // drag, Ctrl+C, or the platform's right-click menu.
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: Scaffold(
-              body: Align(
-                alignment: Alignment.topLeft,
-                child: SizedBox(width: 400, child: CommentTile(comment: comment('c1'))),
-              ),
-            ),
-          ),
-        ),
-      );
-
-      expect(
-        find.ancestor(of: text('c1'), matching: find.byType(SelectionArea)),
-        findsOneWidget,
-      );
-    });
-  });
-
 
   group('CommentTile — the viewer\'s like and the creator\'s heart', () {
     Future<void> pumpTile(WidgetTester tester, Comment tile) {
@@ -932,11 +914,19 @@ void main() {
     });
 
     testWidgets('a hearted comment shows the creator\'s heart, and only that one does', (tester) async {
+      Iterable<SemanticsNode> heard() => foundOnWindows(tester).where((node) => nameOnWindows(node).contains('Creator liked this comment'));
       await pumpTile(tester, comment('c1', creatorHearted: true));
       expect(find.byIcon(Icons.favorite), findsOneWidget);
+      expect(heard(), hasLength(1), reason: 'and a screen reader says so');
 
       await pumpTile(tester, comment('c2'));
       expect(find.byIcon(Icons.favorite), findsNothing);
+      expect(heard(), isEmpty);
+    });
+
+    testWidgets('the mark of a verified channel is there for a screen reader too', (tester) async {
+      await pumpTile(tester, comment('c1', isVerified: true));
+      expect(foundOnWindows(tester).where((node) => nameOnWindows(node) == 'Verified channel'), hasLength(1));
     });
 
     testWidgets('a comment can be liked and hearted at once', (tester) async {

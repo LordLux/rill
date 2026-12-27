@@ -4,11 +4,13 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rill/data/rpc/client.dart';
 import 'package:rill/ui/widgets/save_dialog.dart';
 
 import 'sidecar_idle.dart' show waitForSidecar;
+import 'windows_reader.dart';
 
 /// Matches `ACTION_FAIL_ID` in `fake_sidecar.ts`.
 const String actionFailId = 'actionfail1';
@@ -59,6 +61,31 @@ void main() {
     final checkboxes = tester.widgetList<Checkbox>(find.byType(Checkbox)).toList();
     expect(checkboxes, hasLength(2));
     expect(checkboxes.every((c) => c.value == false), isTrue);
+  });
+
+  testWidgets('a screen reader on Windows gets each row as one checkbox, which keeps the focus while it is saved', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(harness('vid_save_reader'));
+    await settleReal(tester);
+    List<String> rows() => controlsOnWindows(tester).where((control) => control.contains('checkbox')).toList();
+    expect(rows(), ['Watch later (checkbox, not ticked)', 'My Mix (checkbox, not ticked)']);
+
+    bool onMyMix() => foundOnWindows(tester).any((node) => nameOnWindows(node) == 'My Mix' && isFocusedOnWindows(node));
+    for (var i = 0; i < 6 && !onMyMix(); i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+    }
+    expect(onMyMix(), isTrue, reason: 'Tab gets there');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget, reason: 'it is being saved');
+    expect(rows(), ['Watch later (checkbox, not ticked)', 'My Mix (checkbox, ticked)']);
+    expect(onMyMix(), isTrue, reason: 'the press must not cost the keyboard its place');
+
+    await settleReal(tester);
+    expect(rows(), ['Watch later (checkbox, not ticked)', 'My Mix (checkbox, ticked)']);
+    expect(onMyMix(), isTrue);
+    semantics.dispose();
   });
 
   testWidgets('checking a row adds the video and re-renders it ticked', (tester) async {

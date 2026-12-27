@@ -1,18 +1,16 @@
 import 'dart:async';
 
-import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
-
 import 'package:async/async.dart' show StreamGroup;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
+import '../link_router.dart';
 import '../../data/rpc/client.dart';
 // `Chip` here is Material's. The domain's `Chip` is the feed's filter strip and
 // has no business on this page — hidden rather than aliased so a later edit that
 // reaches for one gets an error instead of the wrong class.
 import '../../domain/feed_item.dart' hide Chip;
 import '../../domain/video_detail.dart';
+import '../../domain/text_links.dart';
 import '../../theme/tokens.dart';
 import '../open_video.dart';
 import '../members_only_preference.dart';
@@ -30,13 +28,16 @@ import '../player/player_slates.dart';
 import '../player/controls.dart';
 import '../player/view_mode.dart';
 import '../queue_controller.dart';
+import '../spoken.dart';
 import '../video_info.dart';
 import '../../data/playback/engine.dart';
 import '../widgets/adaptive_meta_row.dart';
 import '../widgets/channel_badge.dart';
+import '../widgets/linked_text.dart';
 import '../widgets/media_tile.dart';
 import '../widgets/queue_panel.dart';
 import '../account_actions.dart';
+import 'channel.dart' show openChannelPage;
 import '../format.dart';
 import '../widgets/save_dialog.dart';
 import '../widgets/share_dialog.dart';
@@ -395,40 +396,23 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     return SliverToBoxAdapter(
       child: Padding(
         padding: const EdgeInsets.only(bottom: 24, left: 16),
-        child: RichText(
+        child: LinkedText(
+          [
+            // TODO only show if NOT live
+            if (detail.isLive)
+              const TextPiece('Comments are not available. This is a live stream. ')
+            else
+              const TextPiece('Comments are turned off. '),
+            // Clickable link to YouTube's help center for more information about comments being turned off.
+            TextPiece(
+              'Learn more',
+              style: TextStyle(color: scheme.primary),
+              onTap: () => openInBrowser('https://support.google.com/youtube/answer/9706180'),
+            ),
+          ],
+          style: TextStyle(color: scheme.onSurfaceVariant),
           textAlign: TextAlign.center,
-          text: TextSpan(
-            children: [
-              // TODO only show if NOT live
-              if (detail.isLive)
-                TextSpan(
-                  text: 'Comments are not available. This is a live stream.',
-                  style: TextStyle(color: scheme.onSurfaceVariant),
-                )
-              else
-                TextSpan(
-                  text: 'Comments are turned off.',
-                  style: TextStyle(color: scheme.onSurfaceVariant),
-                ),
-              // Clickable link to YouTube's help center for more information about comments being turned off.
-              TextSpan(
-                text: ' Learn more',
-                style: TextStyle(color: scheme.primary),
-                recognizer: TapGestureRecognizer()
-                  ..onTap = () async {
-                    final url = Uri.parse(
-                      'https://support.google.com/youtube/answer/9706180',
-                    );
-                    if (await canLaunchUrl(url)) {
-                      await launchUrl(
-                        url,
-                        mode: LaunchMode.externalApplication,
-                      );
-                    }
-                  },
-              ),
-            ],
-          ),
+          selectable: false,
         ),
       ),
     );
@@ -769,67 +753,100 @@ class _Meta extends ConsumerWidget {
     // the re-fetch is still in flight (Task 31 §2).
     final signedIn = ref.watch(authIdentityProvider.select((identity) => identity.$1));
 
-    final metaWidget = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        CircleAvatar(
-          radius: 18,
-          backgroundImage: avatar == null ? null : NetworkImage(avatar),
-          onBackgroundImageError: avatar == null ? null : (_, _) {},
-          child: avatar == null ? const Icon(Icons.person, size: 20) : null,
-        ),
-        const SizedBox(width: 12),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    // The channel's page (Task 42 §5). With no id there is nothing to open: not clickable.
+    final channelId = detail?.channelId ?? item.channelId;
+    final VoidCallback? openChannel = channelId == null ? null : () => openChannelPage(channelId);
+
+    final metaWidget = HoverFlag(
+      builder: (context, channelHovered, setChannelHovered) {
+        final nameText = AnimatedStyledText(
+          channel,
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: openChannel != null && channelHovered ? FontWeight.w800 : FontWeight.w600,
+            color: scheme.onSurface,
+          ),
+        );
+        final nameRow = Row(
           children: [
-            NoTabSelectionArea(
-              child: Row(
-                children: [
-                  Text(
-                    channel,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: scheme.onSurface,
-                    ),
+            // The avatar is the keyboard's way in; the name is a second target for the
+            // pointer only, so Tab does not stop twice for one action. Omit
+            // `NoTabSelectionArea` when clickable: `SelectionArea` overrides the click
+            // cursor with the I-beam text cursor.
+            if (openChannel != null)
+              ExcludeFocus(
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  onEnter: (_) => setChannelHovered(true),
+                  onExit: (_) => setChannelHovered(false),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: openChannel,
+                    child: nameText,
                   ),
-                  ChannelBadge(
-                    channelId: detail?.channelId ?? item.channelId,
-                    isArtistChannel: detail?.isArtistChannel ?? item.isArtistChannel,
-                    isVerified: detail?.isVerified ?? item.isVerified,
-                    size: 14,
-                    paddingLeft: 4,
-                  ),
-                ],
+                ),
+              )
+            else
+              nameText,
+            ChannelBadge(
+              channelId: detail?.channelId ?? item.channelId,
+              isArtistChannel: detail?.isArtistChannel ?? item.isArtistChannel,
+              isVerified: detail?.isVerified ?? item.isVerified,
+              size: 14,
+              paddingLeft: 4,
+            ),
+          ],
+        );
+
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            KeyboardTap(
+              onTap: openChannel,
+              onHoverChanged: openChannel == null ? null : setChannelHovered,
+              label: channelId == null ? null : 'Go to channel $channel',
+              borderRadius: 18,
+              child: CircleAvatar(
+                radius: 18,
+                backgroundImage: avatar == null ? null : NetworkImage(avatar),
+                onBackgroundImageError: avatar == null ? null : (_, _) {},
+                child: avatar == null ? const Icon(Icons.person, size: 20) : null,
               ),
             ),
-            if (detail?.subscriberText != null)
-              NoTabSelectionArea(
-                child: Text(
-                  detail!.subscriberText!,
-                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-                ),
-              ),
+            const SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                openChannel == null ? NoTabSelectionArea(child: nameRow) : nameRow,
+                if (detail?.subscriberText != null)
+                  NoTabSelectionArea(
+                    child: Text(
+                      detail!.subscriberText!,
+                      style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(width: 16),
+            SubscribeButton(
+              key: ValueKey(detail?.channelId ?? item.channelId),
+              channelId: detail?.channelId ?? item.channelId,
+              // What the user last did wins over the `/next` snapshot, which is as
+              // old as the page — see `account_actions.dart`.
+              initiallySubscribed:
+                  signedIn &&
+                  (
+                    ref.watch(subscriptionActionsProvider.select((actions) => actions[detail?.channelId ?? item.channelId]))
+                    ?? detail?.isSubscribed
+                    ?? false
+                  ),
+              minHeight: 45,
+              onSubscribe: (channelId) => setSubscribedFromButton(context, ref, channelId, subscribe: true),
+              onUnsubscribe: (channelId) => setSubscribedFromButton(context, ref, channelId, subscribe: false),
+            ),
           ],
-        ),
-        const SizedBox(width: 16),
-        SubscribeButton(
-          key: ValueKey(detail?.channelId ?? item.channelId),
-          channelId: detail?.channelId ?? item.channelId,
-          // What the user last did wins over the `/next` snapshot, which is as
-          // old as the page — see `account_actions.dart`.
-          initiallySubscribed:
-              signedIn &&
-              (
-                ref.watch(subscriptionActionsProvider.select((actions) => actions[detail?.channelId ?? item.channelId]))
-                ?? detail?.isSubscribed
-                ?? false
-              ),
-          minHeight: 45,
-          onSubscribe: (channelId) => _setSubscribed(context, ref, channelId, subscribe: true),
-          onUnsubscribe: (channelId) => _setSubscribed(context, ref, channelId, subscribe: false),
-        ),
-      ],
+        );
+      },
     );
 
     return Column(
@@ -871,35 +888,6 @@ class _Meta extends ConsumerWidget {
 /// button to the page-load snapshot. The container is captured before the call:
 /// the button may well be rebuilt while the request is out, and the result
 /// still belongs in the store.
-Future<bool> _setSubscribed(
-  BuildContext context,
-  WidgetRef ref,
-  String channelId, {
-  required bool subscribe,
-}) async {
-  final messenger = ScaffoldMessenger.of(context);
-  final actions = ref.read(subscriptionActionsProvider.notifier);
-  try {
-    await RpcClient.instance.call(
-      subscribe ? 'action.subscribe' : 'action.unsubscribe',
-      {'channelId': channelId},
-    );
-    actions.set(channelId, subscribe);
-    return true;
-  } on RpcException catch (e) {
-    final signIn = subscribe
-        ? 'Sign in to subscribe'
-        : 'Sign in to unsubscribe';
-    messenger.showSnackBar(
-      SnackBar(content: Text(e.code == 'AUTH_REQUIRED' ? signIn : e.message)),
-    );
-    return false;
-  } on Object catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text('$e')));
-    return false;
-  }
-}
-
 /// `video.info` failed. The video may still be playing, so this is a strip
 /// rather than a page — losing the description is not losing the video.
 class _InfoError extends ConsumerWidget {
@@ -1067,6 +1055,8 @@ class _ActionsState extends ConsumerState<_Actions> {
               ) ??
               detail?.myRating ??
               VideoRating.none;
+    final likeAction = rating == VideoRating.like ? 'Remove like' : 'Like';
+    final dislikeAction = rating == VideoRating.dislike ? 'Remove dislike' : 'Dislike';
     // Greyed out when blocked (Task 31 §4): `onTap: null` alone leaves the pill
     // at full colour, which reads as live.
     final rateColor = cannotRate != null
@@ -1117,48 +1107,55 @@ class _ActionsState extends ConsumerState<_Actions> {
             mainAxisSize: MainAxisSize.min,
             children: [
               ShortcutTooltip(
-                label: cannotRate ??
-                    (rating == VideoRating.like ? 'Remove like' : 'Like'),
+                announce: false, // the button says it
+                label: cannotRate ?? likeAction,
                 child: Material(
                   color: Colors.transparent,
-                  child: InkWell(
-                    mouseCursor: _ratingBusy || cannotRate != null
-                        ? SystemMouseCursors.basic
-                        : SystemMouseCursors.click,
-                    // Stays enabled while a vote is out (`_setRating` ignores the press): a
-                    // disabled control cannot hold keyboard focus.
-                    onTap: cannotRate != null
-                        ? null
-                        : () => _setRating(VideoRating.like),
-                    borderRadius: const BorderRadius.horizontal(
-                      left: Radius.circular(18),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.only(
-                        left: 16,
-                        right: 12,
-                        top: 8,
-                        bottom: 8,
+                  child: Semantics(
+                    button: true, // an `InkWell` does not say so (F74)
+                    enabled: cannotRate == null,
+                    label: _spokenAction([likeAction, ?spokenLikes(detail?.likeText)].join(', '), cannotRate),
+                    child: InkWell(
+                      mouseCursor: _ratingBusy || cannotRate != null
+                          ? SystemMouseCursors.basic
+                          : SystemMouseCursors.click,
+                      // Stays enabled while a vote is out (`_setRating` ignores the press): a
+                      // disabled control cannot hold keyboard focus.
+                      onTap: cannotRate != null
+                          ? null
+                          : () => _setRating(VideoRating.like),
+                      borderRadius: const BorderRadius.horizontal(
+                        left: Radius.circular(18),
                       ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            rating == VideoRating.like
-                                ? Icons.thumb_up
-                                : Icons.thumb_up_outlined,
-                            size: 18,
-                            color: rateColor,
+                      child: ExcludeSemantics(
+                        child: Padding(
+                          padding: const EdgeInsets.only(
+                            left: 16,
+                            right: 12,
+                            top: 8,
+                            bottom: 8,
                           ),
-                          const SizedBox(width: 6),
-                          Text(
-                            likes,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: rateColor,
-                            ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                rating == VideoRating.like
+                                    ? Icons.thumb_up
+                                    : Icons.thumb_up_outlined,
+                                size: 18,
+                                color: rateColor,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                likes,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: rateColor,
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -1170,36 +1167,38 @@ class _ActionsState extends ConsumerState<_Actions> {
                 color: scheme.outlineVariant.withValues(alpha: 0.5),
               ),
               ShortcutTooltip(
-                label:
-                    cannotRate ??
-                    (rating == VideoRating.dislike
-                        ? 'Remove dislike'
-                        : 'Dislike'),
+                announce: false, // the button says it: a tooltip alone is no name (F73)
+                label: cannotRate ?? dislikeAction,
                 child: Material(
                   color: Colors.transparent,
-                  child: InkWell(
-                    mouseCursor: _ratingBusy || cannotRate != null
-                        ? SystemMouseCursors.basic
-                        : SystemMouseCursors.click,
-                    onTap: cannotRate != null
-                        ? null
-                        : () => _setRating(VideoRating.dislike),
-                    borderRadius: const BorderRadius.horizontal(
-                      right: Radius.circular(18),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.only(
-                        left: 12,
-                        right: 16,
-                        top: 8,
-                        bottom: 8,
+                  child: Semantics(
+                    button: true,
+                    enabled: cannotRate == null,
+                    label: _spokenAction(dislikeAction, cannotRate),
+                    child: InkWell(
+                      mouseCursor: _ratingBusy || cannotRate != null
+                          ? SystemMouseCursors.basic
+                          : SystemMouseCursors.click,
+                      onTap: cannotRate != null
+                          ? null
+                          : () => _setRating(VideoRating.dislike),
+                      borderRadius: const BorderRadius.horizontal(
+                        right: Radius.circular(18),
                       ),
-                      child: Icon(
-                        rating == VideoRating.dislike
-                            ? Icons.thumb_down
-                            : Icons.thumb_down_outlined,
-                        size: 18,
-                        color: rateColor,
+                      child: Padding(
+                        padding: const EdgeInsets.only(
+                          left: 12,
+                          right: 16,
+                          top: 8,
+                          bottom: 8,
+                        ),
+                        child: Icon(
+                          rating == VideoRating.dislike
+                              ? Icons.thumb_down
+                              : Icons.thumb_down_outlined,
+                          size: 18,
+                          color: rateColor,
+                        ),
                       ),
                     ),
                   ),
@@ -1227,7 +1226,7 @@ class _ActionsState extends ConsumerState<_Actions> {
           announce: false,
           label: cannotSave ?? 'Save to playlist',
           child: _ActionChip(
-            semanticLabel: cannotSave ?? 'Save to playlist',
+            semanticLabel: _spokenAction('Save to playlist', cannotSave),
             icon: Icons.playlist_add,
             activeIcon: Icons.playlist_add_check,
             activeLabel: 'Save',
@@ -1242,7 +1241,7 @@ class _ActionsState extends ConsumerState<_Actions> {
           announce: false,
           label: cannotSave ?? (inWatchLater ? 'Remove from Watch Later' : 'Watch Later'),
           child: _ActionChip(
-            semanticLabel: cannotSave ?? (inWatchLater ? 'Remove from Watch Later' : 'Watch Later'),
+            semanticLabel: _spokenAction(inWatchLater ? 'Remove from Watch Later' : 'Watch Later', cannotSave),
             icon: Icons.schedule,
             activeIcon: Icons.check,
             activeLabel: 'Watch Later',
@@ -1543,6 +1542,10 @@ class _MetaStat extends StatelessWidget {
   }
 }
 
+/// What a screen reader says for a control in the row under the video: what it does, then why it
+/// cannot. The reason alone, which is all that the tooltip shows, is the same for two of them.
+String _spokenAction(String action, String? blocked) => blocked == null ? action : '$action. $blocked';
+
 /// Material's disabled-content alpha — the one the subscribe button's disabled
 /// fill already uses.
 const double _disabledAlpha = 0.38;
@@ -1608,6 +1611,8 @@ class _ActionChip extends StatelessWidget {
     // No caller sets both, so in practice this never changes mid-animation.
     final text = label ?? activeLabel;
     final expanded = label != null || (active && activeLabel != null);
+    // The read-outs answer no press: they are text.
+    final isButton = onTap != null || disabled;
 
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(end: active ? 1 : 0),
@@ -1649,6 +1654,8 @@ class _ActionChip extends StatelessWidget {
           // The name is said once, here. The glyph, the expanding text and the tooltip all
           // used to carry it too, and Narrator read it two or three times.
           child: Semantics(
+            button: isButton, // an `InkWell` does not say so (F74)
+            enabled: isButton ? !disabled : null,
             label: semanticLabel ?? text,
             child: InkWell(
               // The pill's own shape, so the focus ring is a pill too.
@@ -1872,15 +1879,7 @@ class _Description extends StatelessWidget {
   }
 }
 
-/// Hands a URL to whatever the OS registered for it
-const Set<String> _launchableSchemes = {'http', 'https', 'mailto'};
-
-void _openInBrowser(String url) {
-  final uri = Uri.tryParse(url);
-  if (uri == null || !_launchableSchemes.contains(uri.scheme)) return;
-  unawaited(launchUrl(uri, mode: LaunchMode.externalApplication));
-}
-
+/// Text whose addresses and emails open (`domain/text_links.dart`), by pointer and by Tab.
 class LinkifiedText extends StatefulWidget {
   const LinkifiedText({
     super.key,
@@ -1889,150 +1888,63 @@ class LinkifiedText extends StatefulWidget {
     required this.linkStyle,
     this.maxLines,
     this.overflow,
+    this.onLinkTap,
+    this.selectable = true,
   });
 
   final String text;
   final TextStyle baseStyle;
   final TextStyle linkStyle;
+
+  /// Selects on its own. False inside a [SelectableSurface], where it is part of the whole.
+  final bool selectable;
   final int? maxLines;
   final TextOverflow? overflow;
+
+  /// Optional override for opening a link; defaults to [openLink].
+  final void Function(String url)? onLinkTap;
 
   @override
   State<LinkifiedText> createState() => LinkifiedTextState();
 }
 
 class LinkifiedTextState extends State<LinkifiedText> {
-  final List<TapGestureRecognizer> _recognizers = [];
-  late TextSpan _span;
-  static final RegExp _urlRegex = RegExp(r'(https?:\/\/[^\s)]+)');
-
-  /// Where each link sits in the text, for the focus targets laid over them: a
-  /// `TextSpan` cannot take focus, so a keyboard user could not reach any link.
-  final List<({int start, int end, String url})> _links = [];
-  final GlobalKey _paragraphKey = GlobalKey();
-  List<({Rect rect, String url})> _targets = const [];
-
-  /// Measures the links once the paragraph is laid out, and keeps those that are
-  /// actually showing — under `maxLines` the rest are clipped away, and a Tab stop
-  /// on text nobody can see would be a ghost.
-  void _measureLinks() {
-    if (!mounted) return;
-    final render = _paragraphKey.currentContext?.findRenderObject();
-    if (render is! RenderParagraph || !render.hasSize) return;
-    final targets = <({Rect rect, String url})>[];
-    for (final link in _links) {
-      final boxes = render.getBoxesForSelection(TextSelection(baseOffset: link.start, extentOffset: link.end));
-      if (boxes.isEmpty) continue;
-      var rect = boxes.first.toRect();
-      for (final box in boxes.skip(1)) {
-        rect = rect.expandToInclude(box.toRect());
-      }
-      if (rect.bottom > render.size.height + 1) continue;
-      targets.add((rect: rect, url: link.url));
-    }
-    final same = targets.length == _targets.length &&
-        [for (var i = 0; i < targets.length; i++) targets[i].rect == _targets[i].rect && targets[i].url == _targets[i].url]
-            .every((equal) => equal);
-    if (!same) setState(() => _targets = targets);
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _buildSpan();
-  }
+  late List<TextLink> _links = textLinks(widget.text);
 
   @override
   void didUpdateWidget(LinkifiedText oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.text != widget.text ||
-        oldWidget.baseStyle != widget.baseStyle ||
-        oldWidget.linkStyle != widget.linkStyle) {
-      _disposeRecognizers();
-      _buildSpan();
-    }
+    if (oldWidget.text != widget.text) _links = textLinks(widget.text);
   }
 
-  @override
-  void dispose() {
-    _disposeRecognizers();
-    super.dispose();
-  }
-
-  void _disposeRecognizers() {
-    for (final recognizer in _recognizers) {
-      recognizer.dispose();
+  void _open(String url) {
+    final override = widget.onLinkTap;
+    if (override != null) {
+      override(url);
+      return;
     }
-    _recognizers.clear();
-  }
-
-  void _buildSpan() {
-    final List<TextSpan> spans = [];
-    _links.clear();
-    int start = 0;
-    for (final match in _urlRegex.allMatches(widget.text)) {
-      if (match.start > start) {
-        spans.add(
-          TextSpan(
-            text: widget.text.substring(start, match.start),
-            style: widget.baseStyle,
-          ),
-        );
-      }
-      final url = match.group(0)!;
-      _links.add((start: match.start, end: match.end, url: url));
-      final recognizer = TapGestureRecognizer()..onTap = () => _openInBrowser(url);
-      _recognizers.add(recognizer);
-      spans.add(
-        TextSpan(
-          text: url,
-          style: widget.linkStyle,
-          recognizer: recognizer,
-          mouseCursor: SystemMouseCursors.click,
-        ),
-      );
-      start = match.end;
-    }
-    if (start < widget.text.length) {
-      spans.add(
-        TextSpan(text: widget.text.substring(start), style: widget.baseStyle),
-      );
-    }
-    _span = TextSpan(children: spans);
+    openLink(url, context: context);
   }
 
   @override
   Widget build(BuildContext context) {
-    WidgetsBinding.instance.addPostFrameCallback((_) => _measureLinks());
-    return Stack(
-      children: [
-        NoTabSelectionArea(
-          child: Builder(
-            builder: (context) => RichText(
-              key: _paragraphKey,
-              text: _span,
-              maxLines: widget.maxLines,
-              overflow: widget.overflow ?? TextOverflow.clip,
-              textScaler: MediaQuery.textScalerOf(context),
-              selectionRegistrar: SelectionContainer.maybeOf(context),
-              selectionColor: DefaultSelectionStyle.of(context).selectionColor,
-            ),
-          ),
-        ),
-        for (final target in _targets)
-          Positioned.fromRect(
-            rect: target.rect,
-            // Keyboard only: the pointer goes through to the span's own recognizer,
-            // so a drag that starts on a link can still select text.
-            child: IgnorePointer(
-              child: KeyboardTap(
-                label: target.url,
-                onTap: () => _openInBrowser(target.url),
-                child: const SizedBox.expand(),
-              ),
-            ),
-          ),
-      ],
+    final text = widget.text;
+    final pieces = <TextPiece>[];
+    var end = 0;
+    for (final link in _links) {
+      pieces
+        ..add(TextPiece(text.substring(end, link.start)))
+        ..add(TextPiece(text.substring(link.start, link.end), style: widget.linkStyle, onTap: () => _open(link.target)));
+      end = link.end;
+    }
+    pieces.add(TextPiece(text.substring(end)));
+    final linked = LinkedText(
+      pieces,
+      style: widget.baseStyle,
+      maxLines: widget.maxLines,
+      overflow: widget.overflow ?? TextOverflow.clip,
+      selectable: widget.selectable,
     );
+    return widget.selectable ? linked : MouseRegion(cursor: SystemMouseCursors.text, child: linked);
   }
 }

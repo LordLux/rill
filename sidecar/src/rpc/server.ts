@@ -618,6 +618,43 @@ async function handleRequest(request: RpcRequest) {
       const { getPlaylist } = await import('../parser/playlist.ts');
       const result = await getPlaylist(await getBrowseSession(), { playlistId, continuation });
       emitResponse(id, result);
+    } else if (method === 'channel.get') {
+      // Task 42, protocol.md §3.3b. A `UC…` id or a channel link; checked before any request.
+      const { checkChannelId, checkChannelUrl, getChannel } = await import('../channel/service.ts');
+      const rawId = optionalString(params, 'channelId', 'channel.get');
+      const rawUrl = optionalString(params, 'url', 'channel.get');
+      if ((rawId === null) === (rawUrl === null)) {
+        throw new RpcError('BAD_REQUEST', "channel.get takes exactly one of 'channelId' and 'url'");
+      }
+      const channelId = rawId !== null ? checkChannelId(rawId, 'channel.get') : null;
+      const url = rawUrl !== null ? checkChannelUrl(rawUrl) : null;
+      emitResponse(id, await getChannel(await getBrowseSession(), { channelId, url }));
+    } else if (method === 'channel.tab') {
+      const { checkChannelId, getChannelTab } = await import('../channel/service.ts');
+      const channelId = checkChannelId(requireString(params, 'channelId', 'channel.tab'), 'channel.tab');
+      const tabParams = optionalString(params, 'params', 'channel.tab');
+      const continuation = optionalString(params, 'continuation', 'channel.tab');
+      if (tabParams === null && continuation === null) {
+        throw new RpcError('BAD_REQUEST', "channel.tab requires 'params' or 'continuation'");
+      }
+      emitResponse(id, await getChannelTab(await getBrowseSession(), { channelId, params: tabParams, continuation }));
+    } else if (method === 'channel.about') {
+      const { getChannelAbout } = await import('../channel/service.ts');
+      const token = requireString(params, 'token', 'channel.about');
+      emitResponse(id, await getChannelAbout(await getBrowseSession(), { token }));
+    } else if (method === 'channel.search') {
+      const { checkChannelId, searchChannel } = await import('../channel/service.ts');
+      const channelId = checkChannelId(requireString(params, 'channelId', 'channel.search'), 'channel.search');
+      const searchParams = optionalString(params, 'params', 'channel.search');
+      const query = optionalString(params, 'query', 'channel.search');
+      const continuation = optionalString(params, 'continuation', 'channel.search');
+      if (continuation === null && (searchParams === null || query === null)) {
+        throw new RpcError('BAD_REQUEST', "channel.search requires 'params' and 'query', or a 'continuation'");
+      }
+      emitResponse(
+        id,
+        await searchChannel(await getBrowseSession(), { channelId, params: searchParams, query, continuation }),
+      );
     } else if (method === 'mix.start') {
       // `playlistId`, not `videoId` — §3.3's old signature could not name
       // which of a video's several mixes was meant. `videoId` is the optional
@@ -754,6 +791,9 @@ async function handleRequest(request: RpcRequest) {
     if (nameOf(error) === 'AbortError') {
       // Aborted, don't send a response
     } else {
+      // YouTube refused the session on a call that needed it. The app asks
+      // `auth.status` when it sees this code; that has to be a fresh measurement.
+      if (hasCode(error, 'AUTH_REQUIRED')) browseAuth.doubt();
       emitError(id, error);
     }
   } finally {

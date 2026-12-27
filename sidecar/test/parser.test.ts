@@ -107,6 +107,7 @@ const SHAPES = {
     thumbnailUrl: 'string',
     videoCount: 'number?',
     channelName: 'string?',
+    channelId: 'string?',
   },
   channel: {
     id: 'string',

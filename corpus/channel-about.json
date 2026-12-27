@@ -1,0 +1,40 @@
+{
+  "description": "Sanitised Description 71",
+  "artistBio": null,
+  "links": [
+    {
+      "title": "Sanitised Title 1",
+      "url": "https://fake.url"
+    },
+    {
+      "title": "Sanitised Title 2",
+      "url": "https://fake.url"
+    },
+    {
+      "title": "Sanitised Title 3",
+      "url": "https://fake.url"
+    },
+    {
+      "title": "Sanitised Title 4",
+      "url": "https://fake.url"
+    },
+    {
+      "title": "Sanitised Title 5",
+      "url": "https://fake.url"
+    },
+    {
+      "title": "Sanitised Title 6",
+      "url": "https://fake.url"
+    },
+    {
+      "title": "Sanitised Title 7",
+      "url": "https://fake.url"
+    }
+  ],
+  "subscriberCountText": "Sanitised Subscribers 71",
+  "videoCountText": "Sanitised Videos 71",
+  "viewCountText": "10,139,991,058 views",
+  "joinedText": "Sanitised Joined 71",
+  "country": "Sanitised Country 71",
+  "canonicalUrl": "Sanitised Channel Url 71"
+}

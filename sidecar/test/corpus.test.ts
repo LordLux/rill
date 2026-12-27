@@ -86,7 +86,8 @@ const KEEP_REAL = new Set([
  */
 const SANITISED_SHAPE: Record<string, RegExp> = {
   // Discriminator and contract vocabulary — not capture-derived.
-  kind: /^(video|mix|playlist|channel|post)$/,
+  // A channel tab's kind (Task 42) is the contract's own closed set too.
+  kind: /^(video|mix|playlist|channel|post|home|videos|live|playlists|releases|podcasts|shows|posts)$/,
   // A shelf's category (`todo.md` 111) — the sidecar's own closed set, like `kind`.
   category: /^(members|shorts|posts|other)$/,
   scope: /^(feed|shelf)$/,
@@ -166,12 +167,13 @@ const SANITISED_SHAPE: Record<string, RegExp> = {
   commentsContinuation: /^CONTINUATION_TOKEN_\d+$/,
   trailerVideoId: /^vid_\d{3,}$/,
 
-  // PostItem (`todo.md` 111): free text, an image, a permalink carrying the post's
-  // own id, a public count — all replaced. `authorName`, `authorChannelId` and
-  // `authorAvatarUrl` below are Comment's and keep their one shape.
+  // PostItem (`todo.md` 111): free text, its pictures (PostImage, numbered per post
+  // since Task 42 made them a list), a permalink carrying the post's own id, a public
+  // count — all replaced. `authorName`, `authorChannelId` and `authorAvatarUrl` below
+  // are Comment's and keep their one shape. An attached `video` is a VideoItem's.
   text: /^Sanitised Post Text \d+$/,
-  imageUrl: /^https:\/\/fake\.url\/post\d+\.jpg$/,
-  imageFullUrl: /^https:\/\/fake\.url\/post\d+-full\.jpg$/,
+  imageUrl: /^https:\/\/fake\.url\/post\d+-\d+\.jpg$/,
+  imageFullUrl: /^https:\/\/fake\.url\/post\d+-\d+-full\.jpg$/,
   postUrl: /^https:\/\/fake\.url\/post\/\d+$/,
   likeCountText: /^Sanitised Likes \d+$/,
 
@@ -182,6 +184,24 @@ const SANITISED_SHAPE: Record<string, RegExp> = {
   content: /^Sanitised Comment Text \d+$/,
   likeCount: /^Sanitised Likes \d+$/,
   url: /^https:\/\/fake\.url$/,
+  // Task 42 — channel pages. Every string a channel header, tab, chip or About panel
+  // carries names the channel, so all are replaced; `role` is the contract's own pair.
+  bannerUrl: /^https:\/\/fake\.url\/banner\d+\.jpg$/,
+  subscriberCountText: /^Sanitised Subscribers \d+$/,
+  countsLabel: /^Sanitised Counts \d+$/,
+  firstLinkText: /^Sanitised Link \d+$/,
+  moreLinksText: /^Sanitised More Links \d+$/,
+  params: /^TAB_PARAMS_\d+$/,
+  tabParams: /^TAB_PARAMS_\d+$/,
+  playlistId: /^list_\d{3,}$/,
+  droppedTabs: /^Sanitised Tab \d+$/,
+  searchParams: /^SEARCH_PARAMS$/,
+  aboutToken: /^CONTINUATION_TOKEN_\d+$/,
+  role: /^(sort|filter)$/,
+  artistBio: /^Sanitised Bio \d+$/,
+  joinedText: /^Sanitised Joined \d+$/,
+  country: /^Sanitised Country \d+$/,
+  canonicalUrl: /^Sanitised Channel Url \d+$/,
   videoId: /^vid_\d{3,}$/,
   // Reply/delete tokens (2026-09-18) — opaque, server-issued, same treatment
   // as `startParams`.
@@ -271,7 +291,7 @@ export function auditShapes(docs: Doc[]): string[] {
  * so exempting them here opens no hole.
  */
 function isContractVocabulary(value: string, field: string | null): boolean {
-  if (field === 'kind' || field === 'scope' || field === 'category') return true;
+  if (field === 'kind' || field === 'scope' || field === 'category' || field === 'role') return true;
   if (field === 'privacy' || field === 'visibility') return true;
   if (field === 'label' && value === 'All') return true;
   if (field === 'token' && value === '') return true;

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -21,6 +22,10 @@ abstract class WebSessionCookies {
   /// leaves the WebView logged in means the next sign-in silently reuses the
   /// old account. Cookies that only describe the device stay (Task 33).
   Future<void> clear();
+
+  /// Let the browser renew the session in its jar, and read it back; null when the jar
+  /// holds no session. `architecture.md` F68.
+  Future<Map<String, String>?> renew();
 }
 
 /// The real one, over `flutter_inappwebview`'s Windows implementation.
@@ -71,6 +76,36 @@ class WebView2SessionCookies implements WebSessionCookies {
 
   @override
   Future<void> clear() => clearSessionCookies(const WebView2JarStore());
+
+  /// One request to YouTube from a WebView nobody sees. The session is bound to a key
+  /// this WebView holds, so only it can renew it, and it does so by itself on any request
+  /// made once the short-lived cookies have run out.
+  ///
+  /// `robots.txt`, for the reasons on `LoginPage._signIn`: no script, no permissions.
+  @override
+  Future<Map<String, String>?> renew() async {
+    if (!hasSessionCookies((await read()).keys)) return null;
+    final loaded = Completer<void>();
+    void done() {
+      if (!loaded.isCompleted) loaded.complete();
+    }
+
+    final view = HeadlessInAppWebView(
+      initialUrlRequest: URLRequest(url: WebUri('https://www.youtube.com/robots.txt')),
+      onLoadStop: (_, _) => done(),
+      onReceivedError: (_, _, _) => done(),
+      onPermissionRequest: (_, request) async =>
+          PermissionResponse(resources: request.resources, action: PermissionResponseAction.DENY),
+    );
+    try {
+      await view.run();
+      await loaded.future.timeout(const Duration(seconds: 15), onTimeout: () {});
+      final jar = await read();
+      return hasSessionCookies(jar.keys) ? jar : null;
+    } finally {
+      await view.dispose();
+    }
+  }
 }
 
 /// The jar as sign-out needs it: list it, delete one cookie, or empty it.

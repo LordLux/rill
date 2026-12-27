@@ -10,6 +10,7 @@ import '../page_wrapper.dart';
 import '../player_shell.dart' show openWatch, rootNavigatorKey;
 import '../widgets/artist_panel_card.dart';
 import '../widgets/feed_view.dart';
+import 'channel.dart' show openChannelPage;
 import 'playlist.dart' show openPlaylistPage;
 
 const String searchRouteName = 'search';
@@ -49,7 +50,36 @@ void openSearchOrVideo(WidgetRef ref, String text) {
     openPlaylistPage(playlistId);
     return;
   }
+  // A channel link opens the channel page (Task 42 §5), as a playlist link opens its own.
+  final channel = channelTargetFromLink(text);
+  if (channel != null) {
+    openChannelPage(channel);
+    return;
+  }
+  // A bare `@handle` tries the channel page first and falls back to search if it does not exist.
+  final handle = channelTargetFromHandle(text);
+  if (handle != null) {
+    final trimmed = text.trim();
+    ref.read(currentSearchQueryProvider.notifier).set(trimmed);
+    openChannelPage(handle, fallbackSearchQuery: trimmed);
+    return;
+  }
   openSearch(ref, text);
+}
+
+/// Puts search results where [route] is in the stack — used when a bare `@handle` typed in
+/// the search box turns out not to be a channel.
+void replaceWithSearch(WidgetRef ref, String query, Route<dynamic> route) {
+  final trimmed = query.trim();
+  if (trimmed.isEmpty) return;
+  ref.read(currentSearchQueryProvider.notifier).set(trimmed);
+  rootNavigatorKey.currentState?.replace(
+    oldRoute: route,
+    newRoute: MaterialPageRoute<void>(
+      settings: RouteSettings(name: searchRouteName, arguments: trimmed),
+      builder: (_) => SearchResultsPage(query: trimmed),
+    ),
+  );
 }
 
 /// Pushes the results page, the same way `openWatch` pushes the watch page —
@@ -208,24 +238,28 @@ class _SearchFilterBar extends ConsumerWidget {
             ),
           ),
           const SizedBox(width: 8),
-          InkWell(
-            mouseCursor: SystemMouseCursors.click,
-            onTap: () {
-              showDialog(context: context, builder: (_) => const SearchFiltersDialog());
-            },
-            borderRadius: BorderRadius.circular(16),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Filters',
-                    style: TextStyle(color: scheme.onSurface, fontWeight: FontWeight.w500, fontSize: 14),
-                  ),
-                  const SizedBox(width: 4),
-                  Icon(Icons.tune, size: 18, color: scheme.onSurface),
-                ],
+          Semantics(
+            container: true,
+            button: true,
+            child: InkWell(
+              mouseCursor: SystemMouseCursors.click,
+              onTap: () {
+                showDialog(context: context, builder: (_) => const SearchFiltersDialog());
+              },
+              borderRadius: BorderRadius.circular(16),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Filters',
+                      style: TextStyle(color: scheme.onSurface, fontWeight: FontWeight.w500, fontSize: 14),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(Icons.tune, size: 18, color: scheme.onSurface),
+                  ],
+                ),
               ),
             ),
           ),
@@ -323,7 +357,7 @@ class SearchFiltersDialog extends ConsumerWidget {
                     style: TextStyle(fontSize: 18, color: scheme.onSurface, fontWeight: FontWeight.w400),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close),
+                    icon: const Icon(Icons.close, semanticLabel: 'Close'),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],

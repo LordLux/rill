@@ -15,6 +15,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rill/domain/caption_track.dart';
+import 'package:rill/domain/channel.dart';
 import 'package:rill/domain/comment.dart';
 import 'package:rill/domain/feed_item.dart';
 import 'package:rill/domain/playback_source.dart';
@@ -128,8 +129,8 @@ const postItemKeys = <String>{
   'authorChannelId',
   'authorAvatarUrl',
   'text',
-  'imageUrl',
-  'imageFullUrl',
+  'images',
+  'video',
   'publishedText',
   'likeCountText',
   'postUrl',
@@ -156,13 +157,30 @@ const audioTrackKeys = <String>{'id', 'displayName', 'isOriginal', 'isDubbed', '
 const playbackVariantKeys = <String>{'videoUrl', 'audioUrl', 'itag', 'height', 'fps', 'videoCodec', 'audioCodec'};
 
 /// Every key a shelf on the wire carries — `Shelf.fromJson` reads these four.
-const shelfKeys = <String>{'category', 'title', 'index', 'items'};
+const shelfKeys = <String>{'category', 'title', 'index', 'items', 'link'};
 
 /// Keys in [payload] that no field of the model claims.
 ///
 /// Returned rather than asserted so the mutation checks can drive the same
 /// function with a poisoned payload and see it fire — an auditor that cannot
 /// fail converts an unchecked property into a checked-looking one.
+/// Every key the channel models read (Task 42), hand-written from `lib/domain/channel.dart`.
+const channelHeaderKeys = <String>{
+  'channelId', 'name', 'handle', 'avatarUrl', 'bannerUrl', 'isVerified', 'isArtistChannel',
+  'subscriberCountText', 'videoCountText', 'countsLabel', 'descriptionSnippet',
+  'firstLinkText', 'moreLinksText', 'canSubscribe', 'isSubscribed',
+};
+const channelPageKeys = <String>{'header', 'tabs', 'droppedTabs', 'searchParams', 'aboutToken', 'firstTab'};
+const channelTabKeys = <String>{'kind', 'title', 'params'};
+const channelTabResultKeys = <String>{'kind', 'items', 'shelves', 'chips', 'continuation'};
+const channelChipKeys = <String>{'label', 'token', 'selected', 'role'};
+const channelAboutKeys = <String>{
+  'description', 'artistBio', 'links', 'subscriberCountText', 'videoCountText',
+  'viewCountText', 'joinedText', 'country', 'canonicalUrl',
+};
+const channelLinkKeys = <String>{'title', 'url'};
+const channelSearchKeys = <String>{'items', 'continuation'};
+
 Set<String> unknownKeys(Map<String, dynamic> payload, Set<String> expected) =>
     payload.keys.toSet().difference(expected);
 
@@ -184,6 +202,9 @@ void main() {
     for (final entity in corpusDir.listSync()) {
       if (entity is! File || !entity.path.endsWith('.json')) continue;
 
+      // A channel page's items are posts as well as tiles, and its chips are ChannelChips:
+      // the channel group below decodes those files through their own models.
+      if (entity.uri.pathSegments.last.startsWith('channel-')) continue;
       final raw = jsonDecode(entity.readAsStringSync()) as Map<String, dynamic>;
 
       final chips = raw['chips'] as List<dynamic>? ?? [];
@@ -241,6 +262,88 @@ void main() {
     test('MUTATION: a post key PostItem does not know is caught', () {
       final poisoned = <String, dynamic>{'kind': 'post', 'id': 'post_001', 'authorName': 'x', 'replyCount': 3};
       expect(unknownKeys(poisoned, postItemKeys), {'replyCount'});
+    });
+  });
+
+  group('channel pages (Task 42), strict-key', () {
+    Map<String, dynamic> load(String name) {
+      final file = File('../corpus/$name');
+      expect(file.existsSync(), isTrue, reason: 'corpus/$name missing. Run bun run export-contract-corpus.');
+      return jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+    }
+
+    void strict(Map<String, dynamic> json, Set<String> keys, String model) {
+      expect(unknownKeys(json, keys), isEmpty, reason: 'the sidecar ships a $model key the model drops');
+      expect(missingKeys(json, keys), isEmpty, reason: '$model declares a key the sidecar never sends');
+    }
+
+    void strictTab(Map<String, dynamic> tab) {
+      strict(tab, channelTabResultKeys, 'ChannelTabResult');
+      for (final chip in tab['chips'] as List<dynamic>) {
+        strict(chip as Map<String, dynamic>, channelChipKeys, 'ChannelChip');
+      }
+      for (final item in tab['items'] as List<dynamic>) {
+        final json = item as Map<String, dynamic>;
+        if (json['kind'] == 'post') strict(json, postItemKeys, 'PostItem');
+      }
+      for (final shelf in tab['shelves'] as List<dynamic>) {
+        strict(shelf as Map<String, dynamic>, shelfKeys, 'Shelf');
+      }
+    }
+
+    test('channel.get: every key maps to a field, and every field is supplied', () {
+      final page = load('channel-page.json');
+      strict(page, channelPageKeys, 'ChannelPage');
+      strict(page['header'] as Map<String, dynamic>, channelHeaderKeys, 'ChannelHeader');
+      for (final tab in page['tabs'] as List<dynamic>) {
+        strict(tab as Map<String, dynamic>, channelTabKeys, 'ChannelTab');
+      }
+      strictTab(page['firstTab'] as Map<String, dynamic>);
+    });
+
+    test('channel.tab: the Videos, Playlists and Posts pages', () {
+      for (final name in ['channel-tab-videos.json', 'channel-tab-playlists.json', 'channel-tab-posts.json']) {
+        strictTab(load(name));
+      }
+    });
+
+    test('channel.about and channel.search', () {
+      final about = load('channel-about.json');
+      strict(about, channelAboutKeys, 'ChannelAbout');
+      for (final link in about['links'] as List<dynamic>) {
+        strict(link as Map<String, dynamic>, channelLinkKeys, 'ChannelLink');
+      }
+      strict(load('channel-search.json'), channelSearchKeys, 'ChannelSearchResult');
+    });
+
+    test('they decode through the models, and the facts arrive', () {
+      final page = ChannelPage.fromJson(load('channel-page.json'));
+      expect(page.tabs.map((tab) => tab.kind), isNot(contains(ChannelTabKind.unknown)));
+      expect(page.firstTab?.kind, ChannelTabKind.home);
+      expect(page.firstTab!.shelves, isNotEmpty);
+      expect(page.header.canSubscribe, isTrue);
+
+      final videos = ChannelTabResult.fromJson(load('channel-tab-videos.json'));
+      expect(videos.items, isNotEmpty);
+      expect(videos.chips.where((chip) => !chip.isFilter), isNotEmpty);
+      expect(videos.continuation, isNotNull);
+
+      final posts = ChannelTabResult.fromJson(load('channel-tab-posts.json'));
+      expect(posts.items, isNotEmpty);
+      expect(posts.items.every((item) => item is ShelfPost), isTrue);
+
+      expect(ChannelAbout.fromJson(load('channel-about.json')).links, isNotEmpty);
+      expect(ChannelSearchResult.fromJson(load('channel-search.json')).items, isNotEmpty);
+    });
+
+    test('a tab kind a newer sidecar sends is unknown, not a failure', () {
+      expect(ChannelTabKind.fromWire('courses'), ChannelTabKind.unknown);
+      expect(ChannelTabKind.fromWire('live'), ChannelTabKind.live);
+    });
+
+    test('MUTATION: a header key ChannelHeader does not know is caught', () {
+      final poisoned = <String, dynamic>{...channelHeaderKeys.map((key) => MapEntry(key, null)).fold(<String, dynamic>{}, (map, entry) => map..[entry.key] = entry.value), 'memberCount': 3};
+      expect(unknownKeys(poisoned, channelHeaderKeys), {'memberCount'});
     });
   });
 

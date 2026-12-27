@@ -236,6 +236,7 @@ class _NotificationButton extends StatelessWidget {
     final button = TitleBarIconButton(
       icon: Icons.notifications_none,
       tooltip: 'Notifications — not available yet',
+      label: 'Notifications', // "unavailable" comes behind it (F74)
       onTap: null,
       scheme: scheme,
       overrideRadius: ScreenValues.railItemBorderRadius,
@@ -530,6 +531,7 @@ class _SearchFieldState extends ConsumerState<_SearchField> {
                 // Said as what it does, not as its tooltip: the field beside it is "Search".
                 excludeFromSemantics: true,
                 child: Semantics(
+                  button: true, // an `InkWell` does not say so (F74)
                   label: 'Submit search',
                   child: InkWell(
                     onTap: () => _submit(_controller.text),

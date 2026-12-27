@@ -28,6 +28,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_engine.dart';
 import 'sleep_timer_test.dart' show FakePower;
+import 'windows_reader.dart';
 
 late FakeEngine engine;
 late FakePower power;
@@ -582,6 +583,28 @@ void main() {
   });
 
   group('the miniplayer', () {
+    testWidgets('is one button to a screen reader on Windows, with its own buttons in it, and no number for its progress', (tester) async {
+      container.dispose();
+      engine = FakeEngine();
+      power = FakePower();
+      container = ProviderContainer(overrides: [
+        playbackEngineProvider.overrideWithValue(engine),
+        sleepClockProvider.overrideWithValue(() => clock),
+        systemPowerProvider.overrideWithValue(power),
+        playbackProvider.overrideWith(_Playing.new),
+      ]);
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(theme: buildRillTheme(const Color(0xFF7C4DFF)), home: const Scaffold(body: Center(child: MiniPlayer()))),
+        ),
+      );
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(controlsOnWindows(tester), ['Video aaa, Channel (button)', 'Play (button)', 'Close (button)']);
+      semantics.dispose();
+    });
+
     testWidgets('says "Sleep timer: paused" in its channel line, as a live region', (tester) async {
       container.dispose();
       engine = FakeEngine();

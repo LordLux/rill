@@ -15,9 +15,14 @@
  * than guessed into a category.
  */
 
-import type { PostItem, Shelf, ShelfCategory, ShelfItem, VideoItem } from '../types.ts';
+import { logger } from '../log.ts';
+import type { PostImage, PostItem, Shelf, ShelfCategory, ShelfItem, ShelfLink, VideoItem } from '../types.ts';
+import { mapClassicVideo } from './items.ts';
+import { textWithWholeLinks } from './links.ts';
 import { bestImageUrl, channelIdFrom, text } from './text.ts';
-import { get, isObject, str, type Json } from './tree.ts';
+import { asArray, get, isObject, str, type Json, type JsonObject } from './tree.ts';
+
+const log = logger('shelves');
 
 /** Container renderers (normalised) that are a titled row rather than the grid. */
 export const SHELF_RENDERERS: ReadonlySet<string> = new Set(['richshelf', 'brandvideoshelf', 'shelf']);
@@ -43,9 +48,10 @@ export function shelfTitle(payload: Json): string | null {
 
 /**
  * `shortsLockupViewModel` → a `VideoItem` with `isShort: true`, so the app's own
- * Short tile and the "open as a video" path already apply. It has no channel, no
- * duration and no badges of its own — `channelName` is `''` and the rest `null` /
- * `false`, which is what a missing value is on this DTO.
+ * Short tile and the "open as a video" path already apply. YouTube ships no channel,
+ * duration, or badges on `shortsLockupViewModel` — `channelName` is `''` and `channelId`
+ * is `null`. Adding to the local queue and Watch Later only need `videoId`, so both
+ * actions stay enabled.
  *
  * The id comes from the tile's own `reelWatchEndpoint`, never from `entityId`
  * (a store key whose spelling is not a contract).
@@ -78,8 +84,8 @@ export function mapShortsLockup(node: Json): VideoItem | null {
     isVerified: false,
     isArtistChannel: false,
     premiereAtMs: null,
-    canWatchLater: false,
-    canAddToQueue: false,
+    canWatchLater: true,
+    canAddToQueue: true,
   };
 }
 
@@ -104,25 +110,70 @@ export function fullImageUrl(url: string | null): string | null {
   return match ? `${match[1]}=${FULL_IMAGE_SIZE}` : null;
 }
 
-/** `postRenderer` → a {@link PostItem}, or null when it carries no post id. */
-export function mapPost(node: Json): PostItem | null {
+function postImage(imageRenderer: Json): PostImage | null {
+  const url = bestImageUrl(get(imageRenderer, 'image'));
+  return url === null ? null : { imageUrl: url, imageFullUrl: fullImageUrl(url) };
+}
+
+/**
+ * What a post's `backstageAttachment` holds, or `'unshown'` for one this app cannot show
+ * (a poll, or any kind not named here). Measured 2026-12-20 over 50 channel posts: one
+ * image, several images, a video, a poll, or nothing (`protocol.md` §3.2).
+ */
+function postAttachment(node: JsonObject): { images: PostImage[]; video: VideoItem | null } | 'unshown' {
+  const attachment = node['backstageAttachment'];
+  if (attachment === undefined || attachment === null) return { images: [], video: null };
+  if (!isObject(attachment)) return 'unshown';
+  const single = attachment['backstageImageRenderer'];
+  if (single !== undefined) {
+    const image = postImage(single);
+    return { images: image ? [image] : [], video: null };
+  }
+  const multi = attachment['postMultiImageRenderer'];
+  if (multi !== undefined) {
+    const images = asArray(get(multi, 'images'))
+      .map((entry) => postImage(get(entry, 'backstageImageRenderer')))
+      .filter((image): image is PostImage => image !== null);
+    return { images, video: null };
+  }
+  const video = attachment['videoRenderer'];
+  if (isObject(video)) {
+    const item = mapClassicVideo(video);
+    // A video that will not map (deleted, private) leaves the post as text.
+    return { images: [], video: item };
+  }
+  return 'unshown';
+}
+
+/**
+ * A post's renderer → a {@link PostItem}: `postRenderer` in a home shelf, `backstagePostRenderer`
+ * on a channel's Posts tab (the same fields). Null when it carries no post id, or when its
+ * attachment is one this app does not show (a poll): such a post is dropped and logged, never
+ * shown with a hole where the poll was.
+ */
+export function mapPost(node: Json, context = 'post'): PostItem | null {
   if (!isObject(node)) return null;
   const id = str(node['postId']);
   if (!id) return null;
+  const attachment = postAttachment(node);
+  if (attachment === 'unshown') {
+    const kind = isObject(node['backstageAttachment']) ? Object.keys(node['backstageAttachment'])[0] : typeof node['backstageAttachment'];
+    log.info(`post with a ${kind ?? 'empty'} attachment dropped in ${context}`);
+    return null;
+  }
   const author = node['authorText'];
   // The link on the timestamp is the post's own permalink; a relative path is the
   // only shape seen, so anything else is not carried rather than guessed at.
   const path = str(get(node, 'publishedTimeText', 'runs', '0', 'navigationEndpoint', 'commandMetadata', 'webCommandMetadata', 'url'));
-  const imageUrl = bestImageUrl(get(node, 'backstageAttachment', 'backstageImageRenderer', 'image'));
   return {
     kind: 'post',
     id,
     authorName: text(author) ?? '',
     authorChannelId: channelIdFrom(author) ?? str(get(node, 'authorEndpoint', 'browseEndpoint', 'browseId')),
     authorAvatarUrl: bestImageUrl(node['authorThumbnail']),
-    text: text(node['contentText']),
-    imageUrl,
-    imageFullUrl: fullImageUrl(imageUrl),
+    text: textWithWholeLinks(node['contentText']),
+    images: attachment.images,
+    video: attachment.video,
     publishedText: text(node['publishedTimeText']),
     likeCountText: text(node['voteCount']),
     postUrl: path !== null && path.startsWith('/') ? `https://www.youtube.com${path}` : null,
@@ -139,7 +190,12 @@ export function categorise(items: readonly ShelfItem[]): ShelfCategory {
 }
 
 /** A finished shelf, or null for one with nothing mappable in it (a row of nothing is not shown). */
-export function buildShelf(title: string | null, index: number, items: ShelfItem[]): Shelf | null {
+export function buildShelf(
+  title: string | null,
+  index: number,
+  items: ShelfItem[],
+  link: ShelfLink | null = null,
+): Shelf | null {
   if (items.length === 0) return null;
-  return { category: categorise(items), title, index, items };
+  return { category: categorise(items), title, index, items, link };
 }

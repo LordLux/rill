@@ -24,6 +24,7 @@ import 'package:rill/ui/widgets/media_tile.dart';
 
 import 'fake_engine.dart';
 import 'sidecar_idle.dart';
+import 'windows_reader.dart';
 
 /// Matches `PREMIERE_ID` / `PREMIERE_AT_MS` in `fake_sidecar.ts`.
 const String premiereId = 'premiere1';
@@ -259,7 +260,7 @@ void main() {
       expect(find.byKey(premiereSlateKey), findsOneWidget);
       final button = find.byKey(premiereTrailerKey);
       expect(tester.getRect(button).bottom, lessThanOrEqualTo(tester.getRect(find.byKey(playerControlsBarKey)).top));
-      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(foundOnWindowsGuideline));
       semantics.dispose();
 
       await tester.tap(button);

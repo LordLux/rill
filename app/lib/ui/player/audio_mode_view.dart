@@ -231,13 +231,19 @@ class AudioModeView extends ConsumerWidget {
                                 order: const NumericFocusOrder(3),
                                 child: Tooltip(
                                 message: hideQueue ? 'Show queue' : 'Hide queue',
-                                child: InkWell(
-                                  mouseCursor: SystemMouseCursors.click,
-                                  borderRadius: const BorderRadius.horizontal(left: Radius.circular(12)),
-                                  onTap: () => ref.read(hideQueueProvider.notifier).toggle(),
-                                  child: Icon(
-                                    hideQueue ? Icons.chevron_left : Icons.chevron_right,
-                                    color: Theme.of(context).tokens.onScrim.withValues(alpha: 0.7),
+                                excludeFromSemantics: true, // the icon says it: a tooltip alone is no name (F73)
+                                child: Semantics(
+                                  container: true,
+                                  button: true,
+                                  child: InkWell(
+                                    mouseCursor: SystemMouseCursors.click,
+                                    borderRadius: const BorderRadius.horizontal(left: Radius.circular(12)),
+                                    onTap: () => ref.read(hideQueueProvider.notifier).toggle(),
+                                    child: Icon(
+                                      hideQueue ? Icons.chevron_left : Icons.chevron_right,
+                                      color: Theme.of(context).tokens.onScrim.withValues(alpha: 0.7),
+                                      semanticLabel: hideQueue ? 'Show queue' : 'Hide queue',
+                                    ),
                                   ),
                                 ),
                               ),

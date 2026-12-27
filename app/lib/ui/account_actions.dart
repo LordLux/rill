@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
@@ -129,3 +130,36 @@ final watchLaterActionsProvider = NotifierProvider<AccountActions<String, bool>,
 final subscriptionActionsProvider = NotifierProvider<AccountActions<String, bool>, Map<String, bool>>(
   AccountActions<String, bool>.new,
 );
+
+/// What a `SubscribeButton` press does, on every page that has one (the watch page, the
+/// channel page): `action.subscribe`/`unsubscribe`, then what the user did is remembered
+/// in [subscriptionActionsProvider], which outranks any page's older snapshot. A failure
+/// is a snackbar and `false`, so the button goes back.
+Future<bool> setSubscribedFromButton(
+  BuildContext context,
+  WidgetRef ref,
+  String channelId, {
+  required bool subscribe,
+}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final actions = ref.read(subscriptionActionsProvider.notifier);
+  try {
+    await RpcClient.instance.call(
+      subscribe ? 'action.subscribe' : 'action.unsubscribe',
+      {'channelId': channelId},
+    );
+    actions.set(channelId, subscribe);
+    return true;
+  } on RpcException catch (e) {
+    final signIn = subscribe
+        ? 'Sign in to subscribe'
+        : 'Sign in to unsubscribe';
+    messenger.showSnackBar(
+      SnackBar(content: Text(e.code == 'AUTH_REQUIRED' ? signIn : e.message)),
+    );
+    return false;
+  } on Object catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text('$e')));
+    return false;
+  }
+}
