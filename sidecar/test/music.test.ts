@@ -53,7 +53,10 @@ if (hasFixture('mix') && !hasMusicCard('mix')) {
 }
 
 /** What every real song card carries, and the synthetic ones below must too: a bare card is not recognised as a song (`parser/music.ts`'s `isSongCard`). */
-const SONG = { imageStyle: 'VIDEO_ATTRIBUTE_IMAGE_STYLE_SQUARE' };
+const SONG = {
+  imageStyle: 'VIDEO_ATTRIBUTE_IMAGE_STYLE_SQUARE',
+  overflowMenuOnTap: { innertubeCommand: {} },
+};
 
 describe('music attribution', () => {
   test.skipIf(!hasMusicCard('mix'))('reads the song, artist and album off the card', () => {
@@ -182,5 +185,41 @@ describe('music attribution', () => {
 
     expect(tracks).toHaveLength(1);
     expect(tracks[0]!.title).toBe('Survivor');
+  });
+
+  test('composer/person Knowledge Graph cards are ignored even with SQUARE art', () => {
+    // Measured 2026-12-28 on gSVswne6caY / GOt4V--Q7DI / Dk2ky24QCRk:
+    // SQUARE imageStyle, no overflowMenuOnTap, inside videoAttributesSectionViewModel.
+    const composerCard = {
+      videoAttributeViewModel: {
+        image: { sources: [{ url: 'https://yt3.googleusercontent.com/composer' }] },
+        imageStyle: 'VIDEO_ATTRIBUTE_IMAGE_STYLE_SQUARE',
+        title: 'Naoya Wada',
+        subtitle: 'Japanese composer and arranger (born 1986)',
+        orientation: 'VIDEO_ATTRIBUTE_ORIENTATION_VERTICAL',
+      },
+    };
+
+    expect(
+      parseMusicTracks({
+        items: [
+          { videoAttributesSectionViewModel: { videoAttributeViewModels: [composerCard] } },
+        ],
+      }),
+    ).toEqual([]);
+
+    // Even if a square non-song card appeared outside videoAttributesSectionViewModel,
+    // lacking overflowMenuOnTap still rejects it.
+    expect(parseMusicTracks({ cards: [composerCard] })).toEqual([]);
+
+    // A real song card in horizontalCardListRenderer beside a composer section still ships.
+    const mixed = parseMusicTracks({
+      items: [
+        { videoAttributesSectionViewModel: { videoAttributeViewModels: [composerCard] } },
+        { horizontalCardListRenderer: { cards: [WHAT_IF] } },
+      ],
+    });
+    expect(mixed).toHaveLength(1);
+    expect(mixed[0]!.title).toBe('what if?');
   });
 });

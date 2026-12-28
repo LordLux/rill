@@ -65,30 +65,35 @@ function coverUrl(node: unknown): string | null {
 
 /**
  * `videoAttributeViewModel` is not a song. It is YouTube's generic "attribute of
- * this video" card, and a game is one too — measured 2026-09-25 on
- * `dHPQNc9oa_E` ("Portal 2"), where the card's title was the game, its subtitle
- * the year ("2011"), and the audio-only view showed a game as the song.
+ * this video" card: games, movies, and Knowledge Graph person/composer cards
+ * are all `videoAttributeViewModel`s too.
  *
- * What tells the two apart is structure, not text (the labels are localised):
+ * Measured on:
+ *  - `dHPQNc9oa_E` ("Portal 2", 2026-09-25): game card with `…_PORTRAIT`,
+ *    `onTap` browse, inside `videoAttributesSectionViewModel`.
+ *  - `gSVswne6caY`, `GOt4V--Q7DI`, `Dk2ky24QCRk` ("Naoya Wada — Japanese
+ *    composer and arranger (born 1986)", 2026-12-28): composer/entity card
+ *    with `VIDEO_ATTRIBUTE_IMAGE_STYLE_SQUARE`, **no** `overflowMenuOnTap`,
+ *    inside `videoAttributesSectionViewModel`. Because `imageStyle` alone was
+ *    previously trusted, this showed the composer's bio as the song title and
+ *    artist in audio-only mode.
  *
- *  - a song is `VIDEO_ATTRIBUTE_IMAGE_STYLE_SQUARE` — album art; the game was
- *    `…_PORTRAIT`;
- *  - a song's tap opens the song-credits dialog (`overflowMenuOnTap`); the game's
- *    is an `onTap` browse to the game's channel;
- *  - a song lives in a `horizontalCardListRenderer` under "Music"; the game in a
- *    `videoAttributesSectionViewModel`.
+ * What tells a real song credit apart is structure, not text (labels are
+ * localised):
  *
- * **One game and 40-odd songs were measured, so this is a whitelist of the
- * song's shape rather than a blacklist of the game's.** An unfamiliar card is
- * left out: a missing credit costs the video's own title, and a wrong one shows
- * something that is not the song. The style decides when it is there; without it
- * the credits dialog does.
+ *  - a song carries `overflowMenuOnTap` (the song-credits dialog); games and
+ *    composer/person entity cards do not;
+ *  - a song's `imageStyle` (when present) is `VIDEO_ATTRIBUTE_IMAGE_STYLE_SQUARE`,
+ *    never `…_PORTRAIT`;
+ *  - a song lives in a `horizontalCardListRenderer` under "Music", never inside
+ *    a `videoAttributesSectionViewModel` (which holds games, movies, and
+ *    people/entity cards).
  */
 const SONG_IMAGE_STYLE = 'VIDEO_ATTRIBUTE_IMAGE_STYLE_SQUARE';
 
 function isSongCard(view: Record<string, unknown>): boolean {
   const style = str(view['imageStyle']);
-  if (style !== null) return style === SONG_IMAGE_STYLE;
+  if (style !== null && style !== SONG_IMAGE_STYLE) return false;
   return isObject(view['overflowMenuOnTap']);
 }
 
@@ -129,6 +134,12 @@ export function parseMusicTracks(body: unknown): MusicTrack[] {
   if (!isObject(body)) return [];
   const tracks: MusicTrack[] = [];
   walk(body, (node) => {
+    // Non-music attribute sections (games, people/composers, movies) live
+    // under `videoAttributesSectionViewModel` rather than the music section's
+    // `horizontalCardListRenderer` — never descend into them.
+    if (node['videoAttributesSectionViewModel'] !== undefined && node['videoAttributeViewModel'] === undefined) {
+      return false;
+    }
     const view = node['videoAttributeViewModel'];
     if (view === undefined) return true;
     const track = mapTrack(view);
