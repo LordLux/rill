@@ -11,14 +11,22 @@ import '../widgets/queue_panel.dart';
 import '../pages/watch_layout.dart' show computeWatchGeometry;
 import '../../theme/screen_values.dart';
 
-class AudioModeView extends ConsumerWidget {
+class AudioModeView extends ConsumerStatefulWidget {
   const AudioModeView({super.key, this.visualBuilder, this.showQueue = false});
 
   final WidgetBuilder? visualBuilder;
   final bool showQueue;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AudioModeView> createState() => _AudioModeViewState();
+}
+
+class _AudioModeViewState extends ConsumerState<AudioModeView> {
+  String? _lastVideoId;
+  ResolvedNowPlayingArt? _lastResolvedForVideo;
+
+  @override
+  Widget build(BuildContext context) {
     final playback = ref.watch(playbackProvider);
     final item = playback.item;
     final hideQueue = ref.watch(hideQueueProvider);
@@ -29,15 +37,20 @@ class AudioModeView extends ConsumerWidget {
     // this used to be `music.firstOrNull`, trusted unconditionally.
     final track = ref.watch(nowPlayingTrackProvider);
 
-    // The same resolver the media flyout reads: the song's cover, else the
-    // video's own still — never YouTube's stock no-art square, which the
-    // sidecar ships as a null cover (`parser/music.ts`).
-    final art = ref.watch(nowPlayingArtProvider);
-    final coverUrl = art?.url ?? '';
-    // Framed as what it is: a cover square, a video still 16:9. A still in a
-    // square frame sat letterboxed under the square's shadow, with an empty
-    // band between it and the title.
-    final artAspect = (art?.isCover ?? false) ? 1.0 : 16 / 9;
+    // Resolved artwork with its final shape and pillarbox crop (`cover_crop.dart`).
+    // Null while a new track's fallback still is still being analysed so we
+    // never flash an uncropped 16:9 frame and then animate it to 1:1.
+    // Within the *same* video, keep the last resolved art on screen while a
+    // higher-res upgrade (e.g. tile thumbnail -> poster) finishes analysing so
+    // it crossfades instead of blinking blank.
+    final resolved = ref.watch(nowPlayingResolvedArtProvider);
+    if (item.id != _lastVideoId) {
+      _lastVideoId = item.id;
+      _lastResolvedForVideo = resolved;
+    } else if (resolved != null) {
+      _lastResolvedForVideo = resolved;
+    }
+    final displayedArt = resolved ?? _lastResolvedForVideo;
 
     final title = track?.title ?? item.title;
     final artist = track?.artist;
@@ -45,55 +58,61 @@ class AudioModeView extends ConsumerWidget {
 
     final tokens = Theme.of(context).tokens;
 
-    // Sized by the frame around it in `musicContent`, which animates its shape.
-    Widget cover = Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: tokens.scrim.withValues(alpha: 0.5),
-            blurRadius: 24,
-            offset: const Offset(0, 12),
-          ),
-        ],
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 400),
-        switchInCurve: Curves.easeOutCubic,
-        switchOutCurve: Curves.easeOutCubic,
-        // Expanded, so the image fills the frame and `BoxFit.cover` crops it.
-        // The default is a loose `Stack`, in which the image keeps its own
-        // shape and the frame shows around it.
-        layoutBuilder: (current, previous) => Stack(
-          fit: StackFit.expand,
-          children: [...previous, ?current],
+    Widget buildCoverCard(ResolvedNowPlayingArt art) {
+      final coverUrl = art.url;
+      final cropScale = art.cropScale;
+      return Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: [
+            BoxShadow(
+              color: tokens.scrim.withValues(alpha: 0.5),
+              blurRadius: 24,
+              offset: const Offset(0, 12),
+            ),
+          ],
         ),
-        child: coverUrl.isNotEmpty
-            ? Image.network(
-                coverUrl,
-                key: ValueKey(coverUrl),
-                fit: BoxFit.cover,
-                frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-                  if (wasSynchronouslyLoaded) return child;
-                  return AnimatedOpacity(
-                    opacity: frame == null ? 0 : 1,
-                    duration: const Duration(milliseconds: 400),
-                    curve: Curves.easeOutCubic,
-                    child: child,
-                  );
-                },
-                errorBuilder: (context, error, stackTrace) => ColoredBox(
-                  key: const ValueKey('error'),
+        clipBehavior: Clip.antiAlias,
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 400),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeOutCubic,
+          // Expanded, so the image fills the frame and `BoxFit.cover` crops it.
+          // The default is a loose `Stack`, in which the image keeps its own
+          // shape and the frame shows around it.
+          layoutBuilder: (current, previous) => Stack(
+            fit: StackFit.expand,
+            children: [...previous, ?current],
+          ),
+          child: coverUrl.isNotEmpty
+              ? Transform.scale(
+                  key: ValueKey(coverUrl),
+                  scale: cropScale,
+                  child: Image.network(
+                    coverUrl,
+                    fit: BoxFit.cover,
+                    frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+                      if (wasSynchronouslyLoaded) return child;
+                      return AnimatedOpacity(
+                        opacity: frame == null ? 0 : 1,
+                        duration: const Duration(milliseconds: 400),
+                        curve: Curves.easeOutCubic,
+                        child: child,
+                      );
+                    },
+                    errorBuilder: (context, error, stackTrace) => ColoredBox(
+                      key: const ValueKey('error'),
+                      color: tokens.scrim,
+                    ),
+                  ),
+                )
+              : ColoredBox(
+                  key: const ValueKey('empty'),
                   color: tokens.scrim,
                 ),
-              )
-            : ColoredBox(
-                key: const ValueKey('empty'),
-                color: tokens.scrim,
-              ),
-      ),
-    );
+        ),
+      );
+    }
 
     Widget musicContent = LayoutBuilder(
       builder: (context, constraints) {
@@ -106,7 +125,7 @@ class AudioModeView extends ConsumerWidget {
           children: [
             Flexible(
               child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 48,vertical: coverVerticalPadding),
+                padding: EdgeInsets.symmetric(horizontal: 48, vertical: coverVerticalPadding),
                 child: LayoutBuilder(
                   builder: (context, slot) {
                     // The square a cover fills. A still keeps that width and
@@ -114,17 +133,36 @@ class AudioModeView extends ConsumerWidget {
                     // a 480x360 thumbnail (F40) — so the title comes up to meet
                     // it, and the column stays centred as one group.
                     final side = min(min(slot.maxWidth, slot.maxHeight), 1200.0);
+                    if (displayedArt == null) {
+                      // Reserve the square slot with nothing painted until the
+                      // crop decision is known: never flash uncropped 16:9.
+                      return SizedBox(width: side, height: side);
+                    }
+                    final artAspect = displayedArt.aspectRatio;
+                    final cover = buildCoverCard(displayedArt);
                     return TweenAnimationBuilder<double>(
+                      key: ValueKey(item.id),
                       tween: Tween(end: artAspect),
                       duration: const Duration(milliseconds: 400),
                       curve: Curves.easeOutCubic,
-                      builder: (context, aspect, child) => SizedBox(width: side, height: side / aspect, child: child),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          if (visualBuilder != null) Positioned.fill(child: Builder(builder: visualBuilder!)),
-                          cover,
-                        ],
+                      builder: (context, aspect, child) => SizedBox(
+                        width: aspect >= 1.0 ? side : side * aspect,
+                        height: aspect >= 1.0 ? side / aspect : side,
+                        child: child,
+                      ),
+                      child: TweenAnimationBuilder<double>(
+                        key: ValueKey('fade:${item.id}'),
+                        tween: Tween(begin: 0.0, end: 1.0),
+                        duration: const Duration(milliseconds: 250),
+                        curve: Curves.easeOutCubic,
+                        builder: (context, opacity, child) => Opacity(opacity: opacity, child: child),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (widget.visualBuilder != null) Positioned.fill(child: Builder(builder: widget.visualBuilder!)),
+                            cover,
+                          ],
+                        ),
                       ),
                     );
                   },
@@ -170,7 +208,7 @@ class AudioModeView extends ConsumerWidget {
       },
     );
 
-    if (!showQueue) return Center(child: musicContent);
+    if (!widget.showQueue) return Center(child: musicContent);
 
     return LayoutBuilder(
       builder: (context, constraints) {

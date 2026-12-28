@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rill/domain/cover_crop.dart';
 import 'package:rill/domain/feed_item.dart';
 import 'package:rill/domain/video_detail.dart';
 import 'package:rill/ui/audio_mode_controller.dart';
@@ -216,5 +219,251 @@ void main() {
     await tester.pumpWidget(wrap(container, const AudioModeView(showQueue: true), width: 200, height: 600));
 
     expect(tester.takeException(), isNull, reason: 'Layout must not throw RenderFlex overflow');
+  });
+
+  group('pillarboxed square cover crop', () {
+    const pillarboxed16x9 = ThumbnailBarAnalysis(
+      width: 1280,
+      height: 720,
+      alreadySquare: false,
+      activeHeightFraction: 1.0,
+      expectedSideFraction: 280 / 1280,
+      detectedAspectRatio: 1.0,
+      barsUniformAndMatching: true,
+      barIsNearBlack: false,
+      centerContentFraction: 0.85,
+      inwardLeftFraction: 280 / 1280,
+      inwardRightFraction: 280 / 1280,
+      leftSeamCoverage: 0.95,
+      rightSeamCoverage: 0.95,
+    );
+
+    const matchingBorderArtTrack = ThumbnailBarAnalysis(
+      width: 1280,
+      height: 720,
+      alreadySquare: false,
+      activeHeightFraction: 1.0,
+      expectedSideFraction: 280 / 1280,
+      detectedAspectRatio: 660 / 720,
+      barsUniformAndMatching: true,
+      barIsNearBlack: false,
+      centerContentFraction: 0.65,
+      inwardLeftFraction: 310 / 1280,
+      inwardRightFraction: 310 / 1280,
+      leftSeamCoverage: 0.0,
+      rightSeamCoverage: 0.0,
+    );
+
+    const fullBleed16x9 = ThumbnailBarAnalysis(
+      width: 1280,
+      height: 720,
+      alreadySquare: false,
+      activeHeightFraction: 1.0,
+      expectedSideFraction: 280 / 1280,
+      detectedAspectRatio: 0.0,
+      barsUniformAndMatching: false,
+      barIsNearBlack: false,
+      centerContentFraction: 0.0,
+      inwardLeftFraction: 0.0,
+      inwardRightFraction: 0.0,
+      leftSeamCoverage: 0.0,
+      rightSeamCoverage: 0.0,
+    );
+
+    Size artFrameSize(WidgetTester tester) => tester.getSize(find.byType(AnimatedSwitcher));
+
+    testWidgets('hides art until analysis finishes and paints cropped 1:1 on the very first frame', (tester) async {
+      final analysisCompleter = Completer<ThumbnailBarAnalysis>();
+      final container = ProviderContainer(
+        overrides: [
+          playbackEngineProvider.overrideWithValue(engine),
+          playbackProvider.overrideWith(() => FakePlaybackController(video('ost1'))),
+          videoInfoProvider.overrideWith((ref, arg) async => detailWithoutMusic(arg)),
+          thumbnailBarAnalyzerProvider.overrideWithValue((_, {onCancel}) => analysisCompleter.future),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(wrap(container, const AudioModeView()));
+      await tester.pump();
+
+      // Never show an uncropped 16:9 frame while analysis is still in flight.
+      expect(find.byType(Image), findsNothing);
+      expect(find.byType(AnimatedSwitcher), findsNothing);
+
+      // Once analysis completes, the very first painted frame (before any
+      // 400 ms aspect animation could run) must already be 1:1.
+      analysisCompleter.complete(pillarboxed16x9);
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.byType(Image), findsOneWidget);
+      final firstFrameSize = artFrameSize(tester);
+      expect(
+        firstFrameSize.width,
+        closeTo(firstFrameSize.height, 0.5),
+        reason: 'Cropped cover must appear at 1:1 immediately with no 16:9 -> 1:1 animation',
+      );
+    });
+
+    testWidgets('keeps a normal 16:9 thumbnail framed at 16:9 without waiting for video detail', (tester) async {
+      final pendingDetail = Completer<VideoDetail>();
+      final container = ProviderContainer(
+        overrides: [
+          playbackEngineProvider.overrideWithValue(engine),
+          playbackProvider.overrideWith(() => FakePlaybackController(video('vid1'))),
+          videoInfoProvider.overrideWith((ref, arg) => pendingDetail.future),
+          thumbnailBarAnalyzerProvider.overrideWithValue((_, {onCancel}) async => fullBleed16x9),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(wrap(container, const AudioModeView()));
+      await tester.pumpAndSettle();
+
+      final size = artFrameSize(tester);
+      expect(size.width / size.height, closeTo(16 / 9, 0.02));
+    });
+
+    testWidgets('holds a candidate matching-border Art Track until detail arrives and never flashes 16:9', (tester) async {
+      var calls = 0;
+      final detailCompleter = Completer<VideoDetail>();
+      final container = ProviderContainer(
+        overrides: [
+          playbackEngineProvider.overrideWithValue(engine),
+          playbackProvider.overrideWith(() => FakePlaybackController(video('art1'))),
+          videoInfoProvider.overrideWith((ref, arg) => detailCompleter.future),
+          thumbnailBarAnalyzerProvider.overrideWithValue((_, {onCancel}) async {
+            calls++;
+            return matchingBorderArtTrack;
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(wrap(container, const AudioModeView()));
+      await tester.pumpAndSettle();
+
+      // Candidate pillarboxes exist, and detail is still loading: hold off
+      // rather than flashing an uncropped 16:9 frame.
+      expect(calls, 1);
+      expect(find.byType(Image), findsNothing);
+
+      // Once video detail arrives carrying Art Track boilerplate, the cached
+      // pixel analysis paints 1:1 on the very first frame without re-analyzing.
+      detailCompleter.complete(
+        detailWithoutMusic('art1').copyWith(
+          description: 'Provided to YouTube by Materia Collective\n\nMy Castle Town · Toby Fox\n\nAuto-generated by YouTube.',
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(calls, 1, reason: 'Cached pixel analysis must not re-decode the image');
+      final firstFrame = artFrameSize(tester);
+      expect(firstFrame.width, closeTo(firstFrame.height, 0.5));
+    });
+
+    testWidgets('skips pixel analysis for square song-credit covers', (tester) async {
+      final analyzedUrls = <String>[];
+      final container = ProviderContainer(
+        overrides: [
+          playbackEngineProvider.overrideWithValue(engine),
+          playbackProvider.overrideWith(() => FakePlaybackController(video('song1', isMusic: true))),
+          videoInfoProvider.overrideWith((ref, arg) async => detailWithMusic(arg)),
+          thumbnailBarAnalyzerProvider.overrideWithValue((url, {onCancel}) async {
+            analyzedUrls.add(url);
+            return pillarboxed16x9;
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // Wait for credits to arrive before mounting the view so the initial art
+      // is already the square credit cover.
+      await container.read(videoInfoProvider('song1').future);
+
+      await tester.pumpWidget(wrap(container, const AudioModeView()));
+      await tester.pumpAndSettle();
+
+      expect(analyzedUrls, isEmpty);
+      final size = artFrameSize(tester);
+      expect(size.width, closeTo(size.height, 0.5));
+    });
+
+    testWidgets('zooms past 4:3 black letterboxing on a letterboxed hqdefault Art Track', (tester) async {
+      const letterboxed4x3 = ThumbnailBarAnalysis(
+        width: 480,
+        height: 360,
+        alreadySquare: false,
+        activeHeightFraction: 0.75,
+        expectedSideFraction: 105 / 480,
+        detectedAspectRatio: 1.0,
+        barsUniformAndMatching: true,
+        barIsNearBlack: false,
+        centerContentFraction: 0.85,
+        inwardLeftFraction: 105 / 480,
+        inwardRightFraction: 105 / 480,
+        leftSeamCoverage: 0.95,
+        rightSeamCoverage: 0.95,
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          playbackEngineProvider.overrideWithValue(engine),
+          playbackProvider.overrideWith(() => FakePlaybackController(video('hq1', isMusic: true))),
+          videoInfoProvider.overrideWith((ref, arg) async => detailWithoutMusic(arg)),
+          thumbnailBarAnalyzerProvider.overrideWithValue((_, {onCancel}) async => letterboxed4x3),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(wrap(container, const AudioModeView()));
+      await tester.pumpAndSettle();
+
+      final size = artFrameSize(tester);
+      expect(size.width, closeTo(size.height, 0.5));
+      final transform = tester.widget<Transform>(
+        find.descendant(of: find.byType(AnimatedSwitcher), matching: find.byType(Transform)),
+      );
+      expect(
+        transform.transform.getMaxScaleOnAxis(),
+        closeTo((1.0 / 0.75) * (1.0 + CoverCrop.defaultBleedMargin), 0.01),
+      );
+    });
+
+    testWidgets('frames a pillarboxed CD jewel-case cover at its detected ~1.13:1 aspect ratio', (tester) async {
+      const cdCaseCover = ThumbnailBarAnalysis(
+        width: 1280,
+        height: 720,
+        alreadySquare: false,
+        activeHeightFraction: 1.0,
+        expectedSideFraction: 280 / 1280,
+        detectedAspectRatio: 812 / 720,
+        barsUniformAndMatching: true,
+        barIsNearBlack: true,
+        centerContentFraction: 0.96,
+        inwardLeftFraction: 234 / 1280,
+        inwardRightFraction: 234 / 1280,
+        leftSeamCoverage: 1.0,
+        rightSeamCoverage: 0.92,
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          playbackEngineProvider.overrideWithValue(engine),
+          playbackProvider.overrideWith(() => FakePlaybackController(video('cd1'))),
+          videoInfoProvider.overrideWith((ref, arg) async => detailWithoutMusic(arg)),
+          thumbnailBarAnalyzerProvider.overrideWithValue((_, {onCancel}) async => cdCaseCover),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(wrap(container, const AudioModeView()));
+      await tester.pumpAndSettle();
+
+      final size = artFrameSize(tester);
+      expect(size.width / size.height, closeTo(812 / 720, 0.01));
+    });
   });
 }
