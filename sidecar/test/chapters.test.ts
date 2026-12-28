@@ -75,13 +75,22 @@ describe('song cards are told from other attributes by structure', () => {
     expect(tracks[0]).toMatchObject({ title: 'Take on Me (2016 Remaster)', artist: 'a-ha' });
   });
 
-  test('an unfamiliar card with no style is a song only if it opens the credits', () => {
+  test('an unfamiliar card is a song only if it opens the credits and is not portrait', () => {
     const card = (extra: object) => ({
       engagementPanels: [{ videoAttributeViewModel: { title: 'X', subtitle: 'Y', ...extra } }],
     });
     expect(parseMusicTracks(card({ overflowMenuOnTap: { innertubeCommand: {} } }))).toHaveLength(1);
     expect(parseMusicTracks(card({ onTap: { innertubeCommand: {} } }))).toHaveLength(0);
     expect(parseMusicTracks(card({ imageStyle: 'VIDEO_ATTRIBUTE_IMAGE_STYLE_PORTRAIT' }))).toHaveLength(0);
+    expect(
+      parseMusicTracks(
+        card({
+          imageStyle: 'VIDEO_ATTRIBUTE_IMAGE_STYLE_PORTRAIT',
+          overflowMenuOnTap: { innertubeCommand: {} },
+        }),
+      ),
+    ).toHaveLength(0);
+    expect(parseMusicTracks(card({ imageStyle: 'VIDEO_ATTRIBUTE_IMAGE_STYLE_SQUARE' }))).toHaveLength(0);
   });
 });
 
