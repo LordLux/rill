@@ -65,6 +65,20 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;
+    case WM_NCPAINT:
+      // bitsdojo_window owns the frame via BDW_CUSTOM_FRAME (WM_NCCALCSIZE
+      // strips the native titlebar while keeping WS_CAPTION for Aero Snap and
+      // maximize animations). Letting DefWindowProc handle WM_NCPAINT paints
+      // the legacy GDI Basic/Aero titlebar for a frame when leaving borderless
+      // fullscreen; DWM composites shadows and borders independently.
+      return 0;
+    case WM_NCACTIVATE:
+      // Passing lParam = -1 updates activation state without asking
+      // DefWindowProc to repaint the legacy non-client titlebar.
+      if (!IsIconic(hwnd)) {
+        return DefWindowProc(hwnd, message, wparam, -1);
+      }
+      break;
   }
 
   return Win32Window::MessageHandler(hwnd, message, wparam, lparam);
