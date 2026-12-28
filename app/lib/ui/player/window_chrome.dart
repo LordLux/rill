@@ -70,6 +70,8 @@ const int _monitorDefaultToNearest = 0x0002;
 /// `WINDOWPLACEMENT`: two `UINT`s, a `UINT showCmd`, two `POINT`s and a `RECT`.
 const int _windowPlacementBytes = 44;
 const int _monitorInfoBytes = 40;
+/// `MARGINS`: four `int`s (`cxLeftWidth`, `cxRightWidth`, `cyTopHeight`, `cyBottomHeight`).
+const int _marginsBytes = 16;
 
 typedef _EnumWindowsProcNative = Int32 Function(IntPtr hwnd, IntPtr lParam);
 
@@ -107,6 +109,11 @@ typedef _GetMonitorInfoDart = int Function(int monitor, Pointer<Uint8> info);
 
 typedef _GetCurrentProcessIdNative = Uint32 Function();
 typedef _GetCurrentProcessIdDart = int Function();
+
+typedef _DwmExtendFrameIntoClientAreaNative = Int32 Function(
+    IntPtr hwnd, Pointer<Int32> pMarInset);
+typedef _DwmExtendFrameIntoClientAreaDart = int Function(
+    int hwnd, Pointer<Int32> pMarInset);
 
 /// The window this process owns, found once and cached.
 ///
@@ -152,7 +159,8 @@ int _enumWindowsProc(int hwnd, int lParam) {
 class _Win32 {
   _Win32()
       : _user32 = DynamicLibrary.open('user32.dll'),
-        _kernel32 = DynamicLibrary.open('kernel32.dll') {
+        _kernel32 = DynamicLibrary.open('kernel32.dll'),
+        _dwmapi = DynamicLibrary.open('dwmapi.dll') {
     enumWindows = _user32.lookupFunction<_EnumWindowsNative, _EnumWindowsDart>('EnumWindows');
     isWindowVisible =
         _user32.lookupFunction<_HwndToBoolNative, _HwndToBoolDart>('IsWindowVisible');
@@ -176,10 +184,14 @@ class _Win32 {
     getCurrentProcessId =
         _kernel32.lookupFunction<_GetCurrentProcessIdNative, _GetCurrentProcessIdDart>(
             'GetCurrentProcessId');
+    dwmExtendFrameIntoClientArea = _dwmapi.lookupFunction<
+        _DwmExtendFrameIntoClientAreaNative,
+        _DwmExtendFrameIntoClientAreaDart>('DwmExtendFrameIntoClientArea');
   }
 
   final DynamicLibrary _user32;
   final DynamicLibrary _kernel32;
+  final DynamicLibrary _dwmapi;
 
   late final _EnumWindowsDart enumWindows;
   late final _HwndToBoolDart isWindowVisible;
@@ -192,6 +204,7 @@ class _Win32 {
   late final _MonitorFromWindowDart monitorFromWindow;
   late final _GetMonitorInfoDart getMonitorInfo;
   late final _GetCurrentProcessIdDart getCurrentProcessId;
+  late final _DwmExtendFrameIntoClientAreaDart dwmExtendFrameIntoClientArea;
 }
 
 /// The real thing.
@@ -347,12 +360,34 @@ class Win32WindowChrome implements WindowChrome {
     if (style == null || placement == null) return;
 
     api.setWindowLongPtr(hwnd, _gwlStyle, style);
+
+    // Re-attach bitsdojo_window's 1px DWM frame margin (which switching to
+    // WS_POPUP detaches) before placement restores, without introducing an
+    // intermediate unmaximized resize or SWP_NOREDRAW blank frame.
+    final margins = calloc<Int32>(_marginsBytes ~/ 4);
+    try {
+      margins[0] = 0;
+      margins[1] = 0;
+      margins[2] = 1;
+      margins[3] = 0;
+      api.dwmExtendFrameIntoClientArea(hwnd, margins);
+    } finally {
+      calloc.free(margins);
+    }
+
     // `SetWindowPlacement` rather than a saved `RECT`: it restores a *maximized*
     // window as maximized. A rect alone comes back as a floating window the size
     // of the screen, which looks almost right and is not what was there.
     api.setWindowPlacement(hwnd, placement);
-    api.setWindowPos(hwnd, 0, 0, 0, 0, 0,
-        _swpNoMove | _swpNoSize | _swpNoZOrder | _swpNoOwnerZOrder | _swpFrameChanged);
+    api.setWindowPos(
+      hwnd,
+      0,
+      0,
+      0,
+      0,
+      0,
+      _swpNoMove | _swpNoSize | _swpNoZOrder | _swpNoOwnerZOrder | _swpFrameChanged,
+    );
 
     calloc.free(placement);
     _savedPlacement = null;
