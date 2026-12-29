@@ -1,8 +1,18 @@
 #include "flutter_window.h"
 
+#include <dwmapi.h>
+
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+
+namespace {
+// Undocumented uxtheme messages that paint the legacy Vista/Aero-Basic caption
+// and frame directly onto the window DC, bypassing WM_NCPAINT (e.g. when
+// refocusing after DWM/GPU surface pressure or during maximize/restore).
+constexpr UINT kWmNcUahDrawCaption = 0x00AE;
+constexpr UINT kWmNcUahDrawFrame = 0x00AF;
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -66,17 +76,28 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       flutter_controller_->engine()->ReloadSystemFonts();
       break;
     case WM_NCPAINT:
+    case kWmNcUahDrawCaption:
+    case kWmNcUahDrawFrame:
       // bitsdojo_window owns the frame via BDW_CUSTOM_FRAME (WM_NCCALCSIZE
       // strips the native titlebar while keeping WS_CAPTION for Aero Snap and
-      // maximize animations). Letting DefWindowProc handle WM_NCPAINT paints
-      // the legacy GDI Basic/Aero titlebar for a frame when leaving borderless
-      // fullscreen; DWM composites shadows and borders independently.
+      // maximize animations). Suppress both WM_NCPAINT and uxtheme's direct
+      // Aero-Basic caption/frame draws; DWM composites shadows independently.
       return 0;
     case WM_NCACTIVATE:
-      // Passing lParam = -1 updates activation state without asking
-      // DefWindowProc to repaint the legacy non-client titlebar.
+      // Returning TRUE tells Windows to proceed with activation/deactivation
+      // without invoking DefWindowProc's legacy non-client titlebar repaint.
       if (!IsIconic(hwnd)) {
-        return DefWindowProc(hwnd, message, wparam, -1);
+        return TRUE;
+      }
+      break;
+    case WM_DWMCOMPOSITIONCHANGED:
+    case WM_THEMECHANGED:
+      // bitsdojo_window only extends the DWM frame once in WM_CREATE. If DWM
+      // resets or evicts surfaces (e.g. under heavy VRAM pressure), re-apply
+      // the 1px margin whenever the window is not in WS_POPUP fullscreen.
+      if ((GetWindowLongPtr(hwnd, GWL_STYLE) & WS_POPUP) == 0) {
+        const MARGINS margins = {0, 0, 1, 0};
+        DwmExtendFrameIntoClientArea(hwnd, &margins);
       }
       break;
   }
