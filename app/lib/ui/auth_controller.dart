@@ -44,6 +44,7 @@ class AuthState {
     this.accountHandle,
     this.accountAvatarUrl,
     this.isBusy = false,
+    this.isRenewing = false,
   });
 
   final AuthStatus status;
@@ -54,6 +55,12 @@ class AuthState {
   /// A sign-in or sign-out is in flight. Drives a spinner, and stops a second
   /// click starting a second WebView.
   final bool isBusy;
+
+  /// Reactive session recovery is in flight after YouTube refused a live
+  /// session. While true, [status] stays [AuthStatus.authenticated] so the UI
+  /// does not flicker logged-out before renewal has had a chance to succeed,
+  /// and a snackbar explains the brief pause to the user.
+  final bool isRenewing;
 
   bool get isSignedIn => status == AuthStatus.authenticated;
 
@@ -72,6 +79,7 @@ class AuthState {
     Object? accountHandle = _unchanged,
     Object? accountAvatarUrl = _unchanged,
     bool? isBusy,
+    bool? isRenewing,
   }) {
     return AuthState(
       status: status ?? this.status,
@@ -83,6 +91,7 @@ class AuthState {
           ? this.accountAvatarUrl
           : accountAvatarUrl as String?,
       isBusy: isBusy ?? this.isBusy,
+      isRenewing: isRenewing ?? this.isRenewing,
     );
   }
 
@@ -93,11 +102,12 @@ class AuthState {
       other.accountName == accountName &&
       other.accountHandle == accountHandle &&
       other.accountAvatarUrl == accountAvatarUrl &&
-      other.isBusy == isBusy;
+      other.isBusy == isBusy &&
+      other.isRenewing == isRenewing;
 
   @override
   int get hashCode =>
-      Object.hash(status, accountName, accountHandle, accountAvatarUrl, isBusy);
+      Object.hash(status, accountName, accountHandle, accountAvatarUrl, isBusy, isRenewing);
 }
 
 /// Why an action that needs an account is unavailable, or null when it is not.
@@ -152,6 +162,7 @@ class AuthController extends Notifier<AuthState> {
   int _epoch = 0;
   Future<bool>? _renewing;
   DateTime? _renewedAt;
+  bool _recovering = false;
 
   /// Get a session YouTube has stopped honouring working again, without a sign-in.
   ///
@@ -200,10 +211,32 @@ class AuthController extends Notifier<AuthState> {
 
   /// The session was just found dead while the app was in use: renew it, and reload what
   /// was loaded without it.
+  ///
+  /// Keeps [AuthState.status] at [AuthStatus.authenticated] with `isRenewing: true` while
+  /// renewal runs, so the UI does not flash signed-out and tear down open pages for a routine
+  /// cookie rotation. Only transitions to [AuthStatus.degraded] if renewal actually fails.
   Future<void> _recover() async {
-    if (!await _renew()) return;
-    await refresh();
-    if (state.isSignedIn) ref.read(authRefreshProvider.notifier).bump();
+    if (_recovering) return;
+    _recovering = true;
+    final epoch = _epoch;
+    state = state.copyWith(isRenewing: true);
+    try {
+      if (await _renew()) {
+        if (epoch != _epoch) return;
+        await refresh();
+        if (epoch == _epoch && state.isSignedIn) {
+          ref.read(authRefreshProvider.notifier).bump();
+        }
+        return;
+      }
+      if (epoch != _epoch) return;
+      state = const AuthState(status: AuthStatus.degraded);
+    } finally {
+      _recovering = false;
+      if (epoch == _epoch && state.isRenewing) {
+        state = state.copyWith(isRenewing: false);
+      }
+    }
   }
 
   /// Startup: stored cookie → sidecar → measured state.
@@ -257,13 +290,17 @@ class AuthController extends Notifier<AuthState> {
     try {
       final response = await RpcClient.instance.call('auth.status', {});
       final map = response as Map<String, dynamic>;
+      final nextStatus = _statusFrom(map['state'] as String?);
+      if (wasSignedIn && !_recovering && nextStatus == AuthStatus.degraded) {
+        unawaited(_recover());
+        return;
+      }
       state = AuthState(
-        status: _statusFrom(map['state'] as String?),
+        status: nextStatus,
         accountName: map['accountName'] as String?,
         accountHandle: map['accountHandle'] as String?,
         accountAvatarUrl: map['accountAvatarUrl'] as String?,
       );
-      if (wasSignedIn && state.status == AuthStatus.degraded) unawaited(_recover());
     } on Object catch (error) {
       stderr.writeln('rill auth: status unavailable ($error)');
       state = state.copyWith(isBusy: false);
@@ -362,6 +399,10 @@ class AuthController extends Notifier<AuthState> {
   void adoptVerifiedState(String? raw) {
     final status = _statusFrom(raw);
     if (status == state.status) return;
+    if (state.isSignedIn && status == AuthStatus.degraded) {
+      unawaited(_recover());
+      return;
+    }
     state = status == AuthStatus.authenticated
         ? state.copyWith(status: status)
         // Anything else means the account details are no longer true. Cleared
@@ -407,15 +448,16 @@ void restoreAuthWhenSidecarRestarts(ProviderContainer container) {
 /// the calls such a state refuses would each cost a round trip to be told it again.
 void recheckAuthWhenRefused(ProviderContainer container) {
   RpcClient.instance.onAuthRequired = () {
-    if (!container.read(authProvider).isSignedIn) return;
+    final auth = container.read(authProvider);
+    if (!auth.isSignedIn || auth.isRenewing) return;
     unawaited(container.read(authProvider.notifier).refresh());
   };
 }
 
 /// While the app stays open and signed in, have the WebView renew the session every
-/// hour, so an expiry is not first noticed by a like that fails. How long an unrenewed copy
-/// is honoured is not known (`architecture.md` F68).
-Timer keepSessionRenewed(ProviderContainer container, {Duration every = const Duration(hours: 1)}) =>
+/// 30 minutes, so an expiry is not first noticed by an action that fails. Google rotates
+/// short-lived session-bound cookies (`PSIDTS`) faster than an hour in practice (`architecture.md` F68).
+Timer keepSessionRenewed(ProviderContainer container, {Duration every = const Duration(minutes: 30)}) =>
     Timer.periodic(every, (_) {
       if (container.read(authProvider).isSignedIn) unawaited(container.read(authProvider.notifier)._renew());
     });

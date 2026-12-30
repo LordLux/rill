@@ -325,6 +325,48 @@ void _openOnLaunch(ProviderContainer container) {
   });
 }
 
+final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
+
+/// Keeps the viewer informed during reactive session renewal so a brief pause
+/// after Google rotates cookies does not look like an unexplained sign-out.
+void handleAuthRenewalSnackBar(
+  ScaffoldMessengerState? messenger,
+  AuthState? previous,
+  AuthState next,
+) {
+  if (messenger == null) return;
+  final wasRenewing = previous?.isRenewing ?? false;
+  if (!wasRenewing && next.isRenewing) {
+    messenger
+      ..clearSnackBars()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('Refreshing your YouTube session — give it a few seconds...'),
+          duration: Duration(seconds: 30),
+        ),
+      );
+    return;
+  }
+  if (wasRenewing && !next.isRenewing) {
+    messenger.clearSnackBars();
+    if (next.isSignedIn) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('YouTube session refreshed'),
+          duration: Duration(seconds: 3),
+        ),
+      );
+    } else if (next.status == AuthStatus.degraded) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Your YouTube session expired — sign in again'),
+          duration: Duration(seconds: 5),
+        ),
+      );
+    }
+  }
+}
+
 class RillApp extends ConsumerWidget {
   const RillApp({super.key});
 
@@ -333,12 +375,17 @@ class RillApp extends ConsumerWidget {
     // Watching the seed here is the whole re-theming mechanism: every role every
     // widget reads is derived from it, so one rebuild repaints the app.
     final accent = ref.watch(accentProvider);
+    ref.listen<AuthState>(
+      authProvider,
+      (previous, next) => handleAuthRenewalSnackBar(rootScaffoldMessengerKey.currentState, previous, next),
+    );
 
     return MaterialApp(
       title: 'Rill',
       theme: buildRillTheme(accent),
       debugShowCheckedModeBanner: false,
       navigatorKey: rootNavigatorKey,
+      scaffoldMessengerKey: rootScaffoldMessengerKey,
       navigatorObservers: [ref.watch(routeTrackerProvider)],
       // `builder` wraps the `Navigator`, so `child` here *is* it. That is what
       // puts the shell — and the mini-player it draws — above every route
