@@ -114,8 +114,13 @@ class _AudioModeViewState extends ConsumerState<AudioModeView> {
       );
     }
 
-    Widget musicContent = LayoutBuilder(
-      builder: (context, constraints) {
+    // Pointer-transparent so clicks, double-clicks, and the volume wheel over
+    // the cover art or track text fall through to `PlayerControls`'s click
+    // surface beneath `PlayerSlates`. The fullscreen queue toggle and panel
+    // sit outside this subtree and stay interactive.
+    Widget musicContent = IgnorePointer(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
         final double coverVerticalPadding = (constraints.maxHeight * 0.07).clamp(8.0, 48.0);
         final double bottomPadding = (constraints.maxHeight * 0.15).clamp(32.0, 120.0);
         final double textScale = (constraints.maxWidth / 1100).clamp(0.7, 1);
@@ -205,7 +210,8 @@ class _AudioModeViewState extends ConsumerState<AudioModeView> {
             SizedBox(height: bottomPadding),
           ],
         );
-      },
+        },
+      ),
     );
 
     if (!widget.showQueue) return Center(child: musicContent);

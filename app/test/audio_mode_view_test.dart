@@ -8,6 +8,7 @@ import 'package:rill/domain/cover_crop.dart';
 import 'package:rill/domain/feed_item.dart';
 import 'package:rill/domain/video_detail.dart';
 import 'package:rill/ui/audio_mode_controller.dart';
+import 'package:rill/ui/hide_queue_controller.dart';
 import 'package:rill/ui/now_playing_art.dart';
 import 'package:rill/ui/playback_controller.dart';
 import 'package:rill/ui/player/audio_mode_view.dart';
@@ -464,6 +465,93 @@ void main() {
 
       final size = artFrameSize(tester);
       expect(size.width / size.height, closeTo(812 / 720, 0.01));
+    });
+  });
+
+  group('click-through to player surface', () {
+    testWidgets('taps on the album cover and track text reach the layer underneath', (tester) async {
+      final container = ProviderContainer(
+        overrides: [
+          playbackEngineProvider.overrideWithValue(engine),
+          playbackProvider.overrideWith(() => FakePlaybackController(video('123', isMusic: true))),
+          videoInfoProvider.overrideWith((ref, arg) async => detailWithMusic(arg)),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      var taps = 0;
+      await tester.pumpWidget(
+        wrap(
+          container,
+          Stack(
+            fit: StackFit.expand,
+            children: [
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => taps++,
+                child: const SizedBox.expand(),
+              ),
+              const AudioModeView(),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tapAt(tester.getCenter(find.byType(AnimatedSwitcher)));
+      expect(taps, 1, reason: 'tap on album cover must pass through to the player click surface');
+
+      await tester.tapAt(tester.getCenter(find.text('Music Title')));
+      expect(taps, 2, reason: 'tap on title text must pass through to the player click surface');
+
+      await tester.tapAt(tester.getCenter(find.text('Music Artist • Music Album')));
+      expect(taps, 3, reason: 'tap on artist/album text must pass through to the player click surface');
+    });
+
+    testWidgets('fullscreen queue toggle stays interactive while cover and text pass clicks through', (tester) async {
+      tester.view.physicalSize = const Size(1280, 720);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final container = ProviderContainer(
+        overrides: [
+          playbackEngineProvider.overrideWithValue(engine),
+          playbackProvider.overrideWith(() => FakePlaybackController(video('123', isMusic: true))),
+          videoInfoProvider.overrideWith((ref, arg) async => detailWithMusic(arg)),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      var surfaceTaps = 0;
+      await tester.pumpWidget(
+        wrap(
+          container,
+          Stack(
+            fit: StackFit.expand,
+            children: [
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => surfaceTaps++,
+                child: const SizedBox.expand(),
+              ),
+              const AudioModeView(showQueue: true),
+            ],
+          ),
+          width: 1280,
+          height: 720,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tapAt(tester.getCenter(find.byType(AnimatedSwitcher)));
+      await tester.tapAt(tester.getCenter(find.text('Music Title')));
+      expect(surfaceTaps, 2);
+
+      final before = container.read(hideQueueProvider);
+      await tester.tap(find.byIcon(before ? Icons.chevron_left : Icons.chevron_right));
+      await tester.pumpAndSettle();
+      expect(container.read(hideQueueProvider), !before);
+      expect(surfaceTaps, 2, reason: 'queue toggle tap must not fall through to the player surface');
     });
   });
 }
