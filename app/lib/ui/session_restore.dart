@@ -278,13 +278,27 @@ final sessionWriterProvider = Provider<SessionWriter>((ref) {
 /// the way back in is not read again, and the writer starts only after the apply, so it cannot put the same rows
 /// back before they are known to be good.
 ///
+/// [waitForAuth] is the startup `authProvider.restore()` future: waiting for it ensures the sidecar has the stored
+/// cookies before restored playback, video info, or browse pages fire, while keeping the snapshot intact on disk if
+/// the app exits before auth settles.
+///
 /// [firstFrame] and [openPage] are what a test replaces: the frame after which a navigator exists, and the push of
 /// the page the viewer was on.
 Future<void> restoreSessionOnStart(
   ProviderContainer container, {
+  Future<void>? waitForAuth,
   Future<void> Function()? firstFrame,
   void Function(SnapshotPage page)? openPage,
 }) async {
+  if (waitForAuth != null) {
+    try {
+      await waitForAuth;
+    } on Object catch (_) {
+      // `AuthController.restore()` already logs and settles its own state; never let an unexpected throw skip
+      // session restore or leave `SessionWriter` disabled.
+    }
+  }
+
   final store = container.read(sessionStoreProvider);
   final writer = container.read(sessionWriterProvider);
   final enabled = container.read(restoreSessionProvider);

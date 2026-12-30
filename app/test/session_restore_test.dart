@@ -5,6 +5,8 @@
 /// what the engine was actually told.
 library;
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rill/data/rpc/client.dart';
@@ -443,6 +445,80 @@ void main() {
       await container.read(sessionWriterProvider).prepareForUpdate();
       expect(store.marker, isTrue);
       expect(store.queue, isNull);
+    });
+  });
+
+  group('waiting for auth on start', () {
+    test('waits for waitForAuth before reading, clearing, or opening the restored session', () async {
+      await boot(setting: true);
+      leaveSession();
+
+      final auth = Completer<void>();
+      final pages = <SnapshotPage>[];
+      final restoring = restoreSessionOnStart(
+        container,
+        waitForAuth: auth.future,
+        firstFrame: () async {},
+        openPage: pages.add,
+      );
+      await settle();
+
+      expect(container.read(queueProvider).isEmpty, isTrue, reason: 'queue must not restore before auth settles');
+      expect(engine.opened, isEmpty, reason: 'playback must not open before auth settles');
+      expect(store.queue, isNotNull, reason: 'snapshot stays on disk until auth settles');
+      expect(pages, isEmpty);
+
+      auth.complete();
+      await restoring;
+      await settle();
+
+      expect(container.read(queueProvider).current?.id, 'bbb');
+      expect(engine.opened, hasLength(1));
+      expect(engine.opened.single.videoUrl, contains('bbb'));
+      expect(pages, [const SnapshotPage(SnapshotPageKind.watch)]);
+    });
+
+    test('a user action while waiting for auth still wins over the restored session', () async {
+      await boot(setting: true);
+      leaveSession();
+
+      final auth = Completer<void>();
+      final pages = <SnapshotPage>[];
+      final restoring = restoreSessionOnStart(
+        container,
+        waitForAuth: auth.future,
+        firstFrame: () async {},
+        openPage: pages.add,
+      );
+      await settle();
+
+      container.read(queueProvider.notifier).addToQueue(video('user1'));
+      await settle();
+
+      auth.complete();
+      await restoring;
+      await settle();
+
+      expect(container.read(queueProvider).current?.id, 'user1');
+      expect(pages, isEmpty);
+    });
+
+    test('still restores cleanly if waitForAuth fails', () async {
+      await boot(setting: true);
+      leaveSession();
+
+      final pages = <SnapshotPage>[];
+      await restoreSessionOnStart(
+        container,
+        waitForAuth: Future<void>.error(StateError('boom')),
+        firstFrame: () async {},
+        openPage: pages.add,
+      );
+      await settle();
+
+      expect(container.read(queueProvider).current?.id, 'bbb');
+      expect(engine.opened, hasLength(1));
+      expect(pages, [const SnapshotPage(SnapshotPageKind.watch)]);
     });
   });
 }
