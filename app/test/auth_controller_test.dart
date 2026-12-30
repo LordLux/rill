@@ -347,18 +347,42 @@ void main() {
           reason: 'the sidecar is given back the cookie that is stored');
     });
 
-    test('found dead while in use: the feed says so, and the session comes back', () async {
+    test('found dead while in use: holds signed-in state with isRenewing while recovering, then comes back', () async {
       await auth.signIn(goodCookie);
-      jar.renewed = freshParts;
+      final gate = Completer<void>();
+      jar
+        ..renewed = freshParts
+        ..renewWaitsFor = gate.future;
 
       auth.adoptVerifiedState('degraded');
-      expect(state.status, AuthStatus.degraded);
-      for (var i = 0; i < 100 && !state.isSignedIn; i++) {
+      // Does not flash logged-out / degraded while renewal is in flight.
+      expect(state.status, AuthStatus.authenticated);
+      expect(state.isRenewing, isTrue);
+
+      gate.complete();
+      for (var i = 0; i < 100 && state.isRenewing; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
 
       expect(state.status, AuthStatus.authenticated);
+      expect(state.isRenewing, isFalse);
       expect(store.value, fresh);
+    });
+
+    test('found dead while in use: falls back to degraded if renewal fails', () async {
+      await auth.signIn(goodCookie);
+      jar.renewed = null;
+
+      auth.adoptVerifiedState('degraded');
+      expect(state.status, AuthStatus.authenticated);
+      expect(state.isRenewing, isTrue);
+
+      for (var i = 0; i < 100 && state.isRenewing; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+
+      expect(state.status, AuthStatus.degraded);
+      expect(state.isRenewing, isFalse);
     });
 
     test('dying again within a minute is not renewed again', () async {
@@ -405,6 +429,7 @@ void main() {
       }
       expect(store.value, fresh);
       expect(state.status, AuthStatus.authenticated);
+      expect(state.isRenewing, isFalse, reason: 'proactive periodic renewal stays silent');
       expect(jar.renewals, 1);
     });
 
@@ -579,6 +604,9 @@ void main() {
       // feed, which is F7 wearing the app's own UI.
       await auth.signIn(goodCookie);
       auth.adoptVerifiedState('degraded');
+      for (var i = 0; i < 100 && state.isRenewing; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
       expect(state.status, AuthStatus.degraded);
       expect(state.accountName, isNull);
     });
