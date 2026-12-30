@@ -12,7 +12,7 @@ item leaves it when the work lands.
 **Numbers are permanent.** Other files cite items by number, so a finished item
 is deleted and its number is not reused; gaps are expected.
 
-**Next number: 129.** A new item takes it, and the same edit bumps this line.
+**Next number: 130.** A new item takes it, and the same edit bumps this line.
 The highest number still in the file is not a substitute — once that item is
 finished and deleted, it would hand the same number out twice.
 
@@ -594,6 +594,45 @@ video.
 ---
 
 ## Low priority
+
+### 129. Proxies: does Rill follow the Windows proxy setting, and a manual one later
+
+Raised 2026-12-30, after a `RATE_LIMITED` that was the VPN's exit address: every open said
+"not a bot" on one VPN location, and played with the VPN off or on another location (the
+user's checks, 2026-12-31). youtube.com in a browser played on the flagged address all along,
+which says nothing about Rill: a browser runs YouTube's own bot check, and Rill resolves
+anonymously without one.
+
+**First, measure what Rill does with the Windows proxy setting** (Settings → Network → Proxy).
+Unmeasured, and probably nothing outside the sign-in page:
+
+- The sidecar's `fetch` is Bun's, which reads `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY`
+  from its environment (and ignores a `socks5://` one), not the Windows setting. Nothing in
+  `sidecar/src` sets a proxy.
+- The player (libmpv, FFmpeg's `http` protocol) has an `http-proxy` option of its own, and the
+  app sets none.
+- yt-dlp takes `--proxy`, and the app passes none.
+- The sign-in page is WebView2, which like Edge is expected to follow the Windows setting.
+
+If that is so, someone behind a system proxy signs in through it and browses and streams
+around it. Measure it with a local HTTP proxy that logs what it carries, for all four.
+
+**The rule any proxy work keeps: what resolves and what streams go the same way.** A stream
+address carries the address that asked for it (`ip=`, which the log redacts), so a sidecar
+behind a proxy with a player that is not makes every open look like F71's refusal. A VPN
+client's split tunnelling is the same: `rill.exe` (the player is inside it), the sidecar and
+yt-dlp are left out of the VPN together or not at all. Say so wherever a proxy is described.
+
+**Later, a manual setting**, as a section on the settings page: off, the Windows setting, or one
+address. HTTP(S) only, unless another kind is shown to work in all four: Bun ignores SOCKS from
+its environment, and the player's option is invariant 8's kind of evidence until a stream has
+played through it in the shipped libmpv. A change reaches the sidecar (a restart, or `proxy` on
+its requests) and drops what was resolved before it, since those addresses belong to the old
+route (the five-minute `/player` cache, a preload). It does not fix a throttle: a proxy is only
+another address, and shared proxy and VPN addresses are the likeliest to be flagged.
+
+**Done when** the measurement says what Rill does with the Windows setting, what it finds is
+fixed or written down, and the manual setting is built or ruled out.
 
 ### 126. Queue panel rows: right-click context menu
 
