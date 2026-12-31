@@ -115,8 +115,15 @@ void main() {
     expect(container.read(playbackProvider).isRateLimited, isTrue);
     expect(find.text('YouTube is limiting requests from this connection.'), findsOneWidget);
     expect(find.text('Wait a few minutes, then try again.'), findsOneWidget);
+    expect(find.text('If you use a VPN or proxy, try turning it off or switching location.'), findsOneWidget);
     expect(find.text('This video would not open.'), findsNothing);
     expect(find.widgetWithText(ElevatedButton, 'Try again'), findsOneWidget);
+    // Accessibility: each line and the retry button appear once in the semantics tree.
+    expect(
+      find.bySemanticsLabel('If you use a VPN or proxy, try turning it off or switching location.'),
+      findsOneWidget,
+    );
+    expect(find.bySemanticsLabel('Try again'), findsOneWidget);
 
     disposeContainer();
     await tester.pumpWidget(const SizedBox.shrink());
@@ -128,6 +135,7 @@ void main() {
 
     expect(find.text('This video would not open.'), findsOneWidget);
     expect(find.text('YouTube is limiting requests from this connection.'), findsNothing);
+    expect(find.text('If you use a VPN or proxy, try turning it off or switching location.'), findsNothing);
 
     disposeContainer();
     await tester.pumpWidget(const SizedBox.shrink());
