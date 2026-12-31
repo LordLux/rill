@@ -581,6 +581,17 @@ class UnavailableSlate extends ConsumerWidget {
                   fontSize: 12,
                 ),
               ),
+              if (playback.isRateLimited) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'If you use a VPN or proxy, try turning it off or switching location.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: theme.tokens.onScrim.withValues(alpha: 0.7),
+                    fontSize: 12,
+                  ),
+                ),
+              ],
               if (playback.canRetry) ...[
                 const SizedBox(height: 16),
                 _SlateButton(
