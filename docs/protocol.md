@@ -2085,9 +2085,12 @@ reading it.
 
 **`RATE_LIMITED` is YouTube throttling this connection — decided 2026-09-17.**
 Anonymous resolution is limited per connection: F20 hit "Sign in to confirm
-you're not a bot" after ~180 resolutions in an hour. `playback.open` answers
-`RATE_LIMITED` when a tier gets that refusal (`LOGIN_REQUIRED` with YouTube's
-"not a bot" wording) and no tier gets through:
+you're not a bot" after ~180 resolutions in an hour, and F75 observed the same
+refusal on a flagged VPN exit address (even while `youtube.com` in a browser
+plays on it, because the browser runs YouTube's own bot check and Rill resolves
+anonymously without one). `playback.open` answers `RATE_LIMITED` when a tier
+gets that refusal (`LOGIN_REQUIRED` with YouTube's "not a bot" wording) and no
+tier gets through:
 
 - **Not `LOGIN_REQUIRED` alone.** An age gate answers with the same status
   ("Sign in to confirm your age") and is a different problem. Like
