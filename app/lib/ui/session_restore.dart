@@ -278,24 +278,27 @@ final sessionWriterProvider = Provider<SessionWriter>((ref) {
 /// the way back in is not read again, and the writer starts only after the apply, so it cannot put the same rows
 /// back before they are known to be good.
 ///
-/// [waitForAuth] is the startup `authProvider.restore()` future: waiting for it ensures the sidecar has the stored
-/// cookies before restored playback, video info, or browse pages fire, while keeping the snapshot intact on disk if
-/// the app exits before auth settles.
+/// [waitForAuth] is the startup `authProvider.restore()` future: waiting for it (bounded by [authWaitTimeout],
+/// default 5 s) ensures the sidecar has the stored cookies before restored playback or browse pages fire, while
+/// keeping the snapshot intact on disk if the app exits during auth and never stalling restore or [SessionWriter]
+/// if auth hangs or enters a 30 s WebView renewal.
 ///
 /// [firstFrame] and [openPage] are what a test replaces: the frame after which a navigator exists, and the push of
 /// the page the viewer was on.
 Future<void> restoreSessionOnStart(
   ProviderContainer container, {
   Future<void>? waitForAuth,
+  Duration authWaitTimeout = const Duration(seconds: 5),
   Future<void> Function()? firstFrame,
   void Function(SnapshotPage page)? openPage,
 }) async {
   if (waitForAuth != null) {
     try {
-      await waitForAuth;
+      await waitForAuth.timeout(authWaitTimeout);
     } on Object catch (_) {
-      // `AuthController.restore()` already logs and settles its own state; never let an unexpected throw skip
-      // session restore or leave `SessionWriter` disabled.
+      // `AuthController.restore()` already logs and settles its own state; if it throws or exceeds
+      // [authWaitTimeout], restore anyway so the session and `SessionWriter` still start —
+      // account-derived state re-reads on `authIdentityProvider` / `authRefreshProvider`.
     }
   }
 

@@ -520,5 +520,26 @@ void main() {
       expect(engine.opened, hasLength(1));
       expect(pages, [const SnapshotPage(SnapshotPageKind.watch)]);
     });
+
+    test('an auth restore that never completes still restores the session after the bound, and the writer starts', () async {
+      await boot(setting: true);
+      leaveSession();
+
+      final never = Completer<void>();
+      final pages = <SnapshotPage>[];
+      await restoreSessionOnStart(
+        container,
+        waitForAuth: never.future,
+        authWaitTimeout: const Duration(milliseconds: 50),
+        firstFrame: () async {},
+        openPage: pages.add,
+      );
+      await settle();
+
+      expect(container.read(queueProvider).current?.id, 'bbb');
+      expect(engine.opened, hasLength(1));
+      expect(pages, [const SnapshotPage(SnapshotPageKind.watch)]);
+      expect(container.read(sessionWriterProvider).enabled, isTrue);
+    });
   });
 }
