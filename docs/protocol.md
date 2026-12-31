@@ -2101,6 +2101,15 @@ you're not a bot" after ~180 resolutions in an hour. `playback.open` answers
 - **`user`, not `auto`.** A throttle lasts minutes to an hour, so a silent
   automatic retry would be a spinner that never ends. The watch page names the
   cause and leaves the retry to the user.
+- **10-minute back-off for preloads.** When a `playback.open` ends in
+  `RATE_LIMITED`, the sidecar marks the connection throttled for 10 minutes;
+  each further `RATE_LIMITED` restarts the 10 minutes, and the first open from
+  any caller that gets through ends it at once. While throttled, `preload: true`
+  calls (queue preloads and hover previews) answer `RATE_LIMITED` immediately
+  without asking YouTube (hover previews keep their thumbnail). User opens
+  (`preload` false/omitted, `refused: true` included) still walk the whole
+  ladder, since a lower tier may get through or the viewer may have just
+  switched VPN location.
 
 **`AGE_VERIFICATION_REQUIRED` is the age gate the note above says is "a
 different problem" — decided 2026-09-28 for `docs/todo.md` 54,
