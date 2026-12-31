@@ -106,6 +106,8 @@ export interface PlaybackDeps {
   refreshIdentity?: (session: Session) => Promise<unknown>;
   /** Test seam: the status the stream server answers an address with. */
   askStreamServer?: (address: string) => Promise<number>;
+  /** Test seam: clock in epoch ms for the throttle back-off window. */
+  now?: () => number;
 }
 
 export interface OpenParams {
@@ -1375,11 +1377,31 @@ async function tierVisionOsAsSomeoneNew(
   }
 }
 
+/** How long a `RATE_LIMITED` open suppresses background preloads and hover previews. */
+export const THROTTLE_BACKOFF_MS = 10 * 60 * 1000;
+
+/**
+ * Epoch ms until which the sidecar considers the connection throttled, or `0` when clear.
+ * Set/extended when a `playback.open` ends in `RATE_LIMITED`; cleared at once when any open
+ * gets through.
+ */
+let throttledUntil = 0;
+
+/** Reset the throttle back-off state (test seam). */
+export function resetThrottleBackoff(): void {
+  throttledUntil = 0;
+}
+
 export async function openPlayback(
   deps: PlaybackDeps,
   params: OpenParams,
 ): Promise<PlaybackSource> {
   const { videoId, preload = false } = params;
+  const now = deps.now ?? Date.now;
+  if (preload && now() < throttledUntil) {
+    log.debug(`preload ${videoId}: skipped (connection throttled)`);
+    throw new RpcError('RATE_LIMITED', `${videoId}: YouTube is throttling this connection (back-off active)`);
+  }
   const audioTrackId = params.audioTrackId ?? null;
   // No `nullPoTokenProvider` import here, deliberately — `PoTokenProvider` is
   // `import type` only. A real provider's own module (`po-token.ts`, pulling
@@ -1436,30 +1458,39 @@ export async function openPlayback(
       },
     ));
 
-  const source = await descendLadder(
-    videoId,
-    [
-      { name: 'VISIONOS plain adaptive', run: visionOs },
-      // Before yt-dlp whatever tier 1 declined for: 0.1 s against seconds (`architecture.md` §2.4).
-      {
-        name: 'IOS_PRODUCER plain adaptive',
-        run: async () => {
-          const entry = await getPlayerEntry(deps.session, videoId, 'IOS_PRODUCER');
-          return unlessRefused(await tierPlainAdaptive(deps, videoId, 'IOS_PRODUCER', poToken, entry, audioTrackId));
+  let source: PlaybackSource;
+  try {
+    source = await descendLadder(
+      videoId,
+      [
+        { name: 'VISIONOS plain adaptive', run: visionOs },
+        // Before yt-dlp whatever tier 1 declined for: 0.1 s against seconds (`architecture.md` §2.4).
+        {
+          name: 'IOS_PRODUCER plain adaptive',
+          run: async () => {
+            const entry = await getPlayerEntry(deps.session, videoId, 'IOS_PRODUCER');
+            return unlessRefused(await tierPlainAdaptive(deps, videoId, 'IOS_PRODUCER', poToken, entry, audioTrackId));
+          },
         },
-      },
-      {
-        name: 'yt-dlp',
-        run: async () =>
-          unlessRefused(await tierYtDlp(deps, videoId, poToken, (await androidEntry())?.result ?? null, audioTrackId)),
-      },
-      {
-        name: 'itag 18 progressive',
-        run: async () => unlessRefused(await tierProgressive(deps, videoId, 'ANDROID', poToken, await androidEntry())),
-      },
-    ],
-    preload,
-  );
+        {
+          name: 'yt-dlp',
+          run: async () =>
+            unlessRefused(await tierYtDlp(deps, videoId, poToken, (await androidEntry())?.result ?? null, audioTrackId)),
+        },
+        {
+          name: 'itag 18 progressive',
+          run: async () => unlessRefused(await tierProgressive(deps, videoId, 'ANDROID', poToken, await androidEntry())),
+        },
+      ],
+      preload,
+    );
+  } catch (error) {
+    if (hasCode(error, 'RATE_LIMITED')) {
+      throttledUntil = now() + THROTTLE_BACKOFF_MS;
+    }
+    throw error;
+  }
+  throttledUntil = 0;
 
   if (refused?.ip) {
     const { ip } = madeUnder(source.variants[0]?.videoUrl);
