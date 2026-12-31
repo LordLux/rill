@@ -215,7 +215,8 @@ Future<void> main() async {
   // the first frame should wait behind, and every surface that cares reloads on
   // `authRefreshProvider` when the answer lands. Anonymous browsing works
   // meanwhile, which is the whole reason it is a supported state.
-  unawaited(container.read(authProvider.notifier).restore());
+  final authReady = container.read(authProvider.notifier).restore();
+  unawaited(authReady);
   // And again whenever the sidecar comes back from an exit or a restart.
   restoreAuthWhenSidecarRestarts(container);
   // And measured again when YouTube refuses a call that needed the account.
@@ -225,7 +226,7 @@ Future<void> main() async {
   unawaited(dumpCookieJar('startup'));
   // After the account (above), and not awaited: the last session's queue and page, if this start is to bring them
   // back — always after an update, otherwise with the setting on (`architecture.md` §2.17).
-  unawaited(restoreSessionOnStart(container));
+  unawaited(restoreSessionOnStart(container, waitForAuth: authReady));
 
   _openOnLaunch(container);
   runControlsProbe(container);
