@@ -9,6 +9,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rill/domain/video_detail.dart';
 import 'package:rill/ui/player/scrubber_chapters.dart';
@@ -384,6 +385,58 @@ void main() {
       growth.reset();
       expect(growth.values, isEmpty);
       expect(tester.hasRunningAnimations, isFalse);
+    });
+  });
+
+  group('ScrubberBubble', () {
+    Future<Size> pumpBubble(WidgetTester tester, {required String timestamp, String? title, double width = 800, double height = 100}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                key: const ValueKey('scrubber-bubble-host'),
+                width: width,
+                height: height,
+                child: CustomSingleChildLayout(
+                  delegate: ScrubberBubbleLayout(anchorX: width / 2),
+                  child: ScrubberBubble(
+                    key: playerScrubberBubbleKey,
+                    timestamp: timestamp,
+                    title: title,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      return tester.getSize(find.byKey(playerScrubberBubbleKey));
+    }
+
+    testWidgets('long chapter titles wrap across multiple lines without ellipsizing', (tester) async {
+      final shortSize = await pumpBubble(tester, timestamp: '31:34', title: 'Intro');
+
+      const longTitle = '7. Bright Lights, Big City (feat. Aoki Karen) - Takeshi Nakatsuka [31:34 to 35:25]';
+      final longSize = await pumpBubble(tester, timestamp: '31:34', title: longTitle);
+
+      expect(longSize.width, lessThanOrEqualTo(ScrubberMetrics.bubbleMaxWidth));
+      expect(longSize.height, greaterThan(shortSize.height), reason: 'wraps onto multiple lines instead of staying single-line');
+
+      final paragraph = tester.renderObject<RenderParagraph>(find.byKey(playerScrubberBubbleTitleKey));
+      expect(paragraph.didExceedMaxLines, isFalse, reason: 'full chapter name is shown without ellipsis truncation');
+
+      final timeTop = tester.getTopLeft(find.byKey(playerScrubberBubbleTimeKey)).dy;
+      final titleTop = tester.getTopLeft(find.byKey(playerScrubberBubbleTitleKey)).dy;
+      expect(timeTop, closeTo(titleTop, 0.5), reason: 'timestamp aligns with the first line of a wrapped title');
+
+      final boxRect = tester.getRect(find.byKey(const ValueKey('scrubber-bubble-host')));
+      final bubbleRect = tester.getRect(find.byKey(playerScrubberBubbleKey));
+      expect(
+        bubbleRect.bottom,
+        closeTo(boxRect.center.dy - ScrubberMetrics.trackHeightHovered / 2 - ScrubberMetrics.bubbleGap, 0.01),
+        reason: 'grows upward while staying anchored above the hovered track',
+      );
     });
   });
 }
